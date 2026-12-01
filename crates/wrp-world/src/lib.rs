@@ -49,6 +49,11 @@ pub enum WorldError {
     EntityNotMaterialized { player: PubKey },
     /// 系统身份的签名无法通过自检——说明 authority 与 genesis 不匹配。
     AuthoritySignature,
+    /// 目标区域与当前区域相同，不算迁移。
+    SameRegion { region: RegionId },
+    /// 该玩家已有未完成的迁移。
+    MigrationPending { player: PubKey, ticket: u64 },
+    UnknownTicket { id: u64 },
     Seq(SeqError),
     Replay(ReplayError),
 }
@@ -72,6 +77,11 @@ impl std::fmt::Display for WorldError {
             ),
             Self::EntityNotMaterialized { .. } => write!(f, "entity not materialized yet"),
             Self::AuthoritySignature => write!(f, "authority signature rejected"),
+            Self::SameRegion { region } => write!(f, "target region {} is already current", region),
+            Self::MigrationPending { ticket, .. } => {
+                write!(f, "migration already pending (ticket {})", ticket)
+            }
+            Self::UnknownTicket { id } => write!(f, "unknown migration ticket {}", id),
             Self::Seq(e) => write!(f, "sequencer: {:?}", e),
             Self::Replay(e) => write!(f, "replay: {:?}", e),
         }
@@ -111,6 +121,28 @@ pub struct MigrationReceipt {
     pub migrated: bool,
 }
 
+/// 两阶段迁移的阶段。
+///
+/// `Prepared` 是**有意留下的双份窗口**：实体同时在源区与目标区存在。
+/// 双份可以被 `detect_duplicates` 发现并修复；丢实体则无法恢复。
+/// 因此顺序必须是「先建后删」，不能反过来。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MigrationStage {
+    /// 目标区已创建，源区尚未删除。此刻实体是双份。
+    Prepared,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MigrationTicket {
+    pub id: u64,
+    pub player: PubKey,
+    pub entity_id: u64,
+    pub from: RegionId,
+    pub to: RegionId,
+    pub position: (Fixed64, Fixed64),
+    pub stage: MigrationStage,
+}
+
 #[derive(Clone, Debug)]
 pub struct WorldTick {
     pub tick: u64,
@@ -140,6 +172,9 @@ pub struct World {
     players: BTreeMap<PubKey, PlayerSession>,
     /// 已无人但还在等最后一个 tick 执行完的区域。
     pending_archive: BTreeSet<RegionId>,
+    /// 未完成的迁移。键是票号，不是玩家——同一玩家同时只允许一张。
+    tickets: BTreeMap<u64, MigrationTicket>,
+    next_ticket: u64,
     tick: u64,
     system_seq: u64,
 }
@@ -164,6 +199,8 @@ impl World {
             latest_checkpoints: BTreeMap::new(),
             players: BTreeMap::new(),
             pending_archive: BTreeSet::new(),
+            tickets: BTreeMap::new(),
+            next_ticket: 0,
             tick: 0,
             system_seq: 0,
         }
@@ -235,28 +272,28 @@ impl World {
         Ok(seq.submit(input, arrival_tick)?)
     }
 
-    /// 跨区域移动。同区只更新位置，不产生事件。
+    /// 跨区域移动的便捷入口：等价于 `begin_migrate` + `commit_migrate`。
+    ///
+    /// 需要强一致时请直接用两阶段 API——这条便捷路径在两步之间仍可被中断，
+    /// 只是中断后会留下可检测的双份，而不是丢实体。
     pub fn migrate(
         &mut self,
         player: &PubKey,
         new_position: (Fixed64, Fixed64),
     ) -> Result<MigrationReceipt, WorldError> {
-        let (old_region, entity_id, hp) = {
-            let session = self
-                .players
-                .get(player)
-                .ok_or(WorldError::UnknownPlayer { player: *player })?;
-            let hp = self
-                .active
-                .get(&session.region)
-                .and_then(|s| s.state().entities.get(&session.entity_id))
-                .map(|e| e.hp)
-                .ok_or(WorldError::EntityNotMaterialized { player: *player })?;
-            (session.region, session.entity_id, hp)
-        };
+        let old_region = self
+            .players
+            .get(player)
+            .ok_or(WorldError::UnknownPlayer { player: *player })?
+            .region;
 
         let new_region = self.region_of(new_position);
         if new_region == old_region {
+            let entity_id = self
+                .players
+                .get(player)
+                .ok_or(WorldError::UnknownPlayer { player: *player })?
+                .entity_id;
             if let Some(s) = self.players.get_mut(player) {
                 s.position = new_position;
             }
@@ -268,8 +305,36 @@ impl World {
             });
         }
 
-        // 先删源区，再在目标区建。顺序固定，保证重放一致。
-        self.submit_system(old_region, InputPayload::Despawn { entity_id })?;
+        let ticket = self.begin_migrate(player, new_position)?;
+        let entity_id = ticket.entity_id;
+        self.commit_migrate(ticket.id)?;
+        Ok(MigrationReceipt {
+            from: old_region,
+            to: new_region,
+            entity_id,
+            migrated: true,
+        })
+    }
+
+    /// **阶段一**：在目标区创建实体。此刻实体在源区与目标区**同时存在**。
+    ///
+    /// 这个双份窗口是刻意设计的：双份可被 `detect_duplicates` 发现并修复，
+    /// 而「先删后建」一旦中断就是不可恢复的丢失。
+    pub fn begin_migrate(
+        &mut self,
+        player: &PubKey,
+        new_position: (Fixed64, Fixed64),
+    ) -> Result<MigrationTicket, WorldError> {
+        if let Some(existing) = self.tickets.values().find(|t| t.player == *player) {
+            return Err(WorldError::MigrationPending { player: *player, ticket: existing.id });
+        }
+
+        let (old_region, entity_id, hp) = self.snapshot_player(player)?;
+        let new_region = self.region_of(new_position);
+        if new_region == old_region {
+            return Err(WorldError::SameRegion { region: old_region });
+        }
+
         self.submit_system(
             new_region,
             InputPayload::Spawn {
@@ -280,18 +345,100 @@ impl World {
             },
         )?;
 
-        if let Some(s) = self.players.get_mut(player) {
-            s.region = new_region;
-            s.position = new_position;
-        }
+        self.next_ticket += 1;
+        let ticket = MigrationTicket {
+            id: self.next_ticket,
+            player: *player,
+            entity_id,
+            from: old_region,
+            to: new_region,
+            position: new_position,
+            stage: MigrationStage::Prepared,
+        };
+        self.tickets.insert(ticket.id, ticket.clone());
         self.pending_archive.remove(&new_region);
+        Ok(ticket)
+    }
 
-        let empty = !self.players.values().any(|s| s.region == old_region);
+    /// **阶段二**：删除源区实体，会话切到目标区。
+    pub fn commit_migrate(&mut self, ticket_id: u64) -> Result<(), WorldError> {
+        let ticket = self
+            .tickets
+            .get(&ticket_id)
+            .ok_or(WorldError::UnknownTicket { id: ticket_id })?
+            .clone();
+
+        self.submit_system(
+            ticket.from,
+            InputPayload::Despawn { entity_id: ticket.entity_id },
+        )?;
+
+        if let Some(session) = self.players.get_mut(&ticket.player) {
+            session.region = ticket.to;
+            session.position = ticket.position;
+        }
+        let empty = !self.players.values().any(|s| s.region == ticket.from);
         if empty {
-            self.pending_archive.insert(old_region);
+            self.pending_archive.insert(ticket.from);
         }
 
-        Ok(MigrationReceipt { from: old_region, to: new_region, entity_id, migrated: true })
+        self.tickets.remove(&ticket_id);
+        Ok(())
+    }
+
+    /// 回滚阶段一：删除目标区刚建的实体，源区保持不变。
+    pub fn abort_migrate(&mut self, ticket_id: u64) -> Result<(), WorldError> {
+        let ticket = self
+            .tickets
+            .get(&ticket_id)
+            .ok_or(WorldError::UnknownTicket { id: ticket_id })?
+            .clone();
+
+        self.submit_system(
+            ticket.to,
+            InputPayload::Despawn { entity_id: ticket.entity_id },
+        )?;
+        self.tickets.remove(&ticket_id);
+        Ok(())
+    }
+
+    /// 扫描「同一实体出现在多个活跃区域」的情况。返回空表示一致。
+    ///
+    /// 这是迁移中断后的**可观测证据**：只要 `begin` 过而没 `commit`，
+    /// 这里就一定能看到双份，据此可以决定补提交还是回滚。
+    pub fn detect_duplicates(&self) -> Vec<(u64, Vec<RegionId>)> {
+        let mut seen: BTreeMap<u64, Vec<RegionId>> = BTreeMap::new();
+        for (region, seq) in &self.active {
+            for id in seq.state().entities.keys() {
+                seen.entry(*id).or_default().push(*region);
+            }
+        }
+        seen.into_iter()
+            .filter(|(_, regions)| regions.len() > 1)
+            .collect()
+    }
+
+    pub fn pending_migration(&self, player: &PubKey) -> Option<&MigrationTicket> {
+        self.tickets.values().find(|t| t.player == *player)
+    }
+
+    pub fn open_tickets(&self) -> usize {
+        self.tickets.len()
+    }
+
+    /// 取玩家当前实体状态：区域、实体 ID、生命值。
+    fn snapshot_player(&self, player: &PubKey) -> Result<(RegionId, u64, i64), WorldError> {
+        let session = self
+            .players
+            .get(player)
+            .ok_or(WorldError::UnknownPlayer { player: *player })?;
+        let hp = self
+            .active
+            .get(&session.region)
+            .and_then(|s| s.state().entities.get(&session.entity_id))
+            .map(|e| e.hp)
+            .ok_or(WorldError::EntityNotMaterialized { player: *player })?;
+        Ok((session.region, session.entity_id, hp))
     }
 
     /// 推进世界一个 tick：所有活跃区域对齐到同一 tick。
@@ -687,5 +834,106 @@ mod tests {
             (roots, world.tick())
         }
         assert_eq!(run(), run(), "相同操作序列必须得到相同世界状态");
+    }
+
+    // ------------------------------------------------------ 两阶段迁移
+
+    #[test]
+    fn begin_creates_detectable_duplicate_then_commit_dedupes() {
+        let (mut world, _, alice) = world();
+        let r = world.join(alice.public_key(), pos(10, 10)).unwrap();
+        world.advance().unwrap();
+
+        let ticket = world.begin_migrate(&alice.public_key(), pos(500, 500)).unwrap();
+        assert_eq!(ticket.stage, MigrationStage::Prepared);
+        world.advance().unwrap();
+
+        // 双份：两个区域同时持有同一实体，这是可检测的中间态
+        let duplicates = world.detect_duplicates();
+        assert_eq!(duplicates.len(), 1, "prepared 状态必须留下可见的双份");
+        assert_eq!(duplicates[0].0, ticket.entity_id);
+        assert_eq!(duplicates[0].1.len(), 2);
+
+        // 会话仍在源区——commit 之前不算完成迁移
+        assert_eq!(world.session(&alice.public_key()).unwrap().region, ticket.from);
+
+        world.commit_migrate(ticket.id).unwrap();
+        world.advance().unwrap();
+
+        assert!(world.detect_duplicates().is_empty(), "提交后双份必须消失");
+        assert_eq!(world.session(&alice.public_key()).unwrap().region, ticket.to);
+        assert_eq!(r.region, ticket.from);
+        assert!(world
+            .region_state(ticket.to)
+            .unwrap()
+            .entities
+            .contains_key(&ticket.entity_id));
+    }
+
+    #[test]
+    fn abort_removes_target_and_restores_source_root() {
+        let (mut world, _, alice) = world();
+        let r = world.join(alice.public_key(), pos(10, 10)).unwrap();
+        world.advance().unwrap();
+        let root_before = world.region_root(r.region).unwrap();
+
+        let ticket = world.begin_migrate(&alice.public_key(), pos(500, 500)).unwrap();
+        world.advance().unwrap();
+        assert_eq!(world.detect_duplicates().len(), 1);
+
+        world.abort_migrate(ticket.id).unwrap();
+        world.advance().unwrap();
+
+        assert!(world.detect_duplicates().is_empty(), "回滚后不得残留双份");
+        assert_eq!(world.session(&alice.public_key()).unwrap().region, ticket.from);
+        assert_eq!(
+            world.region_root(ticket.from).unwrap(),
+            root_before,
+            "回滚必须让源区状态回到原样"
+        );
+    }
+
+    #[test]
+    fn commit_twice_is_rejected() {
+        let (mut world, _, alice) = world();
+        world.join(alice.public_key(), pos(10, 10)).unwrap();
+        world.advance().unwrap();
+
+        let ticket = world.begin_migrate(&alice.public_key(), pos(500, 500)).unwrap();
+        world.commit_migrate(ticket.id).unwrap();
+        assert_eq!(
+            world.commit_migrate(ticket.id),
+            Err(WorldError::UnknownTicket { id: ticket.id })
+        );
+    }
+
+    #[test]
+    fn second_begin_is_blocked_while_ticket_open() {
+        let (mut world, _, alice) = world();
+        world.join(alice.public_key(), pos(10, 10)).unwrap();
+        world.advance().unwrap();
+
+        let ticket = world.begin_migrate(&alice.public_key(), pos(500, 500)).unwrap();
+        assert_eq!(world.open_tickets(), 1);
+        assert_eq!(
+            world.begin_migrate(&alice.public_key(), pos(900, 900)),
+            Err(WorldError::MigrationPending {
+                player: alice.public_key(),
+                ticket: ticket.id
+            })
+        );
+        assert_eq!(world.pending_migration(&alice.public_key()).unwrap().id, ticket.id);
+    }
+
+    #[test]
+    fn begin_within_same_region_is_rejected() {
+        let (mut world, _, alice) = world();
+        let r = world.join(alice.public_key(), pos(10, 10)).unwrap();
+        world.advance().unwrap();
+
+        assert_eq!(
+            world.begin_migrate(&alice.public_key(), pos(20, 20)),
+            Err(WorldError::SameRegion { region: r.region })
+        );
     }
 }

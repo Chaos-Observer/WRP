@@ -502,6 +502,38 @@ fn world() -> ExitCode {
         eprintln!("WORLD_CHECK_FAILED");
         return ExitCode::FAILURE;
     }
+
+    // 两阶段迁移：begin 之后必须能观测到双份，abort 必须回到原样
+    let carol = InputSigner::from_passphrase("carol", genesis);
+    let c = world
+        .join(carol.public_key(), (Fixed64(10i64 << 32), Fixed64(10i64 << 32)))
+        .expect("join carol");
+    world.advance().expect("advance");
+
+    let ticket = world
+        .begin_migrate(&carol.public_key(), (Fixed64(900i64 << 32), Fixed64(900i64 << 32)))
+        .expect("begin migrate");
+    world.advance().expect("advance");
+
+    let duplicates = world.detect_duplicates();
+    println!("BEGIN_DUPLICATES={}", duplicates.len());
+    println!("TICKET_OPEN={}", world.open_tickets());
+
+    world.abort_migrate(ticket.id).expect("abort migrate");
+    world.advance().expect("advance");
+
+    println!("AFTER_ABORT_DUPLICATES={}", world.detect_duplicates().len());
+    let kept_source = world
+        .session(&carol.public_key())
+        .map(|s| s.region == c.region)
+        .unwrap_or(false);
+    println!("ABORT_KEPT_SOURCE={}", kept_source);
+
+    if duplicates.len() != 1 || !kept_source || world.open_tickets() != 0 {
+        eprintln!("TWO_PHASE_CHECK_FAILED");
+        return ExitCode::FAILURE;
+    }
+
     println!("WORLD_OK");
     ExitCode::SUCCESS
 }

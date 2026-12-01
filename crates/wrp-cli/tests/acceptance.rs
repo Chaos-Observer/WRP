@@ -445,6 +445,16 @@ fn t18_world_lifecycle_migration_and_archival() {
     let from = require(&text, "MIGRATION_FROM=");
     let to = require(&text, "MIGRATION_TO=");
     assert_ne!(from, to, "迁移必须真的换了区域");
+
+    // 两阶段迁移：中间态必须可观测，回滚必须干净
+    assert_eq!(
+        require(&text, "BEGIN_DUPLICATES="),
+        "1",
+        "begin 之后必须能观测到双份（这是可恢复性的前提）"
+    );
+    assert_eq!(require(&text, "AFTER_ABORT_DUPLICATES="), "0", "abort 后不得残留双份");
+    assert_eq!(require(&text, "ABORT_KEPT_SOURCE="), "true", "回滚必须保留源区");
+    assert_eq!(require(&text, "TICKET_OPEN="), "1");
 }
 
 // ---------------------------------------------------------------- T-19
