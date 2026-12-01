@@ -1,0 +1,345 @@
+//! 产品级验收：每条断言都必须能在删光本地状态后独立复核。
+//!
+//! 禁止为了「让测试通过」而放宽断言或 mock 掉确定性校验。
+//! 若某条断言当前实现不了，应保持失败并在文档中记录，而不是删除它。
+
+use std::process::Command;
+
+use wrp_crypto::{InputSigner, InputVerifier, VerifyError};
+use wrp_kernel::{InputPayload, ReferenceKernel, RuleKernel, SignedInput, State};
+use wrp_log::{CheckpointChainError, EventLog, LogError, ReplayError};
+use wrp_spec::{Checkpoint, Event, Fixed64, GenesisSpec};
+
+fn cli(arg: &str) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_wrp-cli"));
+    cmd.arg(arg);
+    cmd
+}
+
+fn run_ok(arg: &str) -> String {
+    let out = cli(arg).output().expect("spawn cli");
+    assert!(
+        out.status.success(),
+        "`{}` failed\nstdout: {}\nstderr: {}",
+        arg,
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).expect("utf8")
+}
+
+fn field(text: &str, key: &str) -> Option<String> {
+    text.lines()
+        .find_map(|l| l.strip_prefix(key))
+        .map(|s| s.trim().to_string())
+}
+
+fn require(text: &str, key: &str) -> String {
+    field(text, key).unwrap_or_else(|| panic!("missing key {}", key))
+}
+
+// ---------------------------------------------------------------- T-01
+
+#[test]
+fn t01_two_processes_emit_identical_vectors() {
+    let a = cli("vector").output().expect("spawn a");
+    let b = cli("vector").output().expect("spawn b");
+    assert!(a.status.success() && b.status.success());
+    assert_eq!(a.stdout, b.stdout, "两次独立进程输出必须逐字节一致");
+
+    let text = String::from_utf8(a.stdout).unwrap();
+    for key in [
+        "GENESIS_ID=",
+        "TICK_1=",
+        "TICK_2=",
+        "TICK_3=",
+        "FINAL_STATE=",
+        "EVENT_ROOT=",
+        "SPEC_ID=",
+        "RULES_HASH=",
+    ] {
+        assert!(text.contains(key), "缺少向量字段 {}", key);
+    }
+    println!("{}", text);
+}
+
+// ---------------------------------------------------------------- T-02
+
+#[test]
+fn t02_tamper_is_located_to_exact_tick() {
+    let text = run_ok("tamper");
+    assert!(
+        text.contains("TAMPER_DETECTED tick=2"),
+        "篡改必须定位到具体 tick，实际输出: {}",
+        text
+    );
+}
+
+// ---------------------------------------------------------------- T-03
+
+#[test]
+fn t03_canonical_vectors_are_pinned() {
+    // 2026-12-01 架构升级（链式事件 + Merkle 状态树 + 域分隔）后重新固化。
+    // 任何编码变更都必须显式更新这里，并重审历史兼容性。
+    const SPEC_ID: &str = "cf53eea7d533012760fafbf6149e7152c77ccf3af3d277fd24dd182c2acf9513";
+    const FINAL_STATE: &str = "6a61a21e11d5174c3a65af71cd8cdeebba97e70bdfa72771f00c65fc149b8709";
+    const EVENT_ROOT: &str = "f1379c3807a99ed7d1685b0624ba4241ae8b3e4d08dd5a638c1bce9021c16275";
+    const RULES_HASH: &str = "ab1099808eb99631596c967d8539fe657985cd51ff16ef0885d5c19f50f80f32";
+
+    let text = run_ok("vector");
+    assert_eq!(require(&text, "SPEC_ID="), SPEC_ID);
+    assert_eq!(require(&text, "GENESIS_ID="), SPEC_ID, "创世 ID 必须由 spec 派生");
+    assert_eq!(require(&text, "FINAL_STATE="), FINAL_STATE);
+    assert_eq!(require(&text, "EVENT_ROOT="), EVENT_ROOT);
+    assert_eq!(require(&text, "RULES_HASH="), RULES_HASH);
+}
+
+// ---------------------------------------------------------------- T-04
+
+#[test]
+fn t04_fuel_exhaustion_reports_without_panic() {
+    use wrp_kernel::KernelError;
+
+    // 参考内核
+    let reference = ReferenceKernel::new([1; 32], 1);
+    let inputs = vec![SignedInput {
+        actor: [2; 32],
+        seq_no: 1,
+        payload: InputPayload::Spawn {
+            entity_id: 1,
+            x: Fixed64::ZERO,
+            y: Fixed64::ZERO,
+            hp: 1,
+        },
+    }];
+    assert!(matches!(
+        reference.step(&State::empty(), &inputs, 1),
+        Err(KernelError::FuelExhausted { .. })
+    ));
+
+    // WASM 内核：燃料不足必须由规则层返回错误码，不得走 trap。
+    let wasm = wrp_kernel::wasm_kernel::WasmKernel::new([1; 32], 100).expect("compile");
+    let mut seeded = State::empty();
+    seeded.entities.insert(
+        1,
+        wrp_kernel::Entity { id: 1, x: Fixed64::ZERO, y: Fixed64::ZERO, hp: 10 },
+    );
+    let move_input = vec![SignedInput {
+        actor: [2; 32],
+        seq_no: 2,
+        payload: InputPayload::Move {
+            entity_id: 1,
+            dx: Fixed64::ONE,
+            dy: Fixed64::ZERO,
+        },
+    }];
+    assert!(matches!(
+        wasm.step(&seeded, &move_input, 1),
+        Err(KernelError::FuelExhausted { .. })
+    ));
+}
+
+// ---------------------------------------------------------------- T-05
+
+#[test]
+fn t05_log_roundtrip_preserves_replay() {
+    let (log, state, kernel) = EventLog::demo_scenario();
+    let bytes = log.encode();
+    let decoded = EventLog::decode(&bytes).expect("日志必须能从磁盘读回");
+
+    assert_eq!(decoded.events.len(), log.events.len());
+    assert_eq!(decoded.event_root(), log.event_root());
+    let rebuilt = decoded
+        .replay(&kernel, &State::empty(), 3)
+        .expect("读回后必须可重放");
+    assert_eq!(rebuilt.root(), state.root());
+
+    // 截断必须拒绝，而不是静默接受半截日志
+    let mut truncated = bytes.clone();
+    truncated.pop();
+    assert!(EventLog::decode(&truncated).is_none());
+}
+
+// ---------------------------------------------------------------- T-06
+
+#[test]
+fn t06_checkpoint_roundtrip_and_resume() {
+    let text = run_ok("checkpoint");
+    assert!(text.contains("CHECKPOINT_OK"), "{}", text);
+    let height = require(&text, "CHECKPOINT_HEIGHT=");
+    assert_eq!(height, "3");
+    assert_eq!(
+        require(&text, "RESUMED_ROOT="),
+        require(&text, "CHECKPOINT_STATE_ROOT=")
+    );
+
+    // 库级：检查点的状态根被篡改时必须拒绝续跑
+    let (log, state, kernel) = EventLog::demo_scenario();
+    let mut cp = log.checkpoint(&state, [0u8; 32]);
+    cp.state_root = [0xee; 32];
+    assert_eq!(
+        log.replay_from_checkpoint(&kernel, &cp, &state, 3),
+        Err(ReplayError::CheckpointMismatch { field: "state_root" })
+    );
+}
+
+// ---------------------------------------------------------------- T-07
+
+#[test]
+fn t07_split_then_merge_restores_same_root() {
+    let text = run_ok("split");
+    assert!(text.contains("SPLIT_OK"), "{}", text);
+    assert_eq!(
+        require(&text, "MERGED_ROOT="),
+        require(&text, "ORIGINAL_ROOT="),
+        "分裂后合并必须还原同一个状态根"
+    );
+    let mirrored: usize = require(&text, "MIRRORED=").parse().unwrap();
+    assert!(mirrored > 0, "边界带必须产生镜像实体");
+}
+
+// ---------------------------------------------------------------- T-08
+
+#[test]
+fn t08_wasm_and_reference_agree() {
+    let text = run_ok("wasm");
+    assert!(text.contains("AB_CONSISTENT"), "{}", text);
+    assert_eq!(
+        require(&text, "REF_ROOT="),
+        require(&text, "WASM_ROOT="),
+        "两个内核实现同一输入的根必须逐字节一致"
+    );
+}
+
+// ---------------------------------------------------------------- T-09
+
+#[test]
+fn t09_every_entity_has_a_verifiable_proof() {
+    let text = run_ok("proof");
+    assert!(text.contains("PROOF_OK"), "{}", text);
+    let ratio = require(&text, "PROOF_VERIFIED=");
+    let (ok, total) = ratio.split_once('/').expect("格式 n/m");
+    assert_eq!(ok, total, "所有实体都应能出具证明");
+    assert_eq!(require(&text, "FORGED_REJECTED="), "true");
+}
+
+// ---------------------------------------------------------------- T-10
+
+#[test]
+fn t10_forged_signature_is_rejected() {
+    let genesis = GenesisSpec::demo().id();
+    let signer = InputSigner::from_passphrase("alice", genesis);
+    let verifier = InputVerifier::new(genesis);
+
+    let env = signer.sign(
+        1,
+        1,
+        1,
+        InputPayload::Move { entity_id: 1, dx: Fixed64::ONE, dy: Fixed64::ZERO },
+    );
+    assert!(verifier.verify(&env).is_ok());
+
+    // 篡改 payload
+    let mut tampered = env.clone();
+    tampered.payload = InputPayload::Damage { entity_id: 1, amount: 999 };
+    assert_eq!(verifier.verify(&tampered), Err(VerifyError::BadSignature));
+
+    // 跨世界重放
+    assert_eq!(
+        InputVerifier::new([0x99; 32]).verify(&env),
+        Err(VerifyError::BadSignature)
+    );
+
+    // 跨区域重放
+    let mut moved = env.clone();
+    moved.region_id = 2;
+    assert_eq!(verifier.verify(&moved), Err(VerifyError::BadSignature));
+}
+
+// ---------------------------------------------------------------- T-11
+
+#[test]
+fn t11_duplicate_seq_no_is_rejected_without_partial_write() {
+    let (genesis, batches) = EventLog::demo_inputs();
+    let kernel = ReferenceKernel::new(genesis, 1_000_000);
+    let mut log = EventLog::new(genesis, 1);
+    let mut state = State::empty();
+
+    let (tick1, inputs1) = &batches[0];
+    state = log.append_tick(&kernel, &state, inputs1, *tick1).unwrap();
+    let events_after_first = log.events.len();
+
+    // 同一批输入再次提交（新 tick）：必须拒绝
+    let err = log.append_tick(&kernel, &state, inputs1, *tick1 + 100);
+    assert!(
+        matches!(err, Err(LogError::DuplicateSeqNo { .. })),
+        "重复 seq_no 必须拒绝，实际: {:?}",
+        err
+    );
+    assert_eq!(log.events.len(), events_after_first, "被拒绝的 tick 不得留下事件");
+}
+
+// ---------------------------------------------------------------- T-12
+
+#[test]
+fn t12_topic_budget_downgrades_instead_of_overflowing() {
+    let text = run_ok("net");
+    assert!(text.contains("NET_OK"), "{}", text);
+    let topics: usize = require(&text, "TOPICS=").parse().unwrap();
+    assert!(topics <= 100, "topic 数必须落在预算内，实际 {}", topics);
+    assert_eq!(require(&text, "DOWNGRADED="), "true");
+    assert_eq!(require(&text, "REGION_100_PLAYERS_KBPS="), "9600");
+}
+
+// ---------------------------------------------------------------- T-13
+
+#[test]
+fn t13_decoders_reject_trailing_bytes_and_forgery() {
+    let payload = InputPayload::Move { entity_id: 1, dx: Fixed64::ONE, dy: Fixed64::ZERO };
+    let mut bytes = payload.canonical_bytes();
+    bytes.push(0);
+    assert!(InputPayload::from_bytes(&bytes).is_none(), "尾随字节必须拒绝");
+
+    let mut spec_bytes = GenesisSpec::demo().canonical_bytes();
+    spec_bytes.push(0);
+    assert!(GenesisSpec::from_bytes(&spec_bytes).is_none());
+
+    let genesis = GenesisSpec::demo().id();
+    let event = Event::new(genesis, 1, 1, [3; 32], 1, vec![1, 2, 3], genesis);
+    let mut event_bytes = event.canonical_bytes();
+    let last = event_bytes.len() - 1;
+    event_bytes[last] ^= 0xff;
+    assert!(Event::from_bytes(&event_bytes).is_none(), "内容寻址必须拒绝伪造");
+
+    let mut cp_bytes = {
+        let (log, state, _) = EventLog::demo_scenario();
+        log.checkpoint(&state, [0u8; 32]).canonical_bytes()
+    };
+    cp_bytes.push(0);
+    assert!(Checkpoint::from_bytes(&cp_bytes).is_none());
+}
+
+// ---------------------------------------------------------------- T-14
+
+#[test]
+fn t14_broken_checkpoint_link_is_detected() {
+    let (log, state, _) = EventLog::demo_scenario();
+    let cp1 = log.checkpoint(&state, [0u8; 32]);
+
+    let mut cp2 = cp1.clone();
+    cp2.height = cp1.height + 1;
+    cp2.prev_checkpoint = [0xaa; 32]; // 故意断链
+
+    assert_eq!(
+        EventLog::verify_checkpoint_chain(&[cp1.clone(), cp2]),
+        Err(CheckpointChainError::BrokenLink { index: 1 })
+    );
+
+    // 单点链是合法的
+    assert!(EventLog::verify_checkpoint_chain(&[cp1]).is_ok());
+    // 空链不合法
+    assert_eq!(
+        EventLog::verify_checkpoint_chain(&[]),
+        Err(CheckpointChainError::Empty)
+    );
+}

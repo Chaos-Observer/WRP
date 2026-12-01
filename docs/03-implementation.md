@@ -19,19 +19,21 @@ P0 的验收只有一条：删光本地状态后，从 `GenesisSpec + 检查点 
 
 ## 2. Crate 边界
 
-| Crate | 依赖 | 禁止依赖 | 核心职责 |
+依赖方向严格单向：`spec ← kernel ← crypto/log ← cli`。禁止反向依赖，禁止裁决 crate 引入 IO。
+
+| Crate | 依赖 | 核心职责 | 实装 |
 |---|---|---|---|
-| `wrp-spec` | 无（仅 hash/编码） | 任何运行时 crate | 类型定义、canonical 编码、哈希 |
-| `wrp-kernel` | spec | net / settle / root | WASM 运行时、tick、定点数、RNG、状态哈希 |
-| `wrp-region` | spec, kernel | net（通过 trait 反向调用） | 区域生命周期、AOI、激活/休眠、分裂合并 |
-| `wrp-seq` | spec | kernel 内部实现 | 定序、seq_no、检查点生成 |
-| `wrp-root` | spec, seq | seq 的具体实现 | 租约、门限签名、迁移状态机、罚没证据 |
-| `wrp-log` | spec | root / net | Merkle 事件日志、快照、重放器 |
-| `wrp-net` | spec | kernel 内部 | libp2p、region topic、relay、DHT |
-| `wrp-verify` | spec, log | net 具体实现 | 哈希校验、挑战、ZK 适配器 |
-| `wrp-settle` | spec | 全部 | 结算 / DA 插件接口，默认 no-op |
-| `wrp-obs` | 无 | 全部 | 指标、追踪、告警 |
-| `wrp-cli` | 全部 | — | 运维与验收脚本入口 |
+| `wrp-spec` | blake3 | 类型、canonical 编解码、域分隔哈希、Merkle 树与证明 | 已实装 |
+| `wrp-crypto` | spec, kernel, ed25519-dalek | 输入信封、确定性签名、验签边界 | 已实装 |
+| `wrp-kernel` | spec, wasmtime(feature) | Merkle 状态、`ReferenceKernel` / `WasmKernel`、fuel | 已实装 |
+| `wrp-log` | spec, kernel, crypto | 链式事件日志、检查点、重放、落盘编解码 | 已实装 |
+| `wrp-region` | spec, kernel | 空间网格、AOI、分裂/合并、区域状态机 | 模型（无真实调度） |
+| `wrp-net` | spec | topic 规划、relay 选路、带宽预算、去重 | 模型（无真实传输） |
+| `wrp-cli` | 全部 | 验收入口（8 个子命令） | 已实装 |
+| `wrp-seq` / `wrp-root` / `wrp-verify` / `wrp-settle` / `wrp-obs` | — | 定序 / 根角色 / 挑战 / 结算 / 观测 | 未实装 |
+
+**为什么 `wrp-crypto` 独立于 `wrp-kernel`**：内核只接收已验证输入，验签语义不属于规则执行。
+若把签名塞进内核，签名格式变更就会污染状态哈希的兼容性。
 
 ## 3. 核心数据结构
 
@@ -317,34 +319,86 @@ on_tick:
 
 ## 8. 产品级验收测试矩阵
 
-> 每条必须是端到端断言，不接受"函数返回 Ok"。CI 跑不全的标注手动执行。
+> 每条必须是端到端断言，不接受「函数返回 Ok」。`crates/wrp-cli/tests/acceptance.rs`
+> 里的函数名与 ID 一一对应，改名必须同步本表。
 
-| ID | 测试 | 断言 | 阶段 |
+**已实装并通过（T-01–T-14，`cargo test --workspace` 全绿）**
+
+| ID | 测试 | 断言 | 对应命令 |
 |---|---|---|---|
-| T-01 | 双机回放：x86_64 与 aarch64 | 同一 GenesisSpec + 输入序列 → `state_root` 逐 tick 相同 | P0，CI |
-| T-02 | 篡改检测：翻转一个事件字节 | 重放在该 tick 报 `Diverged { tick }`，且 tick 正确 | P0，CI |
-| T-03 | 编码稳定性：固定向量快照 | canonical bytes 与基线字节完全一致 | P0，CI |
-| T-04 | fuel 上限：注入无限循环 WASM | step 返回 `KernelTrap`，区域仍可处理下一 tick | P0，CI |
-| T-05 | 区域隔离 | 激活/休眠 A 区不改变 B 区的 state_root | P1，CI |
-| T-06 | 热点分裂 | 分裂前后世界状态哈希一致；边界实体双份且标记镜像 | P1，CI |
-| T-07 | 定序冲突 | 同 tick 两个冲突输入只有一个 seq_no 胜出，重放收敛 | P1，CI |
-| T-08 | 根接管：kill -9 根进程 | 候选在租约超时后接管，状态连续，无双签 | P2，手动 |
-| T-09 | 双签罚没 | 构造两个不同检查点 → 生成有效 `SlashingProof` | P2，CI |
-| T-10 | 挑战回滚 | 注入恶意检查点 → 观察节点发现并回滚 | P3，CI |
-| T-11 | DA 缺失 | 删除一份存档副本 → 从另一副本重建成功 | P3，手动 |
-| T-12 | 冗余风暴 | 注入恶意 PRUNE 控制消息 → 限流生效，进程不 panic | P2，手动 |
-| T-13 | 外部开发者接入 | 不改框架代码接入新世界，并通过 T-01/T-02 | P4，手动 |
+| T-01 | 双进程向量一致 | 两个独立进程 stdout 逐字节相同 | `vector` |
+| T-02 | 篡改定位 | 改 tick 2 的事件 → 报 `tick=2`，不是笼统「不一致」 | `tamper` |
+| T-03 | 固定向量 | `SPEC_ID/FINAL_STATE/EVENT_ROOT/RULES_HASH` 与固化值一致 | `vector` |
+| T-04 | fuel 耗尽 | 参考内核与 WASM 内核都返回 `FuelExhausted`，进程不崩溃 | 库内 + `wasm` |
+| T-05 | 日志落盘读回 | encode → decode → 重放，最终根与原状态相同；截断被拒 | 库内 |
+| T-06 | 检查点续跑 | 检查点序列化后仍可续跑；`state_root` 被篡改则拒绝 | `checkpoint` |
+| T-07 | 分裂合并 | `merge(split(S)).root == S.root`；边界带确有镜像 | `split` |
+| T-08 | 双内核 A/B | `REF_ROOT == WASM_ROOT`，逐字节 | `wasm` |
+| T-09 | 包含证明 | 所有实体证明可验证；篡改实体后拒绝 | `proof` |
+| T-10 | 验签边界 | 篡改 payload / 跨世界 / 跨区域 均 `BadSignature` | 库内 |
+| T-11 | 重放防护 | 重复 `(actor, seq_no)` 被拒，且不留下半截事件 | 库内 |
+| T-12 | topic 预算 | 900 区域降级为 64 个大区 topic，不超 100 | `net` |
+| T-13 | 解码严格性 | `payload/spec/event/checkpoint` 尾随字节与伪造 ID 均拒绝 | 库内 |
+| T-14 | 检查点链 | 断链报 `BrokenLink{index}`；空链报 `Empty` | 库内 |
 
-## 9. Phase 0 任务分解
+**未实装（保留编号，不得删除）**
 
-| 任务 | 产出 | 依赖 | 退出条件 |
+| ID | 测试 | 断言 | 阻塞原因 |
 |---|---|---|---|
-| P0.1 `wrp-spec` | 类型定义 + canonical 编码 + 哈希 + 固定测试向量 | 无 | T-03 通过 |
-| P0.2 `wrp-kernel` | WASM 运行时 + fuel + Q32.32 + ChaCha8 + step 纯函数 | P0.1 | T-01、T-04 通过 |
-| P0.3 `wrp-log` | 事件日志 + Merkle + 重放器 + redb 索引 | P0.1, P0.2 | T-02 通过 |
-| P0.4 验收 CLI | 双机回放脚本 + CI 门禁 | P0.1–P0.3 | 三条测试在 CI 全绿 |
+| T-15 | 区域隔离 | 激活/休眠 A 区不改变 B 区 `state_root` | 缺多区域调度器 |
+| T-16 | 定序冲突 | 同 tick 冲突输入只有一个 `seq_no` 胜出 | 缺 `wrp-seq` |
+| T-17 | 根接管 | `kill -9` 后候选接管，状态连续、无双签 | 缺 `wrp-root` |
+| T-18 | 双签罚没 | 构造两个不同检查点 → 有效 `SlashingProof` | 缺聚合签名 |
+| T-19 | 挑战回滚 | 注入恶意检查点 → 观察节点发现并回滚 | 缺 `wrp-verify` |
+| T-20 | DA 缺失 | 删除一份副本仍可重建 | 缺副本复制 |
+| T-21 | 冗余风暴 | 恶意 PRUNE 不导致 panic | 缺真实 Gossipsub 接入 |
+| T-22 | 外部接入 | 不改框架代码接入新世界并通过 T-01/T-02 | 缺 SDK |
 
-**明确不在 Phase 0**：网络、区域、定序、根角色、挑战、结算、ZK、UI。任何一个提前混进来，都会让可重建性门禁变得不可证伪。
+## 9. Phase 0 完成情况与偏差
+
+| 任务 | 产出 | 状态 | 证据 |
+|---|---|---|---|
+| P0.1 `wrp-spec` | 类型 + canonical 编解码 + 域分隔哈希 + Merkle 树/证明 | 完成 | 17 项测试，T-03 |
+| P0.2a `wrp-kernel` 参考实现 | 纯函数 step、Merkle 状态、fuel | 完成 | 8 项测试 |
+| P0.2b `wrp-kernel` WASM 内核 | WAT 规则 + wasmtime fuel + A/B | 完成 | 9 项测试，T-08 |
+| P0.3 `wrp-crypto` | ed25519 输入信封 + 验签边界 | 完成 | 8 项测试，T-10 |
+| P0.4 `wrp-log` | 链式日志 + 检查点 + 重放 + 落盘编解码 | 完成 | 10 项测试，T-05/T-06 |
+| P0.5 区域与网络模型 | 网格/AOI/分裂合并/状态机；topic/relay/带宽/去重 | 完成（模型） | 12 + 9 项测试，T-07/T-12 |
+| P0.6 验收 CLI | 8 个子命令 | 完成 | 14 项验收测试 |
+
+合计 **87 项测试，0 失败**。
+
+### 9.1 实装偏差记录（必须显式，不许淡化）
+
+1. **规则用 WAT 手写，不是 Rust → wasm32 编译**。原因是避免额外 target 与构建脚本。
+   代价：规则表达力受限于手写指令，复杂数据结构（动态数组、哈希表）不可用。
+   Phase 1 若规则复杂度上升，应改为独立 crate 编译到 `wasm32-unknown-unknown`，
+   并把 `rule_wasm_hash` 指向真实构建产物。
+2. **燃料耗尽走规则自检而非 trap**（ADR-012）。实测 trap 在 Windows/debug 下 abort 进程。
+   这是平台事实，不是设计偏好。
+3. **状态根每次 step 全量重建叶层**，复杂度 O(n log n)。Phase 0 规模可接受，
+   Phase 1 必须改增量更新（只重算受影响叶到根的路径）。
+4. **`seq_no` 去重表仅存内存**，进程重启后从事件重建。尚未做持久化索引，
+   意味着「已用序号」在重启窗口内依赖日志完整性。
+5. **检查点没有真实门限签名**。`signers` / `aggregate_sig` 字段为空，
+   `verify_checkpoint_chain` 只校验结构与链接。因此当前检查点**不具备「已确认」语义**。
+6. **未接 redb**。落盘是 `Vec<u8>`，可由调用方写入文件；嵌入式索引与 MVCC 尚未接入。
+7. **`wrp-net` 不含真实 socket**。`TopicMesh` / `plan_topics` / `Deduplicator` 是决策层，
+   libp2p 接入时只需把这些决策翻译成订阅/转发调用。
+8. **`RegionPolicy::split_at = 80` 是占位值**，不是实测阈值。T-15 未实装，因此
+   区域隔离性尚未被端到端验证。
+
+### 9.2 Phase 1 入口条件
+
+进入 Phase 1（区域运行时 + 单 PC 定序 + 真实传输）前，必须先满足：
+
+- 状态树改增量更新，并给出「1000 实体下 step < 5ms」的实测数字；
+- `seq_no` 去重表落盘，重启后不依赖全量重放；
+- 检查点接入真实签名（哪怕先用单签 + 明确标注非门限）；
+- T-08 扩展到「同一 WASM 在 x86_64 与 aarch64 上根一致」，而不只是同机双内核。
+
+**仍未进入 Phase 0 的**：网络传输、定序、根角色、挑战、结算、ZK、UI。
+任何一个提前混进来，都会让可重建性门禁变得不可证伪。
 
 ## 10. 实现红线
 

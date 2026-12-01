@@ -1,9 +1,21 @@
-//! wrp-kernel — 确定性 step 参考实现。
-//! Phase 0 用 ReferenceKernel 验证「编码 → 事件 → 回放 → 哈希」闭环；
-//! WASM 规则内核作为后续替换实现，必须满足同一 trait 与同一哈希结果。
+//! wrp-kernel — 确定性 step 与 Merkle 状态。
+//!
+//! 状态不是「整体序列化后哈希」，而是**按实体键排序的 Merkle 树**。这样做的原因：
+//! 1. 轻客户端可以验证「某实体在某状态根下存在」而不必拿到全量状态；
+//! 2. 区域分裂时只需交换边界实体的证明，不必比对整个状态；
+//! 3. 挑战者可以只针对受影响实体取证，降低 L1 成本。
+//!
+//! 叶哈希绑定实体 ID（`leaf_hash(id, value)`），因此把 A 的状态搬到 B 的槽位
+//! 会产生不同叶哈希，无法伪造。
 
 use std::collections::BTreeMap;
-use wrp_spec::{hash_bytes, Canon, Fixed64, GenesisId, Hash32, PubKey, SeqNo};
+use wrp_spec::{
+    leaf_hash, merkle_proof, merkle_root, verify_merkle_proof, Canon, Fixed64, GenesisId, Hash32,
+    MerkleProof, PubKey, Reader, SeqNo, MAX_PAYLOAD_BYTES,
+};
+
+#[cfg(feature = "wasm")]
+pub mod wasm_kernel;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entity {
@@ -13,28 +25,97 @@ pub struct Entity {
     pub hp: i64,
 }
 
-/// 状态用 BTreeMap：遍历顺序稳定，禁止 HashMap（哈希桶顺序随实现变化）。
+/// 实体体编码：不含 `id`（`id` 作为叶键单独参与哈希，避免重复）。
+fn entity_body(e: &Entity) -> Vec<u8> {
+    let mut c = Canon::new();
+    c.i64(e.x.0).i64(e.y.0).i64(e.hp);
+    c.finish()
+}
+
+/// 实体叶哈希。验证方与生成方必须调用同一函数。
+pub fn entity_leaf(e: &Entity) -> Hash32 {
+    leaf_hash(e.id, &entity_body(e))
+}
+
+/// 状态用 BTreeMap：遍历顺序稳定，禁止 HashMap（桶顺序随实现变化）。
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct State {
     pub entities: BTreeMap<u64, Entity>,
 }
 
 impl State {
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
+    /// 叶列表，按实体 ID 升序（BTreeMap 迭代顺序即升序）。
+    pub fn leaves(&self) -> Vec<Hash32> {
+        self.entities.values().map(entity_leaf).collect()
+    }
+
+    /// 状态根。
+    pub fn root(&self) -> Hash32 {
+        merkle_root(&self.leaves())
+    }
+
+    /// 兼容旧调用名；语义等同 `root()`。
+    pub fn hash(&self) -> Hash32 {
+        self.root()
+    }
+
+    /// 生成某实体的包含证明。返回 (实体, 证明)。
+    pub fn prove(&self, id: u64) -> Option<EntityProof> {
+        let entity = self.entities.get(&id)?.clone();
+        let leaves = self.leaves();
+        let index = self.entities.keys().position(|k| *k == id)?;
+        let proof = merkle_proof(&leaves, index)?;
+        Some(EntityProof { entity, proof })
+    }
+
+    /// 实体数。
+    pub fn len(&self) -> usize {
+        self.entities.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entities.is_empty()
+    }
+}
+
+/// 实体包含证明。验证只需要根，不需要全量状态。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntityProof {
+    pub entity: Entity,
+    pub proof: MerkleProof,
+}
+
+impl EntityProof {
+    pub fn verify(&self, root: Hash32) -> bool {
+        let leaf = entity_leaf(&self.entity);
+        verify_merkle_proof(leaf, &self.proof, root)
+    }
+
     pub fn canonical_bytes(&self) -> Vec<u8> {
         let mut c = Canon::new();
-        c.u32(self.entities.len() as u32);
-        for (id, e) in &self.entities {
-            c.u64(*id).u64(e.id).i64(e.x.0).i64(e.y.0).i64(e.hp);
-        }
+        c.u64(self.entity.id)
+            .i64(self.entity.x.0)
+            .i64(self.entity.y.0)
+            .i64(self.entity.hp)
+            .blob(&self.proof.canonical_bytes());
         c.finish()
     }
 
-    pub fn hash(&self) -> Hash32 {
-        hash_bytes(&self.canonical_bytes())
-    }
-
-    pub fn empty() -> Self {
-        Self::default()
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let mut r = Reader::new(bytes);
+        let entity = Entity {
+            id: r.u64()?,
+            x: Fixed64(r.i64()?),
+            y: Fixed64(r.i64()?),
+            hp: r.i64()?,
+        };
+        let proof = MerkleProof::from_bytes(r.blob(64 * 40)?)?;
+        r.finish()?;
+        Some(Self { entity, proof })
     }
 }
 
@@ -56,7 +137,7 @@ impl InputPayload {
 
     pub fn canonical_bytes(&self) -> Vec<u8> {
         let mut c = Canon::new();
-        c.u32(self.tag() as u32);
+        c.u8(self.tag());
         match self {
             Self::Spawn { entity_id, x, y, hp } => {
                 c.u64(*entity_id).i64(x.0).i64(y.0).i64(*hp);
@@ -71,62 +152,37 @@ impl InputPayload {
         c.finish()
     }
 
+    /// 严格解码：尾随字节视为非法。
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        let mut c = Reader::new(bytes);
-        let tag = c.u32()?;
-        match tag {
-            1 => Some(Self::Spawn {
-                entity_id: c.u64()?,
-                x: Fixed64(c.i64()?),
-                y: Fixed64(c.i64()?),
-                hp: c.i64()?,
-            }),
-            2 => Some(Self::Move {
-                entity_id: c.u64()?,
-                dx: Fixed64(c.i64()?),
-                dy: Fixed64(c.i64()?),
-            }),
-            3 => Some(Self::Damage {
-                entity_id: c.u64()?,
-                amount: c.i64()?,
-            }),
-            _ => None,
+        if bytes.len() > MAX_PAYLOAD_BYTES {
+            return None;
         }
+        let mut r = Reader::new(bytes);
+        let tag = r.u8()?;
+        let payload = match tag {
+            1 => Self::Spawn {
+                entity_id: r.u64()?,
+                x: Fixed64(r.i64()?),
+                y: Fixed64(r.i64()?),
+                hp: r.i64()?,
+            },
+            2 => Self::Move {
+                entity_id: r.u64()?,
+                dx: Fixed64(r.i64()?),
+                dy: Fixed64(r.i64()?),
+            },
+            3 => Self::Damage {
+                entity_id: r.u64()?,
+                amount: r.i64()?,
+            },
+            _ => return None,
+        };
+        r.finish()?;
+        Some(payload)
     }
 }
 
-struct Reader<'a> {
-    bytes: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, pos: 0 }
-    }
-
-    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
-        let end = self.pos.checked_add(n)?;
-        let slice = self.bytes.get(self.pos..end)?;
-        self.pos = end;
-        Some(slice)
-    }
-
-    fn u32(&mut self) -> Option<u32> {
-        let b = self.take(4)?;
-        Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-    }
-
-    fn u64(&mut self) -> Option<u64> {
-        let b = self.take(8)?;
-        Some(u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))
-    }
-
-    fn i64(&mut self) -> Option<i64> {
-        self.u64().map(|v| v as i64)
-    }
-}
-
+/// 已完成验签的输入。构造它的唯一合法途径是 `wrp-crypto::InputVerifier::verify`。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignedInput {
     pub actor: PubKey,
@@ -141,12 +197,24 @@ impl SignedInput {
     }
 }
 
+/// 输入集合的 Merkle 根。所有内核实现必须共用此函数，否则 A/B 对比无意义。
+pub fn compute_input_root(inputs: &[SignedInput]) -> Hash32 {
+    let mut sorted: Vec<&SignedInput> = inputs.iter().collect();
+    sorted.sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
+    let hashes: Vec<Hash32> = sorted
+        .iter()
+        .map(|i| leaf_hash(i.seq_no, &i.payload.canonical_bytes()))
+        .collect();
+    merkle_root(&hashes)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StepReceipt {
     pub tick: u64,
+    /// 本 tick 输入集合的 Merkle 根（对 payload 哈希排序后构造）。
     pub input_root: Hash32,
     pub fuel_used: u64,
-    pub state_hash: Hash32,
+    pub state_root: Hash32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,6 +222,7 @@ pub enum KernelError {
     FuelExhausted { limit: u64, needed: u64 },
     ArithmeticOverflow,
     UnknownEntity { id: u64 },
+    EntityAlreadyExists { id: u64 },
     InvalidPayload,
 }
 
@@ -200,7 +269,7 @@ impl RuleKernel for ReferenceKernel {
         let mut sorted: Vec<SignedInput> = inputs.to_vec();
         sorted.sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
 
-        let entity_cost = state.entities.len() as u64 * FUEL_PER_ENTITY;
+        let entity_cost = state.len() as u64 * FUEL_PER_ENTITY;
         let needed = entity_cost
             .checked_add(sorted.len() as u64 * FUEL_PER_INPUT)
             .ok_or(KernelError::ArithmeticOverflow)?;
@@ -212,36 +281,30 @@ impl RuleKernel for ReferenceKernel {
         }
 
         let mut next = state.clone();
-        let mut input_hashes = Vec::with_capacity(sorted.len());
         for input in &sorted {
-            let bytes = input.payload.canonical_bytes();
-            input_hashes.push(hash_bytes(&bytes));
             match &input.payload {
                 InputPayload::Spawn { entity_id, x, y, hp } => {
                     if next.entities.contains_key(entity_id) {
-                        return Err(KernelError::InvalidPayload);
+                        return Err(KernelError::EntityAlreadyExists { id: *entity_id });
                     }
                     next.entities.insert(
                         *entity_id,
-                        Entity {
-                            id: *entity_id,
-                            x: *x,
-                            y: *y,
-                            hp: *hp,
-                        },
+                        Entity { id: *entity_id, x: *x, y: *y, hp: *hp },
                     );
                 }
                 InputPayload::Move { entity_id, dx, dy } => {
-                    let e = next.entities.get_mut(entity_id).ok_or(KernelError::UnknownEntity {
-                        id: *entity_id,
-                    })?;
+                    let e = next
+                        .entities
+                        .get_mut(entity_id)
+                        .ok_or(KernelError::UnknownEntity { id: *entity_id })?;
                     e.x = e.x.checked_add(*dx).ok_or(KernelError::ArithmeticOverflow)?;
                     e.y = e.y.checked_add(*dy).ok_or(KernelError::ArithmeticOverflow)?;
                 }
                 InputPayload::Damage { entity_id, amount } => {
-                    let e = next.entities.get_mut(entity_id).ok_or(KernelError::UnknownEntity {
-                        id: *entity_id,
-                    })?;
+                    let e = next
+                        .entities
+                        .get_mut(entity_id)
+                        .ok_or(KernelError::UnknownEntity { id: *entity_id })?;
                     e.hp = e.hp.checked_add(*amount).ok_or(KernelError::ArithmeticOverflow)?;
                 }
             }
@@ -249,9 +312,9 @@ impl RuleKernel for ReferenceKernel {
 
         let receipt = StepReceipt {
             tick,
-            input_root: wrp_spec::merkle_root(&input_hashes),
+            input_root: compute_input_root(&sorted),
             fuel_used: needed,
-            state_hash: next.hash(),
+            state_root: next.root(),
         };
         Ok((next, receipt))
     }
@@ -294,7 +357,7 @@ mod tests {
         let (s1, r1) = k.step(&state, &[a.clone(), b.clone()], 3).unwrap();
         let (s2, r2) = k.step(&state, &[b, a], 3).unwrap();
         assert_eq!(s1, s2, "sorting must make input order irrelevant");
-        assert_eq!(r1.state_hash, r2.state_hash);
+        assert_eq!(r1.state_root, r2.state_root);
         assert_eq!(r1.input_root, r2.input_root);
     }
 
@@ -323,9 +386,69 @@ mod tests {
     }
 
     #[test]
-    fn payload_roundtrip() {
+    fn payload_roundtrip_and_strictness() {
         let p = InputPayload::Move { entity_id: 9, dx: Fixed64::ONE, dy: Fixed64::ZERO };
-        let decoded = InputPayload::from_bytes(&p.canonical_bytes()).unwrap();
-        assert_eq!(p, decoded);
+        let bytes = p.canonical_bytes();
+        assert_eq!(InputPayload::from_bytes(&bytes), Some(p));
+
+        let mut trailing = bytes.clone();
+        trailing.push(0);
+        assert_eq!(InputPayload::from_bytes(&trailing), None, "trailing byte must reject");
+        assert_eq!(InputPayload::from_bytes(&[]), None);
+    }
+
+    #[test]
+    fn state_root_changes_only_when_state_changes() {
+        let mut a = State::empty();
+        a.entities.insert(1, Entity { id: 1, x: Fixed64::ZERO, y: Fixed64::ZERO, hp: 10 });
+        let root_a = a.root();
+        assert_eq!(root_a, a.clone().root());
+
+        let mut b = a.clone();
+        b.entities.insert(2, Entity { id: 2, x: Fixed64::ZERO, y: Fixed64::ZERO, hp: 10 });
+        assert_ne!(root_a, b.root());
+
+        let mut c = a.clone();
+        c.entities.get_mut(&1).unwrap().hp = 11;
+        assert_ne!(root_a, c.root());
+    }
+
+    #[test]
+    fn entity_proof_verifies_and_rejects_forgery() {
+        let mut state = State::empty();
+        for id in 1..=17u64 {
+            state.entities.insert(id, Entity {
+                id,
+                x: Fixed64(id as i64),
+                y: Fixed64::ZERO,
+                hp: 100,
+            });
+        }
+        let root = state.root();
+        let proof = state.prove(9).expect("proof");
+        assert!(proof.verify(root));
+
+        // 篡改实体值：必须失败
+        let mut forged = proof.clone();
+        forged.entity.hp = 1;
+        assert!(!forged.verify(root));
+
+        // 实体搬迁：把 id=9 的体搬到 id=10，必须失败（叶键绑定 ID）
+        let mut moved = proof.clone();
+        moved.entity.id = 10;
+        assert!(!moved.verify(root));
+
+        // 不存在的实体
+        assert!(state.prove(999).is_none());
+    }
+
+    #[test]
+    fn entity_proof_roundtrips() {
+        let mut state = State::empty();
+        state.entities.insert(3, Entity { id: 3, x: Fixed64::ONE, y: Fixed64::ONE, hp: 7 });
+        let proof = state.prove(3).unwrap();
+        let decoded = EntityProof::from_bytes(&proof.canonical_bytes()).expect("decode");
+        assert_eq!(proof, decoded);
+        assert!(decoded.verify(state.root()));
     }
 }

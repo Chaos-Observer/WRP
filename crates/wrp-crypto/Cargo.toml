@@ -1,0 +1,11 @@
+[package]
+name = "wrp-crypto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+wrp-spec = { path = "../wrp-spec" }
+wrp-kernel = { path = "../wrp-kernel" }
+ed25519-dalek = { workspace = true }

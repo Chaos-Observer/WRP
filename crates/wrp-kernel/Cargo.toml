@@ -7,4 +7,8 @@ rust-version.workspace = true
 
 [dependencies]
 wrp-spec = { path = "../wrp-spec" }
-blake3.workspace = true
+wasmtime = { workspace = true, features = ["wat"], optional = true }
+
+[features]
+default = ["wasm"]
+wasm = ["dep:wasmtime"]
