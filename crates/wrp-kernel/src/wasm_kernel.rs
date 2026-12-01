@@ -125,6 +125,7 @@ impl WasmKernel {
                 crate::InputPayload::Damage { entity_id, amount } => {
                     (*entity_id as i64, *amount, 0, 0)
                 }
+                crate::InputPayload::Despawn { entity_id } => (*entity_id as i64, 0, 0, 0),
             };
             out.extend_from_slice(&a.to_le_bytes());
             out.extend_from_slice(&b.to_le_bytes());
@@ -398,6 +399,60 @@ mod tests {
             wasm().step(&state, &inputs, 1),
             Err(KernelError::EntityAlreadyExists { .. })
         ));
+    }
+
+    #[test]
+    fn wasm_and_reference_agree_on_despawn() {
+        let state = seed_state();
+        let inputs = vec![
+            input(1, InputPayload::Despawn { entity_id: 2 }),
+            input(2, InputPayload::Despawn { entity_id: 4 }),
+        ];
+
+        let reference = ReferenceKernel::new(GENESIS, 1_000_000);
+        let (rs, rr) = reference.step(&state, &inputs, 1).unwrap();
+        let (ws, wr) = wasm().step(&state, &inputs, 1).unwrap();
+
+        assert_eq!(ws, rs, "删除后的状态必须一致（含尾部填补）");
+        assert_eq!(ws.len(), 3);
+        assert!(!ws.entities.contains_key(&2) && !ws.entities.contains_key(&4));
+        assert_eq!(wr.state_root, rr.state_root);
+    }
+
+    #[test]
+    fn despawn_unknown_entity_is_rejected_by_both() {
+        let state = seed_state();
+        let inputs = vec![input(1, InputPayload::Despawn { entity_id: 999 })];
+        let reference = ReferenceKernel::new(GENESIS, 1_000_000);
+        assert!(matches!(
+            reference.step(&state, &inputs, 1),
+            Err(KernelError::UnknownEntity { .. })
+        ));
+        assert!(matches!(
+            wasm().step(&state, &inputs, 1),
+            Err(KernelError::UnknownEntity { .. })
+        ));
+    }
+
+    #[test]
+    fn despawn_then_respawn_same_id_is_allowed() {
+        let state = seed_state();
+        let inputs = vec![
+            input(1, InputPayload::Despawn { entity_id: 3 }),
+            input(2, InputPayload::Spawn {
+                entity_id: 3,
+                x: Fixed64(9i64 << 32),
+                y: Fixed64::ZERO,
+                hp: 1,
+            }),
+        ];
+        let reference = ReferenceKernel::new(GENESIS, 1_000_000);
+        let (rs, rr) = reference.step(&state, &inputs, 1).unwrap();
+        let (ws, wr) = wasm().step(&state, &inputs, 1).unwrap();
+        assert_eq!(ws, rs);
+        assert_eq!(ws.len(), 5);
+        assert_eq!(ws.entities[&3].hp, 1);
+        assert_eq!(wr.state_root, rr.state_root);
     }
 
     #[test]

@@ -236,6 +236,7 @@ impl std::fmt::Display for CheckpointVerifyError {
 ///
 /// 边界必须说清：`threshold_m > 1` 的世界在当前实现下产不出满足门限的检查点。
 /// 多签需要 BLS 聚合（未实装）。`sign_checkpoint` 只会写入一个签名者。
+#[derive(Clone)]
 pub struct RootSigner {
     key: SigningKey,
     genesis_id: GenesisId,

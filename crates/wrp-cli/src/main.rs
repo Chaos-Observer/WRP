@@ -271,14 +271,14 @@ fn seq() -> ExitCode {
         config,
         genesis,
         1,
-        Box::new(ReferenceKernel::new(genesis, 50_000_000)),
+        std::sync::Arc::new(ReferenceKernel::new(genesis, 50_000_000)),
         Some(RootSigner::from_seed(ROOT_SEED, genesis)),
     );
     let mut region_b = Sequencer::new(
         config,
         genesis,
         2,
-        Box::new(ReferenceKernel::new(genesis, 50_000_000)),
+        std::sync::Arc::new(ReferenceKernel::new(genesis, 50_000_000)),
         Some(RootSigner::from_seed(ROOT_SEED, genesis)),
     );
 
@@ -409,6 +409,103 @@ fn bench() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// 多区域世界：join → 分区 → 跨区迁移 → 归档 → 已签检查点。
+fn world() -> ExitCode {
+    use std::sync::Arc;
+    use wrp_crypto::{verify_checkpoint_signature, InputSigner, RootSigner};
+    use wrp_region::RegionGrid;
+    use wrp_seq::SequencerConfig;
+    use wrp_world::{World, WorldConfig};
+
+    const ROOT_SEED: [u8; 32] = [0x31; 32];
+
+    let mut spec = GenesisSpec::demo();
+    spec.initial_root_set = vec![[0u8; 32]];
+    spec.threshold_m = 1;
+    spec.threshold_n = 1;
+    let probe = RootSigner::from_seed(ROOT_SEED, spec.id());
+    spec.initial_root_set = vec![probe.public_key()];
+    let genesis = spec.id();
+
+    let config = WorldConfig {
+        grid: RegionGrid::new(Fixed64(100i64 << 32)),
+        seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 2, ..Default::default() },
+        spawn_hp: 100,
+    };
+    let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(genesis, 50_000_000));
+    let authority = InputSigner::from_passphrase("world-authority", genesis);
+    let mut world = World::new(
+        genesis,
+        config,
+        kernel,
+        authority,
+        Some(RootSigner::from_seed(ROOT_SEED, genesis)),
+    );
+
+    let alice = InputSigner::from_passphrase("alice", genesis);
+    let bob = InputSigner::from_passphrase("bob", genesis);
+
+    let a = world
+        .join(alice.public_key(), (Fixed64(10i64 << 32), Fixed64(10i64 << 32)))
+        .expect("join alice");
+    let b = world
+        .join(bob.public_key(), (Fixed64(500i64 << 32), Fixed64(500i64 << 32)))
+        .expect("join bob");
+
+    println!("ALICE_REGION={}", a.region);
+    println!("BOB_REGION={}", b.region);
+    println!("SEPARATE_REGIONS={}", a.region != b.region);
+
+    for _ in 0..2 {
+        world.advance().expect("advance");
+    }
+
+    let mig = world
+        .migrate(&alice.public_key(), (Fixed64(500i64 << 32), Fixed64(510i64 << 32)))
+        .expect("migrate");
+    println!("MIGRATED={}", mig.migrated);
+    println!("MIGRATION_FROM={}", mig.from);
+    println!("MIGRATION_TO={}", mig.to);
+
+    for _ in 0..2 {
+        world.advance().expect("advance");
+    }
+
+    println!("WORLD_TICK={}", world.tick());
+    println!("PLAYERS={}", world.player_count());
+    println!("ACTIVE_REGIONS={}", world.active_regions().len());
+    println!("ARCHIVED_REGIONS={}", world.archived_regions().len());
+
+    let cp = match world.region_checkpoint(mig.to) {
+        Some(cp) => cp,
+        None => {
+            eprintln!("NO_CHECKPOINT");
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("CHECKPOINT_HEIGHT={}", cp.height);
+    match verify_checkpoint_signature(&cp, &spec) {
+        Ok(()) => println!("CHECKPOINT_SIGNED=true"),
+        Err(e) => {
+            eprintln!("CHECKPOINT_UNSIGNED: {}", e);
+            return ExitCode::FAILURE;
+        }
+    }
+
+    let moved = world
+        .session(&alice.public_key())
+        .map(|s| s.region == mig.to)
+        .unwrap_or(false);
+    println!("SESSION_MOVED={}", moved);
+
+    if !mig.migrated || !moved || world.active_regions().len() != 1 {
+        eprintln!("WORLD_CHECK_FAILED");
+        return ExitCode::FAILURE;
+    }
+    println!("WORLD_OK");
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(|s| s.as_str()) {
@@ -424,10 +521,11 @@ fn main() -> ExitCode {
         Some("split") => split(),
         Some("net") => net(),
         Some("seq") => seq(),
+        Some("world") => world(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|bench>"
             );
             ExitCode::FAILURE
         }

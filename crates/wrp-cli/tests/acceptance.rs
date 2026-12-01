@@ -80,11 +80,13 @@ fn t02_tamper_is_located_to_exact_tick() {
 #[test]
 fn t03_canonical_vectors_are_pinned() {
     // 2026-12-01 架构升级（链式事件 + Merkle 状态树 + 域分隔）后重新固化。
+    // 同日追加 Despawn 规则：只有 RULES_HASH 变化，SPEC_ID/FINAL_STATE/EVENT_ROOT
+    // 逐字节不变 —— 这证明新增规则类型没有破坏既有编码兼容性。
     // 任何编码变更都必须显式更新这里，并重审历史兼容性。
     const SPEC_ID: &str = "cf53eea7d533012760fafbf6149e7152c77ccf3af3d277fd24dd182c2acf9513";
     const FINAL_STATE: &str = "6a61a21e11d5174c3a65af71cd8cdeebba97e70bdfa72771f00c65fc149b8709";
     const EVENT_ROOT: &str = "f1379c3807a99ed7d1685b0624ba4241ae8b3e4d08dd5a638c1bce9021c16275";
-    const RULES_HASH: &str = "ab1099808eb99631596c967d8539fe657985cd51ff16ef0885d5c19f50f80f32";
+    const RULES_HASH: &str = "9ebefacd0ec01efe0f063a6fd0c71e6ba42d03e0e780bf12ce82e8a68fd7c21a";
 
     let text = run_ok("vector");
     assert_eq!(require(&text, "SPEC_ID="), SPEC_ID);
@@ -424,4 +426,69 @@ fn t17_checkpoint_signature_is_verified_not_assumed() {
     );
     let height: u64 = require(&text, "CHECKPOINT_HEIGHT=").parse().unwrap();
     assert!(height >= 4, "检查点高度应随推进增长");
+}
+
+// ---------------------------------------------------------------- T-18
+
+#[test]
+fn t18_world_lifecycle_migration_and_archival() {
+    let text = run_ok("world");
+    assert!(text.contains("WORLD_OK"), "{}", text);
+
+    assert_eq!(require(&text, "SEPARATE_REGIONS="), "true", "两个玩家应落在不同区域");
+    assert_eq!(require(&text, "MIGRATED="), "true");
+    assert_eq!(require(&text, "SESSION_MOVED="), "true", "会话必须跟随迁移");
+    assert_eq!(require(&text, "ACTIVE_REGIONS="), "1", "源区域应因无人而归档");
+    assert_eq!(require(&text, "ARCHIVED_REGIONS="), "1");
+    assert_eq!(require(&text, "CHECKPOINT_SIGNED="), "true");
+
+    let from = require(&text, "MIGRATION_FROM=");
+    let to = require(&text, "MIGRATION_TO=");
+    assert_ne!(from, to, "迁移必须真的换了区域");
+}
+
+// ---------------------------------------------------------------- T-19
+
+#[test]
+fn t19_despawn_replays_identically() {
+    let genesis = [0x44u8; 32];
+    let kernel = ReferenceKernel::new(genesis, 1_000_000);
+    let mut log = EventLog::new(genesis, 1);
+
+    let s1 = log
+        .append_tick(
+            &kernel,
+            &State::empty(),
+            &[SignedInput {
+                actor: [1; 32],
+                seq_no: 1,
+                payload: InputPayload::Spawn {
+                    entity_id: 7,
+                    x: Fixed64(3i64 << 32),
+                    y: Fixed64::ZERO,
+                    hp: 50,
+                },
+            }],
+            1,
+        )
+        .unwrap();
+    assert_eq!(s1.len(), 1);
+
+    let s2 = log
+        .append_tick(
+            &kernel,
+            &s1,
+            &[SignedInput {
+                actor: [1; 32],
+                seq_no: 2,
+                payload: InputPayload::Despawn { entity_id: 7 },
+            }],
+            2,
+        )
+        .unwrap();
+    assert_eq!(s2.len(), 0, "删除后状态应为空");
+
+    let rebuilt = log.replay(&kernel, &State::empty(), 2).unwrap();
+    assert_eq!(rebuilt.root(), s2.root());
+    assert_eq!(rebuilt.len(), 0);
 }

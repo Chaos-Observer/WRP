@@ -44,6 +44,7 @@
     (local $j i32)
     (local $found i32)
     (local $ep i32)
+    (local $src i32)
     (local $sum i64)
 
     ;; ---- 头部校验 ----
@@ -159,7 +160,34 @@
                       (then (return (i32.const -3))))
                     (i64.store offset=24 (local.get $ep) (local.get $sum))
                   )
-                  (else (return (i32.const -6)))
+                  (else
+                    (if (i32.eq (local.get $tag) (i32.const 4))
+                      (then
+                        ;; ---- Despawn ----
+                        (if (i32.lt_s (local.get $found) (i32.const 0))
+                          (then (return (i32.const -2))))
+                        (local.set $count (i32.sub (local.get $count) (i32.const 1)))
+                        ;; 用尾部实体填补空洞，保持数组紧凑
+                        (if (i32.ne (local.get $found) (local.get $count))
+                          (then
+                            (local.set $ep
+                              (i32.add (local.get $sp)
+                                       (i32.add (i32.const 4)
+                                                (i32.shl (local.get $found) (i32.const 5)))))
+                            (local.set $src
+                              (i32.add (local.get $sp)
+                                       (i32.add (i32.const 4)
+                                                (i32.shl (local.get $count) (i32.const 5)))))
+                            (i64.store (local.get $ep) (i64.load (local.get $src)))
+                            (i64.store offset=8 (local.get $ep) (i64.load offset=8 (local.get $src)))
+                            (i64.store offset=16 (local.get $ep) (i64.load offset=16 (local.get $src)))
+                            (i64.store offset=24 (local.get $ep) (i64.load offset=24 (local.get $src)))))
+                        (i32.store (local.get $sp) (local.get $count))
+                        (local.set $slen (i32.sub (local.get $slen) (i32.const 32)))
+                      )
+                      (else (return (i32.const -6)))
+                    )
+                  )
                 )
               )
             )

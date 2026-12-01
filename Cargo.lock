@@ -1860,6 +1860,7 @@ dependencies = [
  "wrp-region",
  "wrp-seq",
  "wrp-spec",
+ "wrp-world",
 ]
 
 [[package]]
@@ -1918,6 +1919,18 @@ name = "wrp-spec"
 version = "0.1.0"
 dependencies = [
  "blake3",
+]
+
+[[package]]
+name = "wrp-world"
+version = "0.1.0"
+dependencies = [
+ "wrp-crypto",
+ "wrp-kernel",
+ "wrp-log",
+ "wrp-region",
+ "wrp-seq",
+ "wrp-spec",
 ]
 
 [[package]]

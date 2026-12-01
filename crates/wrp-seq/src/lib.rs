@@ -12,6 +12,7 @@
 //! 确定性：给定相同的 `(input, arrival_tick)` 序列与配置，`advance` 的每一步结果唯一。
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use wrp_crypto::RootSigner;
 use wrp_kernel::{RuleKernel, SignedInput, State};
 use wrp_log::{EventLog, LogError, ReplayError};
@@ -71,7 +72,8 @@ pub struct TickOutcome {
 pub struct Sequencer {
     genesis_id: GenesisId,
     region_id: RegionId,
-    kernel: Box<dyn RuleKernel>,
+    /// 多区域共享同一内核实例：WASM 模块编译成本高，不能每个区域各编一次。
+    kernel: Arc<dyn RuleKernel>,
     log: EventLog,
     state: State,
     config: SequencerConfig,
@@ -88,7 +90,7 @@ impl Sequencer {
         config: SequencerConfig,
         genesis_id: GenesisId,
         region_id: RegionId,
-        kernel: Box<dyn RuleKernel>,
+        kernel: Arc<dyn RuleKernel>,
         signer: Option<RootSigner>,
     ) -> Self {
         Self {
@@ -188,7 +190,7 @@ impl Sequencer {
     /// 从检查点恢复。核对检查点与日志一致后，只重放其后的区间。
     pub fn recover(
         config: SequencerConfig,
-        kernel: Box<dyn RuleKernel>,
+        kernel: Arc<dyn RuleKernel>,
         log: EventLog,
         checkpoint: &Checkpoint,
         checkpoint_state: &State,
@@ -326,7 +328,7 @@ mod tests {
             SequencerConfig::default(),
             spec.id(),
             1,
-            Box::new(kernel),
+            Arc::new(kernel),
             Some(RootSigner::from_seed(SEED, spec.id())),
         );
         (seq, spec, signer)
@@ -372,7 +374,7 @@ mod tests {
             SequencerConfig { max_pending: 2, ..Default::default() },
             spec.id(),
             1,
-            Box::new(kernel),
+            Arc::new(kernel),
             Some(signer),
         );
         let alice = actor("alice");
@@ -436,7 +438,7 @@ mod tests {
             SequencerConfig { checkpoint_every: 2, buffer_ticks: 0, ..Default::default() },
             spec.id(),
             1,
-            Box::new(kernel),
+            Arc::new(kernel),
             Some(signer),
         );
         let alice = actor("alice");
@@ -463,7 +465,7 @@ mod tests {
         let kernel = ReferenceKernel::new(spec.id(), 10_000_000);
         let recovered = Sequencer::recover(
             SequencerConfig::default(),
-            Box::new(kernel),
+            Arc::new(kernel),
             log,
             &cp,
             &snapshot_state,

@@ -124,6 +124,8 @@ pub enum InputPayload {
     Spawn { entity_id: u64, x: Fixed64, y: Fixed64, hp: i64 },
     Move { entity_id: u64, dx: Fixed64, dy: Fixed64 },
     Damage { entity_id: u64, amount: i64 },
+    /// 移除实体。跨区域迁移用它表达「离开源区域」。
+    Despawn { entity_id: u64 },
 }
 
 impl InputPayload {
@@ -132,6 +134,7 @@ impl InputPayload {
             Self::Spawn { .. } => 1,
             Self::Move { .. } => 2,
             Self::Damage { .. } => 3,
+            Self::Despawn { .. } => 4,
         }
     }
 
@@ -140,7 +143,8 @@ impl InputPayload {
         match self {
             Self::Spawn { entity_id, .. }
             | Self::Move { entity_id, .. }
-            | Self::Damage { entity_id, .. } => *entity_id,
+            | Self::Damage { entity_id, .. }
+            | Self::Despawn { entity_id } => *entity_id,
         }
     }
 
@@ -156,6 +160,9 @@ impl InputPayload {
             }
             Self::Damage { entity_id, amount } => {
                 c.u64(*entity_id).i64(*amount);
+            }
+            Self::Despawn { entity_id } => {
+                c.u64(*entity_id);
             }
         }
         c.finish()
@@ -184,6 +191,7 @@ impl InputPayload {
                 entity_id: r.u64()?,
                 amount: r.i64()?,
             },
+            4 => Self::Despawn { entity_id: r.u64()? },
             _ => return None,
         };
         r.finish()?;
@@ -315,6 +323,11 @@ impl RuleKernel for ReferenceKernel {
                         .get_mut(entity_id)
                         .ok_or(KernelError::UnknownEntity { id: *entity_id })?;
                     e.hp = e.hp.checked_add(*amount).ok_or(KernelError::ArithmeticOverflow)?;
+                }
+                InputPayload::Despawn { entity_id } => {
+                    if next.entities.remove(entity_id).is_none() {
+                        return Err(KernelError::UnknownEntity { id: *entity_id });
+                    }
                 }
             }
         }
