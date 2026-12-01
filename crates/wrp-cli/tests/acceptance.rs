@@ -502,3 +502,24 @@ fn t19_despawn_replays_identically() {
     assert_eq!(rebuilt.root(), s2.root());
     assert_eq!(rebuilt.len(), 0);
 }
+
+// ---------------------------------------------------------------- T-20
+
+#[test]
+fn t20_snapshot_restore_continues_identically() {
+    let text = run_ok("recover");
+    assert!(text.contains("RECOVER_OK"), "{}", text);
+
+    assert_eq!(require(&text, "ROOT_MATCH="), "true", "恢复后的状态根必须一致");
+    assert_eq!(
+        require(&text, "CONTINUE_MATCH="),
+        "true",
+        "恢复后继续推进必须与未中断的世界一致"
+    );
+    assert_eq!(require(&text, "TICK_SYNC="), "true");
+    assert_eq!(require(&text, "RESTORED_PLAYERS="), "1");
+
+    // 快照是可落盘的字节，不是内存句柄
+    let bytes: usize = require(&text, "SNAPSHOT_BYTES=").parse().unwrap();
+    assert!(bytes > 256, "快照应包含日志与状态，实际 {} 字节", bytes);
+}

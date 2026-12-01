@@ -538,6 +538,92 @@ fn world() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// 崩溃恢复：世界 → 快照 → 字节 → 全新进程恢复 → 继续推进，根必须一致。
+fn recover() -> ExitCode {
+    use std::sync::Arc;
+    use wrp_crypto::{InputSigner, RootSigner};
+    use wrp_region::RegionGrid;
+    use wrp_seq::SequencerConfig;
+    use wrp_world::{World, WorldConfig, WorldSnapshot};
+
+    const ROOT_SEED: [u8; 32] = [0x31; 32];
+
+    let mut spec = GenesisSpec::demo();
+    spec.initial_root_set = vec![[0u8; 32]];
+    spec.threshold_m = 1;
+    spec.threshold_n = 1;
+    let probe = RootSigner::from_seed(ROOT_SEED, spec.id());
+    spec.initial_root_set = vec![probe.public_key()];
+    let genesis = spec.id();
+
+    let config = WorldConfig {
+        grid: RegionGrid::new(Fixed64(100i64 << 32)),
+        seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 2, ..Default::default() },
+        spawn_hp: 100,
+    };
+
+    let build = |g: wrp_spec::GenesisId| -> World {
+        let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(g, 50_000_000));
+        let authority = InputSigner::from_passphrase("world-authority", g);
+        World::new(g, config, kernel, authority, Some(RootSigner::from_seed(ROOT_SEED, g)))
+    };
+
+    let mut world = build(genesis);
+    let alice = InputSigner::from_passphrase("alice", genesis);
+    let joined = world
+        .join(alice.public_key(), (Fixed64(10i64 << 32), Fixed64(10i64 << 32)))
+        .expect("join alice");
+    for _ in 0..4 {
+        world.advance().expect("advance");
+    }
+
+    let bytes = world.snapshot().encode();
+    println!("SNAPSHOT_BYTES={}", bytes.len());
+
+    let decoded = match WorldSnapshot::decode(&bytes) {
+        Some(s) => s,
+        None => {
+            eprintln!("SNAPSHOT_DECODE_FAIL");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    // 模拟进程重启：内核、authority、signer 全部重建，只靠快照
+    let mut restored = match World::restore(
+        &decoded,
+        config,
+        Arc::new(ReferenceKernel::new(genesis, 50_000_000)),
+        InputSigner::from_passphrase("world-authority", genesis),
+        Some(RootSigner::from_seed(ROOT_SEED, genesis)),
+    ) {
+        Ok(w) => w,
+        Err(e) => {
+            eprintln!("RESTORE_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+
+    println!("RESTORED_TICK={}", restored.tick());
+    println!("RESTORED_PLAYERS={}", restored.player_count());
+
+    let before = world.region_root(joined.region);
+    let after = restored.region_root(joined.region);
+    println!("ROOT_MATCH={}", before.is_some() && before == after);
+
+    world.advance().expect("advance");
+    restored.advance().expect("advance");
+    let continued = restored.region_root(joined.region) == world.region_root(joined.region);
+    println!("CONTINUE_MATCH={}", continued);
+    println!("TICK_SYNC={}", restored.tick() == world.tick());
+
+    if before != after || !continued || restored.tick() != world.tick() {
+        eprintln!("RECOVER_MISMATCH");
+        return ExitCode::FAILURE;
+    }
+    println!("RECOVER_OK");
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(|s| s.as_str()) {
@@ -554,10 +640,11 @@ fn main() -> ExitCode {
         Some("net") => net(),
         Some("seq") => seq(),
         Some("world") => world(),
+        Some("recover") => recover(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|bench>"
             );
             ExitCode::FAILURE
         }

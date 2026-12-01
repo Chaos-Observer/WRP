@@ -80,6 +80,47 @@ impl State {
     pub fn is_empty(&self) -> bool {
         self.entities.is_empty()
     }
+
+    /// 状态快照编码。只接受按 ID 严格递增的 canonical 形式，
+    /// 因此「同一状态」只有一种合法字节表示。
+    pub fn encode(&self) -> Vec<u8> {
+        let mut c = Canon::new();
+        c.u32(self.entities.len() as u32);
+        for entity in self.entities.values() {
+            c.u64(entity.id)
+                .i64(entity.x.0)
+                .i64(entity.y.0)
+                .i64(entity.hp);
+        }
+        c.finish()
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        const MAX_ENTITIES: usize = 1_000_000;
+        let mut r = Reader::new(bytes);
+        let count = r.u32()? as usize;
+        if count > MAX_ENTITIES {
+            return None;
+        }
+        let mut entities = BTreeMap::new();
+        let mut last_id: Option<u64> = None;
+        for _ in 0..count {
+            let id = r.u64()?;
+            // 非严格递增说明不是 canonical 编码，拒绝而不是静默重排。
+            if let Some(prev) = last_id {
+                if id <= prev {
+                    return None;
+                }
+            }
+            last_id = Some(id);
+            let x = Fixed64(r.i64()?);
+            let y = Fixed64(r.i64()?);
+            let hp = r.i64()?;
+            entities.insert(id, Entity { id, x, y, hp });
+        }
+        r.finish()?;
+        Some(Self { entities })
+    }
 }
 
 /// 实体包含证明。验证只需要根，不需要全量状态。
@@ -472,5 +513,49 @@ mod tests {
         let decoded = EntityProof::from_bytes(&proof.canonical_bytes()).expect("decode");
         assert_eq!(proof, decoded);
         assert!(decoded.verify(state.root()));
+    }
+
+    #[test]
+    fn state_snapshot_roundtrips_and_preserves_root() {
+        let mut state = State::empty();
+        for id in [5u64, 1, 9, 3] {
+            state.entities.insert(id, Entity {
+                id,
+                x: Fixed64((id as i64) << 32),
+                y: Fixed64::ZERO,
+                hp: id as i64 * 10,
+            });
+        }
+        let bytes = state.encode();
+        let decoded = State::decode(&bytes).expect("decode");
+        assert_eq!(decoded, state);
+        assert_eq!(decoded.root(), state.root(), "快照必须无损还原状态根");
+        assert_eq!(decoded.encode(), bytes, "编码必须字节稳定");
+    }
+
+    #[test]
+    fn state_snapshot_rejects_non_canonical_and_truncated() {
+        let mut state = State::empty();
+        state.entities.insert(1, Entity { id: 1, x: Fixed64::ZERO, y: Fixed64::ZERO, hp: 1 });
+        state.entities.insert(2, Entity { id: 2, x: Fixed64::ZERO, y: Fixed64::ZERO, hp: 2 });
+        let good = state.encode();
+
+        let mut truncated = good.clone();
+        truncated.pop();
+        assert!(State::decode(&truncated).is_none());
+
+        // 手工构造 ID 降序的编码：必须拒绝
+        let mut bad = Vec::new();
+        bad.extend_from_slice(&2u32.to_le_bytes());
+        for id in [2u64, 1] {
+            bad.extend_from_slice(&id.to_le_bytes());
+            bad.extend_from_slice(&0i64.to_le_bytes());
+            bad.extend_from_slice(&0i64.to_le_bytes());
+            bad.extend_from_slice(&0i64.to_le_bytes());
+        }
+        assert!(State::decode(&bad).is_none(), "非递增 ID 必须拒绝");
+
+        // 空状态是合法的
+        assert_eq!(State::decode(&State::empty().encode()), Some(State::empty()));
     }
 }

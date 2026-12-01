@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use wrp_crypto::{InputSigner, InputVerifier, RootSigner};
-use wrp_kernel::{InputPayload, RuleKernel, SignedInput};
+use wrp_kernel::{InputPayload, RuleKernel, SignedInput, State};
 use wrp_log::{EventLog, ReplayError};
 use wrp_region::RegionGrid;
 use wrp_seq::{SeqError, Sequencer, SequencerConfig, TickOutcome};
@@ -54,6 +54,10 @@ pub enum WorldError {
     /// 该玩家已有未完成的迁移。
     MigrationPending { player: PubKey, ticket: u64 },
     UnknownTicket { id: u64 },
+    /// 快照的创世 ID 与当前内核不一致。
+    GenesisMismatch { expected: GenesisId, got: GenesisId },
+    /// 快照内容损坏：日志解不开、状态根对不上。
+    SnapshotCorrupt { detail: &'static str },
     Seq(SeqError),
     Replay(ReplayError),
 }
@@ -82,6 +86,8 @@ impl std::fmt::Display for WorldError {
                 write!(f, "migration already pending (ticket {})", ticket)
             }
             Self::UnknownTicket { id } => write!(f, "unknown migration ticket {}", id),
+            Self::GenesisMismatch { .. } => write!(f, "snapshot genesis mismatch"),
+            Self::SnapshotCorrupt { detail } => write!(f, "corrupt snapshot: {}", detail),
             Self::Seq(e) => write!(f, "sequencer: {:?}", e),
             Self::Replay(e) => write!(f, "replay: {:?}", e),
         }
@@ -155,6 +161,168 @@ struct ArchivedRegion {
     log: EventLog,
     checkpoint: Checkpoint,
     state: wrp_kernel::State,
+}
+
+/// 单个区域的持久化形态：日志 + 状态快照 + 锚点检查点。
+///
+/// 检查点可能**未签名**（该区域还没到出块周期）。恢复只依赖它的
+/// `state_root` 做一致性校验，签名验证是上层的事。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RegionSnapshot {
+    pub region: RegionId,
+    pub log: Vec<u8>,
+    pub state: Vec<u8>,
+    pub checkpoint: Checkpoint,
+    /// true 表示该区域已归档。恢复时必须回到 archived，而不是当成活跃区域继续推进。
+    pub archived: bool,
+}
+
+/// 世界快照。用于崩溃恢复：重建后从各区域的检查点续跑，不重放全历史。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorldSnapshot {
+    pub version: u16,
+    pub genesis_id: GenesisId,
+    pub tick: u64,
+    pub system_seq: u64,
+    pub next_ticket: u64,
+    pub players: Vec<PlayerSession>,
+    pub tickets: Vec<MigrationTicket>,
+    pub regions: Vec<RegionSnapshot>,
+}
+
+const SNAPSHOT_MAGIC: &[u8; 9] = b"WRPSNAP\x00\x01";
+const MAX_SNAPSHOT_BLOB: usize = 64 * 1024 * 1024;
+const MAX_SNAPSHOT_ITEMS: u32 = 1_000_000;
+
+impl WorldSnapshot {
+    pub const VERSION: u16 = 1;
+
+    pub fn encode(&self) -> Vec<u8> {
+        let mut c = wrp_spec::Canon::new();
+        c.u16(self.version)
+            .hash(&self.genesis_id)
+            .u64(self.tick)
+            .u64(self.system_seq)
+            .u64(self.next_ticket);
+
+        c.u32(self.players.len() as u32);
+        for p in &self.players {
+            c.hash(&p.player)
+                .u64(p.entity_id)
+                .u64(p.region)
+                .i64(p.position.0 .0)
+                .i64(p.position.1 .0);
+        }
+
+        c.u32(self.tickets.len() as u32);
+        for t in &self.tickets {
+            c.u64(t.id)
+                .hash(&t.player)
+                .u64(t.entity_id)
+                .u64(t.from)
+                .u64(t.to)
+                .i64(t.position.0 .0)
+                .i64(t.position.1 .0)
+                .u8(0); // stage: 目前只有 Prepared
+        }
+
+        c.u32(self.regions.len() as u32);
+        for r in &self.regions {
+            c.u64(r.region)
+                .u8(r.archived as u8)
+                .blob(&r.log)
+                .blob(&r.state)
+                .blob(&r.checkpoint.canonical_bytes());
+        }
+
+        let mut out = Vec::with_capacity(8 + 64);
+        out.extend_from_slice(SNAPSHOT_MAGIC);
+        out.extend_from_slice(&c.finish());
+        out
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let mut r = wrp_spec::Reader::new(bytes);
+        if r.take(SNAPSHOT_MAGIC.len())? != SNAPSHOT_MAGIC {
+            return None;
+        }
+        let version = r.u16()?;
+        let genesis_id = r.hash()?;
+        let tick = r.u64()?;
+        let system_seq = r.u64()?;
+        let next_ticket = r.u64()?;
+
+        let player_count = r.u32()?;
+        if player_count > MAX_SNAPSHOT_ITEMS {
+            return None;
+        }
+        let mut players = Vec::with_capacity(player_count as usize);
+        for _ in 0..player_count {
+            players.push(PlayerSession {
+                player: r.hash()?,
+                entity_id: r.u64()?,
+                region: r.u64()?,
+                position: (Fixed64(r.i64()?), Fixed64(r.i64()?)),
+            });
+        }
+
+        let ticket_count = r.u32()?;
+        if ticket_count > MAX_SNAPSHOT_ITEMS {
+            return None;
+        }
+        let mut tickets = Vec::with_capacity(ticket_count as usize);
+        for _ in 0..ticket_count {
+            let id = r.u64()?;
+            let player = r.hash()?;
+            let entity_id = r.u64()?;
+            let from = r.u64()?;
+            let to = r.u64()?;
+            let position = (Fixed64(r.i64()?), Fixed64(r.i64()?));
+            match r.u8()? {
+                0 => {}
+                _ => return None,
+            }
+            tickets.push(MigrationTicket {
+                id,
+                player,
+                entity_id,
+                from,
+                to,
+                position,
+                stage: MigrationStage::Prepared,
+            });
+        }
+
+        let region_count = r.u32()?;
+        if region_count > MAX_SNAPSHOT_ITEMS {
+            return None;
+        }
+        let mut regions = Vec::with_capacity(region_count as usize);
+        for _ in 0..region_count {
+            let region = r.u64()?;
+            let archived = match r.u8()? {
+                0 => false,
+                1 => true,
+                _ => return None,
+            };
+            let log = r.blob(MAX_SNAPSHOT_BLOB)?.to_vec();
+            let state = r.blob(MAX_SNAPSHOT_BLOB)?.to_vec();
+            let checkpoint = Checkpoint::from_bytes(r.blob(MAX_SNAPSHOT_BLOB)?)?;
+            regions.push(RegionSnapshot { region, log, state, checkpoint, archived });
+        }
+
+        r.finish()?;
+        Some(Self {
+            version,
+            genesis_id,
+            tick,
+            system_seq,
+            next_ticket,
+            players,
+            tickets,
+            regions,
+        })
+    }
 }
 
 pub struct World {
@@ -590,6 +758,124 @@ impl World {
     }
 }
 
+// ---------------------------------------------------------------- 快照与恢复
+
+impl World {
+    /// 导出世界快照。活跃区域与归档区域都要包含，否则重启后历史断裂。
+    pub fn snapshot(&self) -> WorldSnapshot {
+        let mut regions: Vec<RegionSnapshot> = Vec::new();
+
+        for (region, seq) in &self.active {
+            // 未到出块周期时现场造一个：它的 state_root 仍然正确，
+            // 只是没有签名。恢复只拿它做锚点，签名验证归上层。
+            let checkpoint = self
+                .latest_checkpoints
+                .get(region)
+                .cloned()
+                .unwrap_or_else(|| seq.log().checkpoint(seq.state(), [0u8; 32]));
+            regions.push(RegionSnapshot {
+                region: *region,
+                log: seq.log().encode(),
+                state: seq.state().encode(),
+                checkpoint,
+                archived: false,
+            });
+        }
+
+        for (region, archived) in &self.archived {
+            regions.push(RegionSnapshot {
+                region: *region,
+                log: archived.log.encode(),
+                state: archived.state.encode(),
+                checkpoint: archived.checkpoint.clone(),
+                archived: true,
+            });
+        }
+
+        WorldSnapshot {
+            version: WorldSnapshot::VERSION,
+            genesis_id: self.genesis_id,
+            tick: self.tick,
+            system_seq: self.system_seq,
+            next_ticket: self.next_ticket,
+            players: self.players.values().cloned().collect(),
+            tickets: self.tickets.values().cloned().collect(),
+            regions,
+        }
+    }
+
+    /// 从快照重建世界。
+    ///
+    /// 每个区域都做三重校验：日志能解码、状态能解码、状态根与检查点一致。
+    /// 任一不符即拒绝——宁可拒绝启动，也不带着错状态继续跑。
+    pub fn restore(
+        snapshot: &WorldSnapshot,
+        config: WorldConfig,
+        kernel: Arc<dyn RuleKernel>,
+        authority: InputSigner,
+        signer: Option<RootSigner>,
+    ) -> Result<Self, WorldError> {
+        if snapshot.version != WorldSnapshot::VERSION {
+            return Err(WorldError::SnapshotCorrupt { detail: "version" });
+        }
+        if snapshot.genesis_id != kernel.genesis_id() {
+            return Err(WorldError::GenesisMismatch {
+                expected: kernel.genesis_id(),
+                got: snapshot.genesis_id,
+            });
+        }
+
+        let mut world = Self::new(snapshot.genesis_id, config, kernel, authority, signer);
+        world.tick = snapshot.tick;
+        world.system_seq = snapshot.system_seq;
+        world.next_ticket = snapshot.next_ticket;
+        for player in &snapshot.players {
+            world.players.insert(player.player, player.clone());
+        }
+        for ticket in &snapshot.tickets {
+            world.tickets.insert(ticket.id, ticket.clone());
+        }
+
+        for region_snapshot in &snapshot.regions {
+            let log = EventLog::decode(&region_snapshot.log)
+                .ok_or(WorldError::SnapshotCorrupt { detail: "log" })?;
+            let state = State::decode(&region_snapshot.state)
+                .ok_or(WorldError::SnapshotCorrupt { detail: "state" })?;
+            if state.root() != region_snapshot.checkpoint.state_root {
+                return Err(WorldError::SnapshotCorrupt { detail: "state_root" });
+            }
+
+            if region_snapshot.archived {
+                world.archived.insert(
+                    region_snapshot.region,
+                    ArchivedRegion {
+                        log,
+                        checkpoint: region_snapshot.checkpoint.clone(),
+                        state,
+                    },
+                );
+                continue;
+            }
+
+            let sequencer = Sequencer::recover(
+                config.seq,
+                world.kernel.clone(),
+                log,
+                &region_snapshot.checkpoint,
+                &state,
+                world.signer.clone(),
+            )
+            .map_err(WorldError::Replay)?;
+            world.active.insert(region_snapshot.region, sequencer);
+            world
+                .latest_checkpoints
+                .insert(region_snapshot.region, region_snapshot.checkpoint.clone());
+        }
+
+        Ok(world)
+    }
+}
+
 /// 实体 ID 由公钥派生：同一玩家在同一世界永远拿到同一 ID，跨节点一致。
 fn derive_entity_id(player: &PubKey) -> u64 {
     let mut bytes = [0u8; 8];
@@ -934,6 +1220,138 @@ mod tests {
         assert_eq!(
             world.begin_migrate(&alice.public_key(), pos(20, 20)),
             Err(WorldError::SameRegion { region: r.region })
+        );
+    }
+
+    // ------------------------------------------------------ 快照与恢复
+
+    fn world_config() -> WorldConfig {
+        WorldConfig {
+            grid: RegionGrid::new(Fixed64(100i64 << 32)),
+            seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 5, ..Default::default() },
+            spawn_hp: 100,
+        }
+    }
+
+    /// 模拟进程重启：全新的内核、authority、signer，只靠快照恢复。
+    fn restore_from(snapshot: &WorldSnapshot, spec: &GenesisSpec) -> Result<World, WorldError> {
+        let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(spec.id(), 10_000_000));
+        let authority = InputSigner::from_passphrase("world-authority", spec.id());
+        let signer = RootSigner::from_seed(ROOT_SEED, spec.id());
+        World::restore(snapshot, world_config(), kernel, authority, Some(signer))
+    }
+
+    #[test]
+    fn snapshot_roundtrips_through_bytes() {
+        let (mut world, _, alice) = world();
+        world.join(alice.public_key(), pos(10, 10)).unwrap();
+        world.advance().unwrap();
+        world.advance().unwrap();
+
+        let snapshot = world.snapshot();
+        let bytes = snapshot.encode();
+        let decoded = WorldSnapshot::decode(&bytes).expect("decode");
+        assert_eq!(snapshot, decoded, "快照编码必须字节稳定");
+        assert_eq!(decoded.encode(), bytes);
+    }
+
+    #[test]
+    fn restore_preserves_state_and_continues_identically() {
+        let (mut world, spec, alice) = world();
+        let r = world.join(alice.public_key(), pos(10, 10)).unwrap();
+        for _ in 0..3 {
+            world.advance().unwrap();
+        }
+
+        let bytes = world.snapshot().encode();
+        let snapshot = WorldSnapshot::decode(&bytes).expect("decode");
+        let mut restored = restore_from(&snapshot, &spec).expect("restore");
+
+        assert_eq!(restored.tick(), world.tick());
+        assert_eq!(restored.player_count(), 1);
+        assert_eq!(restored.region_root(r.region), world.region_root(r.region));
+
+        // 恢复后继续推进，两个世界必须保持同步
+        world.advance().unwrap();
+        restored.advance().unwrap();
+        assert_eq!(
+            restored.region_root(r.region),
+            world.region_root(r.region),
+            "恢复后继续推进必须与未中断的世界一致"
+        );
+        assert_eq!(restored.tick(), world.tick());
+    }
+
+    #[test]
+    fn restore_preserves_pending_migration_and_can_commit() {
+        let (mut world, spec, alice) = world();
+        world.join(alice.public_key(), pos(10, 10)).unwrap();
+        world.advance().unwrap();
+
+        let ticket = world.begin_migrate(&alice.public_key(), pos(500, 500)).unwrap();
+        world.advance().unwrap();
+        assert_eq!(world.detect_duplicates().len(), 1);
+
+        let snapshot = WorldSnapshot::decode(&world.snapshot().encode()).expect("decode");
+        assert_eq!(snapshot.tickets.len(), 1, "未完成的迁移必须进快照");
+
+        let mut restored = restore_from(&snapshot, &spec).expect("restore");
+        assert_eq!(restored.open_tickets(), 1, "恢复后票号必须还在");
+        assert_eq!(
+            restored.pending_migration(&alice.public_key()).unwrap().id,
+            ticket.id
+        );
+        // 恢复后仍能看到双份，说明可继续决策
+        assert_eq!(restored.detect_duplicates().len(), 1);
+
+        // 继续完成迁移
+        restored.commit_migrate(ticket.id).expect("commit after restore");
+        restored.advance().unwrap();
+        assert_eq!(restored.session(&alice.public_key()).unwrap().region, ticket.to);
+        assert!(restored.detect_duplicates().is_empty());
+    }
+
+    #[test]
+    fn restore_rejects_tampered_state_root() {
+        let (mut world, spec, alice) = world();
+        world.join(alice.public_key(), pos(10, 10)).unwrap();
+        world.advance().unwrap();
+
+        let mut snapshot = world.snapshot();
+        snapshot.regions[0].checkpoint.state_root = [0xee; 32];
+        match restore_from(&snapshot, &spec) {
+            Err(WorldError::SnapshotCorrupt { detail }) => assert_eq!(detail, "state_root"),
+            other => panic!("expected SnapshotCorrupt, got {:?}", other.map(|_| ())),
+        }
+    }
+
+    #[test]
+    fn restore_rejects_wrong_genesis() {
+        let (mut world, _, alice) = world();
+        world.join(alice.public_key(), pos(10, 10)).unwrap();
+        world.advance().unwrap();
+
+        let snapshot = world.snapshot();
+        let other_kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new([0x99; 32], 1_000_000));
+        let authority = InputSigner::from_passphrase("world-authority", [0x99; 32]);
+        let result = World::restore(&snapshot, world_config(), other_kernel, authority, None);
+        assert!(matches!(result, Err(WorldError::GenesisMismatch { .. })));
+    }
+
+    #[test]
+    fn archived_region_survives_snapshot() {
+        let (mut world, spec, alice) = world();
+        let r = world.join(alice.public_key(), pos(10, 10)).unwrap();
+        world.advance().unwrap();
+        world.leave(&alice.public_key()).unwrap();
+        world.advance().unwrap();
+        assert!(world.archived_regions().contains(&r.region));
+
+        let snapshot = WorldSnapshot::decode(&world.snapshot().encode()).expect("decode");
+        let restored = restore_from(&snapshot, &spec).expect("restore");
+        assert!(
+            restored.archived_regions().contains(&r.region),
+            "归档区域必须随快照保留，否则历史断裂"
         );
     }
 }
