@@ -1858,6 +1858,7 @@ dependencies = [
  "wrp-log",
  "wrp-net",
  "wrp-region",
+ "wrp-seq",
  "wrp-spec",
 ]
 
@@ -1899,6 +1900,16 @@ name = "wrp-region"
 version = "0.1.0"
 dependencies = [
  "wrp-kernel",
+ "wrp-spec",
+]
+
+[[package]]
+name = "wrp-seq"
+version = "0.1.0"
+dependencies = [
+ "wrp-crypto",
+ "wrp-kernel",
+ "wrp-log",
  "wrp-spec",
 ]
 

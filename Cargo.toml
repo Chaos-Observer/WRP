@@ -4,6 +4,7 @@ members = [
     "crates/wrp-kernel",
     "crates/wrp-crypto",
     "crates/wrp-log",
+    "crates/wrp-seq",
     "crates/wrp-region",
     "crates/wrp-net",
     "crates/wrp-cli",

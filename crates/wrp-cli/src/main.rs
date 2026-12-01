@@ -250,6 +250,165 @@ fn net() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// 单 PC 定序器演示：两个区域并行推进，检查点签发并验签。
+fn seq() -> ExitCode {
+    use wrp_crypto::{verify_checkpoint_signature, InputSigner, InputVerifier, RootSigner};
+    use wrp_seq::{Sequencer, SequencerConfig};
+
+    const ROOT_SEED: [u8; 32] = [0x21; 32];
+
+    // 构造 root set 只含本签名者的世界（单签阶段）
+    let mut spec = GenesisSpec::demo();
+    spec.initial_root_set = vec![[0u8; 32]];
+    spec.threshold_m = 1;
+    spec.threshold_n = 1;
+    let probe = RootSigner::from_seed(ROOT_SEED, spec.id());
+    spec.initial_root_set = vec![probe.public_key()];
+    let genesis = spec.id();
+
+    let config = SequencerConfig { buffer_ticks: 1, checkpoint_every: 2, ..Default::default() };
+    let mut region_a = Sequencer::new(
+        config,
+        genesis,
+        1,
+        Box::new(ReferenceKernel::new(genesis, 50_000_000)),
+        Some(RootSigner::from_seed(ROOT_SEED, genesis)),
+    );
+    let mut region_b = Sequencer::new(
+        config,
+        genesis,
+        2,
+        Box::new(ReferenceKernel::new(genesis, 50_000_000)),
+        Some(RootSigner::from_seed(ROOT_SEED, genesis)),
+    );
+
+    let alice = InputSigner::from_passphrase("alice", genesis);
+    let verifier = InputVerifier::new(genesis);
+    let sign = |tick: u64, seq_no: u64, payload| {
+        verifier.verify(&alice.sign(1, tick, seq_no, payload)).expect("verify")
+    };
+
+    // 区域 A 放两个实体，区域 B 放一个实体：两侧状态必须互不影响
+    region_a.submit(sign(1, 1, InputPayload::Spawn {
+        entity_id: 1,
+        x: Fixed64::ZERO,
+        y: Fixed64::ZERO,
+        hp: 100,
+    }), 1).unwrap();
+    region_a.submit(sign(1, 2, InputPayload::Spawn {
+        entity_id: 2,
+        x: Fixed64::ONE,
+        y: Fixed64::ZERO,
+        hp: 100,
+    }), 1).unwrap();
+    region_b.submit(sign(1, 10, InputPayload::Spawn {
+        entity_id: 9,
+        x: Fixed64::ZERO,
+        y: Fixed64::ZERO,
+        hp: 7,
+    }), 1).unwrap();
+
+    let out_a = region_a.advance_to(2).unwrap();
+    let out_b = region_b.advance_to(2).unwrap();
+
+    println!("REGION_A_ENTITIES={}", region_a.state().len());
+    println!("REGION_B_ENTITIES={}", region_b.state().len());
+    println!("REGION_A_ROOT={}", hex(&out_a.state_root));
+    println!("REGION_B_ROOT={}", hex(&out_b.state_root));
+    println!("ISOLATION_OK={}", out_a.state_root != out_b.state_root && region_a.state().len() == 2);
+
+    // 推进到检查点周期
+    region_a.advance_to(3).unwrap();
+    let cp = region_a.advance_to(4).unwrap().checkpoint.expect("tick 4 应出检查点");
+    println!("SEQ_TICK={}", region_a.current_tick());
+    println!("SEQ_STATE_ROOT={}", hex(&region_a.state().root()));
+    println!("CHECKPOINT_HEIGHT={}", cp.height);
+    println!("CHECKPOINT_HASH={}", hex(&cp.hash()));
+    println!("CHECKPOINT_SIGNERS={}", cp.signers.len());
+
+    match verify_checkpoint_signature(&cp, &spec) {
+        Ok(()) => println!("SIGNATURE_OK=true"),
+        Err(e) => {
+            eprintln!("SIGNATURE_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    }
+
+    let mut forged = cp.clone();
+    forged.state_root = [0xee; 32];
+    let forged_rejected = verify_checkpoint_signature(&forged, &spec).is_err();
+    println!("FORGED_REJECTED={}", forged_rejected);
+
+    if !forged_rejected || region_a.state().len() != 2 {
+        eprintln!("SEQ_CHECK_FAILED");
+        return ExitCode::FAILURE;
+    }
+    println!("SEQ_OK");
+    ExitCode::SUCCESS
+}
+
+/// 延迟基准。注意：这里的计时**不进入裁决路径**，只用于判断是否需要优化。
+fn bench() -> ExitCode {
+    use std::time::Instant;
+    use wrp_kernel::Entity;
+
+    let genesis = [0x5a; 32];
+    let reference = ReferenceKernel::new(genesis, 100_000_000);
+    let wasm = wrp_kernel::wasm_kernel::WasmKernel::new(genesis, 100_000_000).ok();
+
+    println!("N\troot_us\tstep_ref_us\tstep_wasm_us");
+    for n in [50usize, 200, 1000, 5000] {
+        let mut state = State::empty();
+        for i in 0..n as u64 {
+            state.entities.insert(i + 1, Entity {
+                id: i + 1,
+                x: Fixed64(((i % 100) as i64) << 32),
+                y: Fixed64(((i / 100) as i64) << 32),
+                hp: 100,
+            });
+        }
+        let inputs = vec![wrp_kernel::SignedInput {
+            actor: [1; 32],
+            seq_no: 1,
+            payload: InputPayload::Move {
+                entity_id: 1,
+                dx: Fixed64::ONE,
+                dy: Fixed64::ZERO,
+            },
+        }];
+
+        let iters = if n >= 1000 { 10 } else { 50 };
+
+        std::hint::black_box(state.root());
+        let t = Instant::now();
+        for _ in 0..iters {
+            std::hint::black_box(state.root());
+        }
+        let root_us = t.elapsed().as_secs_f64() * 1e6 / iters as f64;
+
+        let t = Instant::now();
+        for _ in 0..iters {
+            std::hint::black_box(reference.step(&state, &inputs, 1).unwrap());
+        }
+        let step_ref_us = t.elapsed().as_secs_f64() * 1e6 / iters as f64;
+
+        let step_wasm_us = match &wasm {
+            Some(k) => {
+                let t = Instant::now();
+                for _ in 0..iters {
+                    std::hint::black_box(k.step(&state, &inputs, 1).unwrap());
+                }
+                t.elapsed().as_secs_f64() * 1e6 / iters as f64
+            }
+            None => f64::NAN,
+        };
+
+        println!("{}\t{:.1}\t{:.1}\t{:.1}", n, root_us, step_ref_us, step_wasm_us);
+    }
+    println!("NOTE: wall-clock timing is for sizing only; it must never enter the adjudication path.");
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(|s| s.as_str()) {
@@ -264,9 +423,11 @@ fn main() -> ExitCode {
         Some("proof") => proof(),
         Some("split") => split(),
         Some("net") => net(),
+        Some("seq") => seq(),
+        Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|bench>"
             );
             ExitCode::FAILURE
         }

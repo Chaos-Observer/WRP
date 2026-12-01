@@ -135,6 +135,15 @@ impl InputPayload {
         }
     }
 
+    /// 该输入作用的实体。用于定序层做冲突检测。
+    pub fn entity_id(&self) -> u64 {
+        match self {
+            Self::Spawn { entity_id, .. }
+            | Self::Move { entity_id, .. }
+            | Self::Damage { entity_id, .. } => *entity_id,
+        }
+    }
+
     pub fn canonical_bytes(&self) -> Vec<u8> {
         let mut c = Canon::new();
         c.u8(self.tag());

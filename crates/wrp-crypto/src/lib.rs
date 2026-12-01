@@ -9,7 +9,9 @@
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use wrp_kernel::{InputPayload, SignedInput};
-use wrp_spec::{domain_hash, Canon, GenesisId, PubKey, Reader, RegionId, SeqNo};
+use wrp_spec::{
+    domain_hash, Canon, Checkpoint, GenesisId, GenesisSpec, PubKey, Reader, RegionId, SeqNo,
+};
 
 /// 输入签名域分隔。
 pub const INPUT_DOMAIN: u8 = 0x10;
@@ -202,6 +204,106 @@ impl InputVerifier {
     }
 }
 
+// ---------------------------------------------------------------- 检查点签名
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CheckpointVerifyError {
+    GenesisMismatch,
+    NoSigners,
+    UnknownSigner { index: usize },
+    MalformedSignature,
+    /// ed25519 无法聚合签名。多签名者一律拒绝，防止「塞多个公钥冒充门限」。
+    UnsupportedAggregation { signers: usize },
+    BadSignature,
+}
+
+impl std::fmt::Display for CheckpointVerifyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::GenesisMismatch => write!(f, "checkpoint genesis mismatch"),
+            Self::NoSigners => write!(f, "checkpoint has no signer"),
+            Self::UnknownSigner { index } => write!(f, "signer {} not in root set", index),
+            Self::MalformedSignature => write!(f, "malformed checkpoint signature"),
+            Self::UnsupportedAggregation { signers } => {
+                write!(f, "ed25519 cannot aggregate {} signatures", signers)
+            }
+            Self::BadSignature => write!(f, "checkpoint signature verification failed"),
+        }
+    }
+}
+
+/// 根角色签名器 —— **单签阶段**实现。
+///
+/// 边界必须说清：`threshold_m > 1` 的世界在当前实现下产不出满足门限的检查点。
+/// 多签需要 BLS 聚合（未实装）。`sign_checkpoint` 只会写入一个签名者。
+pub struct RootSigner {
+    key: SigningKey,
+    genesis_id: GenesisId,
+}
+
+impl RootSigner {
+    pub fn from_seed(seed: [u8; 32], genesis_id: GenesisId) -> Self {
+        Self { key: SigningKey::from_bytes(&seed), genesis_id }
+    }
+
+    /// 测试用口令派生；生产环境禁用。
+    pub fn from_passphrase(passphrase: &str, genesis_id: GenesisId) -> Self {
+        Self::from_seed(domain_hash(0x7e, passphrase.as_bytes()), genesis_id)
+    }
+
+    pub fn public_key(&self) -> PubKey {
+        self.key.verifying_key().to_bytes()
+    }
+
+    pub fn genesis_id(&self) -> GenesisId {
+        self.genesis_id
+    }
+
+    /// 就地对检查点签名：填充 `signers` 与 `aggregate_sig`。
+    /// 签名对象是 `Checkpoint::signing_payload()`，只覆盖体，不覆盖签名字段。
+    pub fn sign_checkpoint(&self, cp: &mut Checkpoint) {
+        let msg = cp.signing_payload();
+        let sig = self.key.sign(&msg);
+        cp.signers = vec![self.public_key()];
+        cp.aggregate_sig = sig.to_bytes().to_vec();
+    }
+}
+
+/// 验证检查点签名。
+///
+/// 只接受**恰好一个**签名者：ed25519 没有聚合能力，接受多个就等于假装门限已成立。
+/// 门限语义必须等 BLS 实装后由新函数承担。
+pub fn verify_checkpoint_signature(
+    cp: &Checkpoint,
+    spec: &GenesisSpec,
+) -> Result<(), CheckpointVerifyError> {
+    if cp.genesis_id != spec.id() {
+        return Err(CheckpointVerifyError::GenesisMismatch);
+    }
+    if cp.signers.is_empty() {
+        return Err(CheckpointVerifyError::NoSigners);
+    }
+    if cp.signers.len() != 1 {
+        return Err(CheckpointVerifyError::UnsupportedAggregation { signers: cp.signers.len() });
+    }
+    for (index, signer) in cp.signers.iter().enumerate() {
+        if !spec.initial_root_set.contains(signer) {
+            return Err(CheckpointVerifyError::UnknownSigner { index });
+        }
+    }
+    let sig_bytes: [u8; 64] = cp
+        .aggregate_sig
+        .as_slice()
+        .try_into()
+        .map_err(|_| CheckpointVerifyError::MalformedSignature)?;
+    let vk = VerifyingKey::from_bytes(&cp.signers[0])
+        .map_err(|_| CheckpointVerifyError::MalformedSignature)?;
+    let sig = Signature::from_bytes(&sig_bytes);
+    vk.verify(&cp.signing_payload(), &sig)
+        .map_err(|_| CheckpointVerifyError::BadSignature)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,5 +432,115 @@ mod tests {
         assert_eq!(rejected.len(), 1);
         assert_eq!(rejected[0].0, 1);
         assert_eq!(rejected[0].1, VerifyError::BadSignature);
+    }
+
+    // ---------------------------------------------------------- 检查点签名
+
+    /// 构造一个 root set 恰好包含该种子的 spec，保证 genesis_id 与公钥自洽。
+    fn spec_with_signer(seed: [u8; 32]) -> (GenesisSpec, RootSigner) {
+        let probe = SigningKey::from_bytes(&seed);
+        let pubkey = probe.verifying_key().to_bytes();
+        let mut spec = GenesisSpec::demo();
+        spec.initial_root_set = vec![pubkey];
+        spec.threshold_m = 1;
+        spec.threshold_n = 1;
+        let signer = RootSigner::from_seed(seed, spec.id());
+        (spec, signer)
+    }
+
+    fn sample_checkpoint(genesis: GenesisId) -> Checkpoint {
+        Checkpoint {
+            version: Checkpoint::VERSION,
+            height: 42,
+            genesis_id: genesis,
+            region_id: 1,
+            state_root: [0x11; 32],
+            event_root: [0x22; 32],
+            region_directory_root: [0; 32],
+            prev_checkpoint: [0; 32],
+            signers: Vec::new(),
+            aggregate_sig: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn checkpoint_signature_roundtrip() {
+        let (spec, signer) = spec_with_signer([7u8; 32]);
+        let mut cp = sample_checkpoint(spec.id());
+        assert_eq!(
+            verify_checkpoint_signature(&cp, &spec),
+            Err(CheckpointVerifyError::NoSigners),
+            "未签名检查点必须被拒绝"
+        );
+
+        let hash_before = cp.hash();
+        signer.sign_checkpoint(&mut cp);
+        assert_eq!(cp.signers.len(), 1);
+        assert_eq!(cp.aggregate_sig.len(), 64);
+        assert_eq!(verify_checkpoint_signature(&cp, &spec), Ok(()));
+        assert_ne!(cp.hash(), hash_before, "签名必须改变检查点哈希");
+    }
+
+    #[test]
+    fn tampered_checkpoint_body_fails_verification() {
+        let (spec, signer) = spec_with_signer([7u8; 32]);
+        let mut cp = sample_checkpoint(spec.id());
+        signer.sign_checkpoint(&mut cp);
+
+        cp.state_root = [0xee; 32];
+        assert_eq!(
+            verify_checkpoint_signature(&cp, &spec),
+            Err(CheckpointVerifyError::BadSignature)
+        );
+
+        // 改高度同样必须失败
+        let mut cp2 = sample_checkpoint(spec.id());
+        signer.sign_checkpoint(&mut cp2);
+        cp2.height += 1;
+        assert_eq!(
+            verify_checkpoint_signature(&cp2, &spec),
+            Err(CheckpointVerifyError::BadSignature)
+        );
+    }
+
+    #[test]
+    fn signer_outside_root_set_is_rejected() {
+        let (spec, _) = spec_with_signer([7u8; 32]);
+        // 用另一个密钥签名，其公钥不在 root set 内
+        let intruder = RootSigner::from_seed([9u8; 32], spec.id());
+        let mut cp = sample_checkpoint(spec.id());
+        intruder.sign_checkpoint(&mut cp);
+        assert_eq!(
+            verify_checkpoint_signature(&cp, &spec),
+            Err(CheckpointVerifyError::UnknownSigner { index: 0 })
+        );
+    }
+
+    #[test]
+    fn multi_signer_cannot_fake_a_threshold() {
+        let (spec, signer) = spec_with_signer([7u8; 32]);
+        let mut cp = sample_checkpoint(spec.id());
+        signer.sign_checkpoint(&mut cp);
+
+        // 塞入两个签名者：ed25519 无法聚合，必须显式拒绝而不是「看起来过了」。
+        cp.signers = vec![signer.public_key(), signer.public_key()];
+        assert_eq!(
+            verify_checkpoint_signature(&cp, &spec),
+            Err(CheckpointVerifyError::UnsupportedAggregation { signers: 2 })
+        );
+    }
+
+    #[test]
+    fn cross_genesis_checkpoint_is_rejected() {
+        let (spec, signer) = spec_with_signer([7u8; 32]);
+        let mut cp = sample_checkpoint(spec.id());
+        signer.sign_checkpoint(&mut cp);
+
+        let mut other = spec.clone();
+        other.world_seed ^= 0xffff;
+        assert_eq!(
+            verify_checkpoint_signature(&cp, &other),
+            Err(CheckpointVerifyError::GenesisMismatch)
+        );
     }
 }

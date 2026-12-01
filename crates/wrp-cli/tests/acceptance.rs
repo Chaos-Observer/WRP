@@ -343,3 +343,85 @@ fn t14_broken_checkpoint_link_is_detected() {
         Err(CheckpointChainError::Empty)
     );
 }
+
+// ---------------------------------------------------------------- T-15
+
+#[test]
+fn t15_regions_are_isolated() {
+    let text = run_ok("seq");
+    assert!(text.contains("SEQ_OK"), "{}", text);
+    assert_eq!(require(&text, "ISOLATION_OK="), "true");
+    assert_eq!(require(&text, "REGION_A_ENTITIES="), "2");
+    assert_eq!(require(&text, "REGION_B_ENTITIES="), "1");
+    assert_ne!(
+        require(&text, "REGION_A_ROOT="),
+        require(&text, "REGION_B_ROOT="),
+        "两个区域的状态根必须不同"
+    );
+}
+
+// ---------------------------------------------------------------- T-16
+
+#[test]
+fn t16_conflicting_writes_resolve_identically_regardless_of_arrival_order() {
+    let genesis = [0x33u8; 32];
+    let spawn = SignedInput {
+        actor: [1; 32],
+        seq_no: 1,
+        payload: InputPayload::Spawn {
+            entity_id: 1,
+            x: Fixed64::ZERO,
+            y: Fixed64::ZERO,
+            hp: 100,
+        },
+    };
+    // 同一实体、同一 tick、两个不同 actor：真实冲突
+    let a = SignedInput {
+        actor: [0xaa; 32],
+        seq_no: 10,
+        payload: InputPayload::Move { entity_id: 1, dx: Fixed64::ONE, dy: Fixed64::ZERO },
+    };
+    let b = SignedInput {
+        actor: [0xbb; 32],
+        seq_no: 11,
+        payload: InputPayload::Move {
+            entity_id: 1,
+            dx: Fixed64(2i64 << 32),
+            dy: Fixed64::ZERO,
+        },
+    };
+
+    let run = |order: [&SignedInput; 2]| -> wrp_spec::Hash32 {
+        let kernel = ReferenceKernel::new(genesis, 1_000_000);
+        let mut log = EventLog::new(genesis, 1);
+        let s1 = log
+            .append_tick(&kernel, &State::empty(), &[spawn.clone()], 1)
+            .unwrap();
+        let s2 = log
+            .append_tick(&kernel, &s1, &[order[0].clone(), order[1].clone()], 2)
+            .unwrap();
+        s2.root()
+    };
+
+    assert_eq!(
+        run([&a, &b]),
+        run([&b, &a]),
+        "到达顺序不得影响冲突结果（全序排序必须吸收顺序）"
+    );
+}
+
+// ---------------------------------------------------------------- T-17
+
+#[test]
+fn t17_checkpoint_signature_is_verified_not_assumed() {
+    let text = run_ok("seq");
+    assert_eq!(require(&text, "SIGNATURE_OK="), "true");
+    assert_eq!(require(&text, "FORGED_REJECTED="), "true");
+    assert_eq!(
+        require(&text, "CHECKPOINT_SIGNERS="),
+        "1",
+        "单签阶段必须恰好一个签名者"
+    );
+    let height: u64 = require(&text, "CHECKPOINT_HEIGHT=").parse().unwrap();
+    assert!(height >= 4, "检查点高度应随推进增长");
+}
