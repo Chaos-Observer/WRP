@@ -788,6 +788,121 @@ fn threshold() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// 门限根集群：租约持有者必须参与合签，m 份共同出块。
+fn cluster() -> ExitCode {
+    use wrp_root::{ClusterError, RootCluster};
+
+    const SEEDS: [[u8; 32]; 3] = [[1; 32], [2; 32], [3; 32]];
+
+    let mut c = match RootCluster::bootstrap(&SEEDS, 2, [7; 32], 0, 100) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("BOOTSTRAP_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("CLUSTER={}-of-{}", c.threshold(), c.size());
+
+    let make_cp = |height: u64, state_root: u8| Checkpoint {
+        version: Checkpoint::VERSION,
+        height,
+        genesis_id: [0x77; 32],
+        region_id: 0,
+        state_root: [state_root; 32],
+        event_root: [0x10; 32],
+        region_directory_root: [0u8; 32],
+        prev_checkpoint: [0u8; 32],
+        signers: Vec::new(),
+        aggregate_sig: Vec::new(),
+    };
+
+    let pick_other = |c: &RootCluster, exclude: wrp_spec::PubKey| -> wrp_spec::PubKey {
+        (1..=c.size())
+            .map(|i| c.identity_of(i).expect("identity"))
+            .find(|pk| *pk != exclude)
+            .expect("a cosigner")
+    };
+
+    let holder = c.current_holder().expect("holder");
+    let cp = make_cp(10, 0xa1);
+    let other = pick_other(&c, holder);
+
+    // 正常：持有者 + 一个协签者
+    let partials = vec![
+        c.partial_for(&holder, &cp).expect("holder partial"),
+        c.partial_for(&other, &cp).expect("cosigner partial"),
+    ];
+    let attestation = match c.assemble(&cp, &partials, 10) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("ASSEMBLE_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("ATTEST_OK={}", c.verify_attestation(&cp, &attestation));
+
+    // 绕过持有者：其余候选私下合签
+    let bypass: Vec<_> = (1..=c.size())
+        .map(|i| c.identity_of(i).expect("identity"))
+        .filter(|pk| *pk != holder)
+        .map(|pk| c.partial_for(&pk, &cp).expect("partial"))
+        .collect();
+    let bypass_rejected = matches!(
+        c.assemble(&cp, &bypass, 10),
+        Err(ClusterError::MissingHolder { .. })
+    );
+    println!("BYPASS_REJECTED={}", bypass_rejected);
+
+    // 只有持有者一份，达不到门限
+    let solo = vec![c.partial_for(&holder, &cp).expect("partial")];
+    let solo_rejected = matches!(
+        c.assemble(&cp, &solo, 10),
+        Err(ClusterError::Threshold(_))
+    );
+    println!("SOLO_REJECTED={}", solo_rejected);
+
+    // 租约到期后任何人都不能签
+    c.tick(100);
+    let expired_rejected = matches!(
+        c.assemble(&cp, &partials, 100),
+        Err(ClusterError::NoActiveLease)
+    );
+    println!("EXPIRED_REJECTED={}", expired_rejected);
+
+    // 接管后由新持有者发起
+    let lease = match c.takeover_next(100) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("TAKEOVER_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let cp2 = make_cp(11, 0xb2);
+    let peer = pick_other(&c, lease.holder);
+    let fresh = vec![
+        c.partial_for(&lease.holder, &cp2).expect("partial"),
+        c.partial_for(&peer, &cp2).expect("partial"),
+    ];
+    let takeover_ok = c
+        .assemble(&cp2, &fresh, 100)
+        .map(|a| c.verify_attestation(&cp2, &a))
+        .unwrap_or(false);
+    println!("TAKEOVER_OK={}", takeover_ok);
+    println!("GENERATION={}", lease.generation);
+
+    if !c.verify_attestation(&cp, &attestation)
+        || !bypass_rejected
+        || !solo_rejected
+        || !expired_rejected
+        || !takeover_ok
+    {
+        eprintln!("CLUSTER_CHECK_FAILED");
+        return ExitCode::FAILURE;
+    }
+    println!("CLUSTER_OK");
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(|s| s.as_str()) {
@@ -807,10 +922,11 @@ fn main() -> ExitCode {
         Some("recover") => recover(),
         Some("root") => root(),
         Some("threshold") => threshold(),
+        Some("cluster") => cluster(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|bench>"
             );
             ExitCode::FAILURE
         }

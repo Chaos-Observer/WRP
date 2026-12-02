@@ -10,8 +10,12 @@
 //! 签名本身在 `wrp-crypto`，检查点的结构在 `wrp-spec`。
 
 use std::collections::BTreeMap;
-use wrp_crypto::{verify_checkpoint_signature, CheckpointVerifyError};
+use wrp_crypto::{verify_checkpoint_signature, CheckpointVerifyError, InputSigner};
 use wrp_spec::{Checkpoint, GenesisSpec, PubKey, RegionId};
+use wrp_threshold::{
+    aggregate, partial_sign, setup, PartialSignature, ThresholdAttestation, ThresholdError,
+    ThresholdSetup,
+};
 
 /// 租约：某个持有者在 `[start_tick, end_tick)` 内可以代表该区域出块。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -411,6 +415,200 @@ pub fn short(key: &PubKey) -> String {
     wrp_spec::hex(&key[..4])
 }
 
+// ---------------------------------------------------------------- 门限根集群
+
+/// 把「谁有权出块」「谁参与合签」「谁在作恶」绑到同一组身份上。
+///
+/// 三者共用一组 ed25519 身份：候选集、BLS 份额、签名者。份额索引与身份是**显式映射**，
+/// 不依赖排序——排序只决定默认的接管顺序。
+///
+/// 授权规则（关键）：合签必须包含**当前租约持有者**。
+/// 这让「持有者失联」不能靠几个候选择越权解决，而必须走完租约到期 → 接管的流程；
+/// 活性由租约保证，安全性由门限保证。
+pub struct RootCluster {
+    setup: ThresholdSetup,
+    state: RootState,
+    holder_of: BTreeMap<u16, PubKey>,
+    index_of: BTreeMap<PubKey, u16>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClusterError {
+    EmptyCluster,
+    DuplicateIdentity,
+    Threshold(ThresholdError),
+    Root(RootError),
+    UnknownIdentity { who: PubKey },
+    /// 合签者里没有当前租约持有者。
+    MissingHolder { holder: PubKey },
+    /// 当前没有有效租约，任何人都不能签。
+    NoActiveLease,
+}
+
+impl std::fmt::Display for ClusterError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EmptyCluster => write!(f, "cluster has no identities"),
+            Self::DuplicateIdentity => write!(f, "duplicate identity in cluster"),
+            Self::Threshold(e) => write!(f, "threshold: {}", e),
+            Self::Root(e) => write!(f, "root: {}", e),
+            Self::UnknownIdentity { who } => write!(f, "unknown identity {}", short(who)),
+            Self::MissingHolder { holder } => {
+                write!(f, "lease holder {} did not co-sign", short(holder))
+            }
+            Self::NoActiveLease => write!(f, "no active lease"),
+        }
+    }
+}
+
+impl RootCluster {
+    /// 引导一个门限根集群。
+    ///
+    /// `identity_seeds` 是每个候选的 ed25519 种子；份额按**排序后**的身份顺序分配，
+    /// 因此 index 1 恰好是默认持有者。`dealer_seed` 只用于可复现的密钥生成，
+    /// 生产环境应换成真实熵源（DKG 未实装，见模块文档）。
+    pub fn bootstrap(
+        identity_seeds: &[[u8; 32]],
+        threshold: u16,
+        dealer_seed: [u8; 32],
+        now: u64,
+        lease_ticks: u64,
+    ) -> Result<Self, ClusterError> {
+        if identity_seeds.is_empty() {
+            return Err(ClusterError::EmptyCluster);
+        }
+
+        let mut identities: Vec<PubKey> = identity_seeds
+            .iter()
+            .map(|seed| InputSigner::from_seed(*seed, [0u8; 32]).public_key())
+            .collect();
+        identities.sort_unstable();
+        identities.dedup();
+        if identities.len() != identity_seeds.len() {
+            return Err(ClusterError::DuplicateIdentity);
+        }
+
+        let keys = setup(threshold, identities.len() as u16, dealer_seed)
+            .map_err(ClusterError::Threshold)?;
+
+        let holder_of: BTreeMap<u16, PubKey> = identities
+            .iter()
+            .enumerate()
+            .map(|(i, pk)| (i as u16 + 1, *pk))
+            .collect();
+        let index_of: BTreeMap<PubKey, u16> =
+            holder_of.iter().map(|(index, pk)| (*pk, *index)).collect();
+
+        let candidates = CandidateSet::new(identities);
+        let state =
+            RootState::bootstrap(candidates, now, lease_ticks).map_err(ClusterError::Root)?;
+
+        Ok(Self { setup: keys, state, holder_of, index_of })
+    }
+
+    /// 某个候选本地生成部分签名。**生产环境中每个节点只应持有自己的份额**，
+    /// 这里由集群统一持有只是为了可信分发阶段的演示与测试。
+    pub fn partial_for(
+        &self,
+        identity: &PubKey,
+        checkpoint: &Checkpoint,
+    ) -> Result<PartialSignature, ClusterError> {
+        let index = *self
+            .index_of
+            .get(identity)
+            .ok_or(ClusterError::UnknownIdentity { who: *identity })?;
+        let share = self
+            .setup
+            .share(index)
+            .ok_or(ClusterError::UnknownIdentity { who: *identity })?;
+        // 签名对象与 `ThresholdAttestation.subject` 必须**是同一个值**，
+        // 否则聚合签名永远验不过。这里统一用检查点哈希。
+        let subject = checkpoint.hash();
+        partial_sign(share, &subject).map_err(ClusterError::Threshold)
+    }
+
+    /// 发起者收集部分签名后聚合。
+    ///
+    /// 两道检查：租约当前有效；且参与者里必须有租约持有者。
+    /// 后者防止「持有者被绕过、少数候选私下出块」。
+    pub fn assemble(
+        &self,
+        checkpoint: &Checkpoint,
+        partials: &[PartialSignature],
+        now: u64,
+    ) -> Result<ThresholdAttestation, ClusterError> {
+        if !self.state.role().accepts_checkpoint(now) {
+            return Err(ClusterError::NoActiveLease);
+        }
+        let holder = self
+            .state
+            .current_holder()
+            .ok_or(ClusterError::NoActiveLease)?;
+        let holder_index = *self
+            .index_of
+            .get(&holder)
+            .ok_or(ClusterError::UnknownIdentity { who: holder })?;
+        if !partials.iter().any(|p| p.index == holder_index) {
+            return Err(ClusterError::MissingHolder { holder });
+        }
+
+        let signature = aggregate(partials, self.setup.threshold).map_err(ClusterError::Threshold)?;
+        Ok(ThresholdAttestation {
+            subject: checkpoint.hash(),
+            public_key: self.setup.public_key,
+            participants: partials.iter().map(|p| p.index).collect(),
+            signature,
+        })
+    }
+
+    /// 验证一份被门限签名的检查点。
+    pub fn verify_attestation(
+        &self,
+        checkpoint: &Checkpoint,
+        attestation: &ThresholdAttestation,
+    ) -> bool {
+        attestation.subject == checkpoint.hash()
+            && attestation.meets(self.setup.threshold)
+            && attestation.verify()
+    }
+
+    pub fn tick(&mut self, now: u64) -> RootEvent {
+        self.state.tick(now)
+    }
+
+    pub fn takeover_next(&mut self, now: u64) -> Result<Lease, RootError> {
+        self.state.takeover_next(now)
+    }
+
+    pub fn current_holder(&self) -> Option<PubKey> {
+        self.state.current_holder()
+    }
+
+    pub fn state(&self) -> &RootState {
+        &self.state
+    }
+
+    pub fn threshold(&self) -> u16 {
+        self.setup.threshold
+    }
+
+    pub fn size(&self) -> u16 {
+        self.setup.total
+    }
+
+    pub fn public_key(&self) -> wrp_threshold::ThresholdPublicKey {
+        self.setup.public_key
+    }
+
+    pub fn identity_of(&self, index: u16) -> Option<PubKey> {
+        self.holder_of.get(&index).copied()
+    }
+
+    pub fn index_of(&self, identity: &PubKey) -> Option<u16> {
+        self.index_of.get(identity).copied()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -685,5 +883,187 @@ mod tests {
         assert!(chain_height_increases(&[mk(1, 1), mk(2, 2), mk(3, 3)]));
         assert!(!chain_height_increases(&[mk(1, 1), mk(1, 2)]));
         assert!(!chain_height_increases(&[mk(2, 1), mk(1, 2)]));
+    }
+
+    // ------------------------------------------------------ 门限根集群
+
+    fn cluster(threshold: u16, seeds: &[[u8; 32]], lease_ticks: u64) -> RootCluster {
+        RootCluster::bootstrap(seeds, threshold, [5u8; 32], 0, lease_ticks).expect("cluster")
+    }
+
+    fn bare_checkpoint(height: u64, state_root: u8) -> Checkpoint {
+        Checkpoint {
+            version: Checkpoint::VERSION,
+            height,
+            genesis_id: [0x77; 32],
+            region_id: 0,
+            state_root: [state_root; 32],
+            event_root: [0x10; 32],
+            region_directory_root: [0; 32],
+            prev_checkpoint: [0; 32],
+            signers: Vec::new(),
+            aggregate_sig: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn bootstrap_assigns_holder_to_index_one() {
+        let c = cluster(2, &[SEED_A, SEED_B, SEED_C], 100);
+        assert_eq!(c.threshold(), 2);
+        assert_eq!(c.size(), 3);
+        let holder = c.current_holder().expect("holder");
+        assert_eq!(c.index_of(&holder), Some(1), "默认持有者必须是 index 1");
+        assert_eq!(c.identity_of(1), Some(holder));
+    }
+
+    #[test]
+    fn holder_plus_one_cosigner_produces_a_valid_attestation() {
+        let c = cluster(2, &[SEED_A, SEED_B, SEED_C], 100);
+        let holder = c.current_holder().unwrap();
+        let other = c.identity_of(2).unwrap();
+
+        let cp = bare_checkpoint(10, 0xab);
+        let partials = vec![
+            c.partial_for(&holder, &cp).unwrap(),
+            c.partial_for(&other, &cp).unwrap(),
+        ];
+        let attestation = c.assemble(&cp, &partials, 10).expect("assemble");
+        assert!(c.verify_attestation(&cp, &attestation));
+        assert_eq!(attestation.participants.len(), 2);
+    }
+
+    #[test]
+    fn missing_holder_cosignature_is_rejected() {
+        let c = cluster(2, &[SEED_A, SEED_B, SEED_C], 100);
+        let holder = c.current_holder().unwrap();
+        let (a, b) = (c.identity_of(2).unwrap(), c.identity_of(3).unwrap());
+
+        let cp = bare_checkpoint(10, 0xcd);
+        let partials = vec![
+            c.partial_for(&a, &cp).unwrap(),
+            c.partial_for(&b, &cp).unwrap(),
+        ];
+        assert_eq!(
+            c.assemble(&cp, &partials, 10),
+            Err(ClusterError::MissingHolder { holder }),
+            "绕过持有者的合签必须被拒绝"
+        );
+    }
+
+    #[test]
+    fn holder_alone_is_not_enough() {
+        let c = cluster(2, &[SEED_A, SEED_B, SEED_C], 100);
+        let holder = c.current_holder().unwrap();
+        let cp = bare_checkpoint(10, 0xef);
+        let partials = vec![c.partial_for(&holder, &cp).unwrap()];
+        assert!(matches!(
+            c.assemble(&cp, &partials, 10),
+            Err(ClusterError::Threshold(ThresholdError::NotEnoughShares { .. }))
+        ));
+    }
+
+    #[test]
+    fn expired_lease_blocks_any_signing() {
+        let mut c = cluster(2, &[SEED_A, SEED_B, SEED_C], 10);
+        let holder = c.current_holder().unwrap();
+        let other = c.identity_of(2).unwrap();
+
+        c.tick(10);
+        let cp = bare_checkpoint(11, 0x12);
+        let partials = vec![
+            c.partial_for(&holder, &cp).unwrap(),
+            c.partial_for(&other, &cp).unwrap(),
+        ];
+        assert_eq!(
+            c.assemble(&cp, &partials, 10),
+            Err(ClusterError::NoActiveLease)
+        );
+    }
+
+    #[test]
+    fn takeover_moves_the_right_to_initiate() {
+        let mut c = cluster(2, &[SEED_A, SEED_B, SEED_C], 10);
+        let old_holder = c.current_holder().unwrap();
+        c.tick(10);
+        let lease = c.takeover_next(10).expect("takeover");
+        assert_eq!(lease.generation, 1);
+        assert_ne!(lease.holder, old_holder);
+
+        let other = (1..=3)
+            .map(|i| c.identity_of(i).unwrap())
+            .find(|pk| *pk != lease.holder)
+            .expect("a cosigner other than the new holder");
+
+        let cp = bare_checkpoint(12, 0x34);
+
+        // 新持有者 + 另一个 → 通过
+        let fresh = vec![
+            c.partial_for(&lease.holder, &cp).unwrap(),
+            c.partial_for(&other, &cp).unwrap(),
+        ];
+        let attestation = c.assemble(&cp, &fresh, 12).expect("assemble");
+        assert!(c.verify_attestation(&cp, &attestation));
+
+        // 旧持有者 + 另一个 → 缺当前持有者，拒绝
+        let stale = vec![
+            c.partial_for(&old_holder, &cp).unwrap(),
+            c.partial_for(&other, &cp).unwrap(),
+        ];
+        assert_eq!(
+            c.assemble(&cp, &stale, 12),
+            Err(ClusterError::MissingHolder { holder: lease.holder })
+        );
+    }
+
+    #[test]
+    fn tampered_checkpoint_fails_attestation() {
+        let c = cluster(2, &[SEED_A, SEED_B, SEED_C], 100);
+        let holder = c.current_holder().unwrap();
+        let other = c.identity_of(2).unwrap();
+
+        let cp = bare_checkpoint(20, 0x56);
+        let partials = vec![
+            c.partial_for(&holder, &cp).unwrap(),
+            c.partial_for(&other, &cp).unwrap(),
+        ];
+        let attestation = c.assemble(&cp, &partials, 20).unwrap();
+
+        let mut tampered = cp.clone();
+        tampered.state_root = [0xff; 32];
+        assert!(
+            !c.verify_attestation(&tampered, &attestation),
+            "改内容后哈希变化，证明必须失效"
+        );
+    }
+
+    #[test]
+    fn unknown_identity_cannot_participate() {
+        let c = cluster(2, &[SEED_A, SEED_B], 100);
+        let outsider = [0x9f; 32];
+        let cp = bare_checkpoint(1, 1);
+        assert_eq!(
+            c.partial_for(&outsider, &cp),
+            Err(ClusterError::UnknownIdentity { who: outsider })
+        );
+    }
+
+    #[test]
+    fn all_members_can_reach_the_threshold() {
+        let c = cluster(3, &[SEED_A, SEED_B, SEED_C], 100);
+        let cp = bare_checkpoint(5, 0x78);
+        let partials: Vec<_> = (1..=3)
+            .map(|i| c.partial_for(&c.identity_of(i).unwrap(), &cp).unwrap())
+            .collect();
+        let attestation = c.assemble(&cp, &partials, 5).expect("assemble");
+        assert!(c.verify_attestation(&cp, &attestation));
+        assert_eq!(attestation.participants.len(), 3);
+    }
+
+    #[test]
+    fn duplicate_identity_seeds_are_rejected() {
+        assert!(matches!(
+            RootCluster::bootstrap(&[SEED_A, SEED_A], 1, [1u8; 32], 0, 10),
+            Err(ClusterError::DuplicateIdentity)
+        ));
     }
 }

@@ -8,3 +8,4 @@ rust-version.workspace = true
 [dependencies]
 wrp-spec = { path = "../wrp-spec" }
 wrp-crypto = { path = "../wrp-crypto" }
+wrp-threshold = { path = "../wrp-threshold" }

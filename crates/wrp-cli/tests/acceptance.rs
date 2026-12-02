@@ -582,3 +582,28 @@ fn t22_threshold_signature_recovers_identical_signature() {
     assert_eq!(require(&text, "ATTESTATION_OK="), "true");
     assert_eq!(require(&text, "PARTICIPANTS="), "2");
 }
+
+// ---------------------------------------------------------------- T-23
+
+#[test]
+fn t23_threshold_root_binds_lease_to_cosigning() {
+    let text = run_ok("cluster");
+    assert!(text.contains("CLUSTER_OK"), "{}", text);
+
+    assert_eq!(require(&text, "CLUSTER="), "2-of-3");
+    assert_eq!(require(&text, "ATTEST_OK="), "true", "持有者+协签者必须能出块");
+
+    // 绕过持有者的私下合签必须被拒——这是「活性由租约保证」的关键
+    assert_eq!(
+        require(&text, "BYPASS_REJECTED="),
+        "true",
+        "缺持有者的合签必须拒绝"
+    );
+    // 只有持有者一份达不到门限
+    assert_eq!(require(&text, "SOLO_REJECTED="), "true");
+    // 租约到期后任何人都不能签
+    assert_eq!(require(&text, "EXPIRED_REJECTED="), "true");
+    // 接管后由新持有者发起
+    assert_eq!(require(&text, "TAKEOVER_OK="), "true");
+    assert_eq!(require(&text, "GENERATION="), "1");
+}

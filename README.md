@@ -2,13 +2,13 @@
 
 > 目标：在没有 VR/体感的前提下，验证并实装一套「弱服务器权威、确定可重建、区域按需激活」的持久世界后端框架。
 >
-> 当前状态：**Phase 0 已完成并有可外部复核的实装证据**（11 个 crate / 164 项测试全绿 / clippy 零警告）。
+> 当前状态：**Phase 0 已完成并有可外部复核的实装证据**（11 个 crate / 175 项测试全绿 / clippy 零警告）。
 > release 基准：200 实体 step 95µs、5000 实体 3.24ms（预算 5ms）；WASM 与原生差距 1.1×。
 > 已实装：确定性编解码与域分隔、Merkle 状态树与包含证明、ed25519 验签边界、链式事件日志、
 > 检查点生成/序列化/续跑/**单签**、WASM 规则内核（fuel 计量 + **执行单元池化**）与原生参考内核的 A/B 一致性、
 > 区域空间网格/AOI/分裂合并、region-topic 覆盖网格与带宽预算模型、**单 PC 定序器**、
 > **多区域世界运行时**（会话、分区、**两阶段迁移**、归档、**快照与崩溃恢复**）、
-> **根租约/候选集/接管/双签证据**、**BLS12-381 m-of-n 门限签名**。
+> **根租约/候选集/接管/双签证据**、**BLS12-381 门限签名**、**门限根集群**（持有者必须合签）。
 >
 > **未实装**：真实 libp2p 传输、**去中心化 DKG**（门限密钥目前是可信分发）、
 > **门限签名并入检查点**（`signers` 是 32 字节，容不下 48 字节 BLS 公钥）、
@@ -19,7 +19,7 @@
 ## 快速验证
 
 ```bash
-cargo test --workspace                  # 164 项：22 验收 + 142 单元
+cargo test --workspace                  # 175 项：23 验收 + 152 单元
 cargo run -q -p wrp-cli -- vector       # 固定向量，跨机器 diff 此输出
 cargo run -q -p wrp-cli -- replay       # 删光状态后从事件重建
 cargo run -q -p wrp-cli -- tamper       # 篡改必须报 tick=2
@@ -33,6 +33,7 @@ cargo run -q -p wrp-cli -- world        # 分区 → 迁移 → 归档 → 已�
 cargo run -q -p wrp-cli -- recover      # 快照 → 新进程恢复 → 继续推进一致（RECOVER_OK）
 cargo run -q -p wrp-cli -- root         # 租约到期 → 接管 → 旧签名被拒 → 双签留证（ROOT_OK）
 cargo run -q -p wrp-cli -- threshold    # 2-of-3 任意两组恢复同一签名（THRESHOLD_OK）
+cargo run -q -p wrp-cli -- cluster      # 租约持有者必须合签，绕过被拒（CLUSTER_OK）
 cargo run --release -p wrp-cli -- bench # 延迟基准，必须用 release
 ```
 
@@ -84,6 +85,7 @@ RULES_HASH = ab1099808eb99631596c967d8539fe657985cd51ff16ef0885d5c19f50f80f32
 | 18 | 双签判定比较签名对象，不比较检查点哈希 | 哈希含签名，签名者不同会误伤正常重复广播 |
 | 19 | 门限签名用 BLS，先可信分发 | ed25519 不能聚合；DKG 可以后补，聚合能力不能 |
 | 20 | 门限证明独立于 Checkpoint，暂不合并 | signers 是 32 字节，装不下 48 字节 BLS 公钥；合并要改编码 |
+| 21 | 合签必须包含当前租约持有者 | 否则少数候选能绕过持有者私下出块，租约形同虚设 |
 
 ## 未决问题
 
