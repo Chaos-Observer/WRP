@@ -13,5 +13,6 @@ wrp-log = { path = "../wrp-log" }
 wrp-seq = { path = "../wrp-seq" }
 wrp-world = { path = "../wrp-world" }
 wrp-root = { path = "../wrp-root" }
+wrp-threshold = { path = "../wrp-threshold" }
 wrp-region = { path = "../wrp-region" }
 wrp-net = { path = "../wrp-net" }

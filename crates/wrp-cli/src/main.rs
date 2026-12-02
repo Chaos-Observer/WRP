@@ -725,6 +725,69 @@ fn root() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// BLS 门限签名：任意 m 份恢复同一签名，不足 m 份拒绝。
+fn threshold() -> ExitCode {
+    use wrp_threshold::{aggregate, attest, partial_sign, setup, verify, ThresholdError};
+
+    const SEED: [u8; 32] = [7u8; 32];
+    let setup = match setup(2, 3, SEED) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("SETUP_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("THRESHOLD={}-of-{}", setup.threshold, setup.total);
+    println!("PUBKEY={}", hex(&setup.public_key.0[..8]));
+
+    let message = b"checkpoint-body";
+    let sign = |index: u16| {
+        partial_sign(setup.share(index).expect("share"), message).expect("partial sign")
+    };
+
+    let a = aggregate(&[sign(1), sign(2)], setup.threshold).expect("agg 1+2");
+    let b = aggregate(&[sign(2), sign(3)], setup.threshold).expect("agg 2+3");
+    let c = aggregate(&[sign(1), sign(3)], setup.threshold).expect("agg 1+3");
+
+    println!("PAIR_12_OK={}", verify(&setup.public_key, message, &a));
+    println!("PAIR_23_OK={}", verify(&setup.public_key, message, &b));
+    println!("PAIR_13_OK={}", verify(&setup.public_key, message, &c));
+    println!("SAME_SIGNATURE={}", a == b && b == c);
+
+    let single = aggregate(&[sign(1)], setup.threshold);
+    let single_rejected = matches!(single, Err(ThresholdError::NotEnoughShares { .. }));
+    println!("SINGLE_REJECTED={}", single_rejected);
+
+    let wrong = verify(&setup.public_key, b"other-message", &a);
+    println!("WRONG_MESSAGE_REJECTED={}", !wrong);
+
+    // 对检查点哈希出具门限证明
+    let subject = wrp_spec::hash_bytes(b"sample-checkpoint");
+    let attestation = match attest(&setup, subject, &[1, 3]) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("ATTEST_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("ATTESTATION_OK={}", attestation.verify());
+    println!("PARTICIPANTS={}", attestation.participants.len());
+
+    let ok = verify(&setup.public_key, message, &a)
+        && verify(&setup.public_key, message, &b)
+        && verify(&setup.public_key, message, &c)
+        && a == b
+        && single_rejected
+        && !wrong
+        && attestation.verify();
+    if !ok {
+        eprintln!("THRESHOLD_CHECK_FAILED");
+        return ExitCode::FAILURE;
+    }
+    println!("THRESHOLD_OK");
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(|s| s.as_str()) {
@@ -743,10 +806,11 @@ fn main() -> ExitCode {
         Some("world") => world(),
         Some("recover") => recover(),
         Some("root") => root(),
+        Some("threshold") => threshold(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|bench>"
             );
             ExitCode::FAILURE
         }

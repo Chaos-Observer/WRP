@@ -551,3 +551,34 @@ fn t21_root_lease_takeover_and_double_sign_proof() {
     assert_eq!(require(&text, "DOUBLE_SIGN_DETECTED="), "true");
     assert_eq!(require(&text, "PROOF_VALID="), "true");
 }
+
+// ---------------------------------------------------------------- T-22
+
+#[test]
+fn t22_threshold_signature_recovers_identical_signature() {
+    let text = run_ok("threshold");
+    assert!(text.contains("THRESHOLD_OK"), "{}", text);
+
+    assert_eq!(require(&text, "THRESHOLD="), "2-of-3");
+
+    // 任意两组都能验证
+    for key in ["PAIR_12_OK=", "PAIR_23_OK=", "PAIR_13_OK="] {
+        assert_eq!(require(&text, key), "true", "{} 必须通过", key);
+    }
+
+    // 门限的核心性质：不同子集恢复出**同一个**签名
+    assert_eq!(
+        require(&text, "SAME_SIGNATURE="),
+        "true",
+        "不同参与者子集必须恢复同一签名"
+    );
+
+    // 不足门限必须拒绝
+    assert_eq!(require(&text, "SINGLE_REJECTED="), "true");
+    // 换消息必须拒绝
+    assert_eq!(require(&text, "WRONG_MESSAGE_REJECTED="), "true");
+
+    // 对检查点哈希的门限证明可验证
+    assert_eq!(require(&text, "ATTESTATION_OK="), "true");
+    assert_eq!(require(&text, "PARTICIPANTS="), "2");
+}
