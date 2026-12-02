@@ -397,10 +397,10 @@ fn t16_conflicting_writes_resolve_identically_regardless_of_arrival_order() {
         let kernel = ReferenceKernel::new(genesis, 1_000_000);
         let mut log = EventLog::new(genesis, 1);
         let s1 = log
-            .append_tick(&kernel, &State::empty(), &[spawn.clone()], 1)
+            .append_tick(&kernel, &State::empty(), std::slice::from_ref(&spawn), 1)
             .unwrap();
         let s2 = log
-            .append_tick(&kernel, &s1, &[order[0].clone(), order[1].clone()], 2)
+            .append_tick(&kernel, &s1, &[(*order[0]).clone(), (*order[1]).clone()], 2)
             .unwrap();
         s2.root()
     };

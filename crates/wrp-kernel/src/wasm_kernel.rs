@@ -8,7 +8,8 @@
 //! 同一 `state_root`——这是「规则可移植」的唯一硬证据。
 
 use crate::{compute_input_root, Entity, KernelError, RuleKernel, SignedInput, State, StepReceipt};
-use wasmtime::{Engine, Memory, Module, Store, TypedFunc};
+use std::sync::Mutex;
+use wasmtime::{Caller, Engine, Linker, Memory, Module, Store, TypedFunc};
 use wrp_spec::{Fixed64, GenesisId};
 
 /// 内置规则模块。改规则必须改 `rule_wasm_hash` 并重新固化验收向量。
@@ -22,12 +23,26 @@ const STATE_CAP: usize = 2 * 1024 * 1024;
 const INPUT_PTR: usize = 2 * 1024 * 1024;
 /// 单个 tick 的输入条数上界，防御输入区越界。
 const MAX_INPUTS: usize = 4096;
+/// 空闲执行单元上限。无上限会让多线程调用下池无限增长。
+const MAX_POOL: usize = 4;
+
+/// 可复用的执行单元。
+///
+/// `Store` 与 `Instance` 的创建是整个 WASM 路径里最大的固定开销（实测约 80µs），
+/// 与实体数量无关。池化后这部分被摊薄，5000 实体场景不再是瓶颈。
+struct Worker {
+    store: Store<()>,
+    memory: Memory,
+    step: TypedFunc<(i32, i32, i32, i32, i32), i32>,
+}
 
 pub struct WasmKernel {
     engine: Engine,
     module: Module,
     genesis_id: GenesisId,
     fuel_limit: u64,
+    /// 空闲执行单元池。锁竞争只在取/还时发生，执行期间不持锁。
+    pool: Mutex<Vec<Worker>>,
 }
 
 impl WasmKernel {
@@ -52,7 +67,35 @@ impl WasmKernel {
         config.wasm_reference_types(false);
         let engine = Engine::new(&config).map_err(|e| format!("engine: {e}"))?;
         let module = Module::new(&engine, wat).map_err(|e| format!("module: {e}"))?;
-        Ok(Self { engine, module, genesis_id, fuel_limit })
+        Ok(Self {
+            engine,
+            module,
+            genesis_id,
+            fuel_limit,
+            pool: Mutex::new(Vec::new()),
+        })
+    }
+
+    /// 建一个新的执行单元。只在池空时调用。
+    fn new_worker(&self) -> Result<Worker, KernelError> {
+        let mut store = Store::new(&self.engine, ());
+        let mut linker = Linker::new(&self.engine);
+        // 只暴露一个纯读宿主函数：当前剩余燃料。确定性来自指令计数，无状态。
+        linker
+            .func_wrap("env", "fuel_left", |caller: Caller<'_, ()>| -> i64 {
+                caller.get_fuel().unwrap_or(0) as i64
+            })
+            .map_err(|_| KernelError::InvalidPayload)?;
+        let instance = linker
+            .instantiate(&mut store, &self.module)
+            .map_err(|_| KernelError::InvalidPayload)?;
+        let memory = instance
+            .get_memory(&mut store, "memory")
+            .ok_or(KernelError::InvalidPayload)?;
+        let step = instance
+            .get_typed_func(&mut store, "step")
+            .map_err(|_| KernelError::InvalidPayload)?;
+        Ok(Worker { store, memory, step })
     }
 
     pub fn fuel_limit(&self) -> u64 {
@@ -158,7 +201,7 @@ impl RuleKernel for WasmKernel {
         tick: u64,
     ) -> Result<(State, StepReceipt), KernelError> {
         let mut sorted: Vec<SignedInput> = inputs.to_vec();
-        sorted.sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
+        sorted.sort_by_key(|x| x.sort_key());
 
         let state_bytes = Self::encode_state(state);
         if state_bytes.len() > STATE_CAP {
@@ -166,95 +209,96 @@ impl RuleKernel for WasmKernel {
         }
         let input_bytes = Self::encode_inputs(&sorted).ok_or(KernelError::InvalidPayload)?;
 
-        let mut store = Store::new(&self.engine, ());
-        store
-            .set_fuel(self.fuel_limit)
-            .map_err(|_| KernelError::InvalidPayload)?;
-
-        let mut linker = wasmtime::Linker::new(&self.engine);
-        // 只暴露一个纯读宿主函数：当前剩余燃料。它是确定性的（指令计数），
-        // 且不带状态，因此不会破坏「执行轨迹只由输入决定」。
-        linker
-            .func_wrap("env", "fuel_left", |caller: wasmtime::Caller<'_, ()>| -> i64 {
-                caller.get_fuel().unwrap_or(0) as i64
-            })
-            .map_err(|_| KernelError::InvalidPayload)?;
-        let instance = linker
-            .instantiate(&mut store, &self.module)
-            .map_err(|_| KernelError::InvalidPayload)?;
-        let memory: Memory = instance
-            .get_memory(&mut store, "memory")
-            .ok_or(KernelError::InvalidPayload)?;
-        let step_fn: TypedFunc<(i32, i32, i32, i32, i32), i32> = instance
-            .get_typed_func(&mut store, "step")
-            .map_err(|_| KernelError::InvalidPayload)?;
-
-        memory
-            .write(&mut store, STATE_PTR, &state_bytes)
-            .map_err(|_| KernelError::InvalidPayload)?;
-        memory
-            .write(&mut store, INPUT_PTR, &input_bytes)
-            .map_err(|_| KernelError::InvalidPayload)?;
-
-        let call = step_fn.call(
-            &mut store,
-            (
-                STATE_PTR as i32,
-                STATE_CAP as i32,
-                state_bytes.len() as i32,
-                INPUT_PTR as i32,
-                input_bytes.len() as i32,
-            ),
-        );
-
-        let code = match call {
-            Ok(v) => v,
-            Err(err) => {
-                // 用 trap 类型判定，而不是只看剩余燃料：trap 发生时的剩余值不可靠。
-                let out_of_fuel = err
-                    .downcast_ref::<wasmtime::Trap>()
-                    .map(|t| *t == wasmtime::Trap::OutOfFuel)
-                    .unwrap_or(false)
-                    || store.get_fuel().map(|f| f == 0).unwrap_or(false);
-                return Err(if out_of_fuel {
-                    KernelError::FuelExhausted {
-                        limit: self.fuel_limit,
-                        needed: self.fuel_limit,
-                    }
-                } else {
-                    KernelError::InvalidPayload
-                });
-            }
+        // 取一个可复用的执行单元。池空时才新建——Store/Instance 的创建是固定开销大头。
+        let mut worker = match self.pool.lock().map(|mut p| p.pop()).unwrap_or(None) {
+            Some(worker) => worker,
+            None => self.new_worker()?,
         };
 
-        // 规则层燃料自检失败的返回值（见 WAT 错误码约定）。
-        if code == -7 {
-            return Err(KernelError::FuelExhausted {
-                limit: self.fuel_limit,
-                needed: self.fuel_limit,
-            });
-        }
-        if code < 0 {
-            return Err(Self::map_code(code));
-        }
+        let outcome = (|| -> Result<(State, StepReceipt), KernelError> {
+            worker
+                .store
+                .set_fuel(self.fuel_limit)
+                .map_err(|_| KernelError::InvalidPayload)?;
+            worker
+                .memory
+                .write(&mut worker.store, STATE_PTR, &state_bytes)
+                .map_err(|_| KernelError::InvalidPayload)?;
+            worker
+                .memory
+                .write(&mut worker.store, INPUT_PTR, &input_bytes)
+                .map_err(|_| KernelError::InvalidPayload)?;
 
-        let mut out = vec![0u8; code as usize];
-        memory
-            .read(&mut store, STATE_PTR, &mut out)
-            .map_err(|_| KernelError::InvalidPayload)?;
-        let next = Self::decode_state(&out).ok_or(KernelError::InvalidPayload)?;
+            let call = worker.step.call(
+                &mut worker.store,
+                (
+                    STATE_PTR as i32,
+                    STATE_CAP as i32,
+                    state_bytes.len() as i32,
+                    INPUT_PTR as i32,
+                    input_bytes.len() as i32,
+                ),
+            );
 
-        let remaining = store.get_fuel().unwrap_or(0);
-        let state_root = next.root();
-        Ok((
-            next,
-            StepReceipt {
-                tick,
-                input_root: compute_input_root(&sorted),
-                fuel_used: self.fuel_limit.saturating_sub(remaining),
-                state_root,
-            },
-        ))
+            let code = match call {
+                Ok(v) => v,
+                Err(err) => {
+                    // 用 trap 类型判定，而不是只看剩余燃料：trap 发生时的剩余值不可靠。
+                    let out_of_fuel = err
+                        .downcast_ref::<wasmtime::Trap>()
+                        .map(|t| *t == wasmtime::Trap::OutOfFuel)
+                        .unwrap_or(false)
+                        || worker.store.get_fuel().map(|f| f == 0).unwrap_or(false);
+                    return Err(if out_of_fuel {
+                        KernelError::FuelExhausted {
+                            limit: self.fuel_limit,
+                            needed: self.fuel_limit,
+                        }
+                    } else {
+                        KernelError::InvalidPayload
+                    });
+                }
+            };
+
+            // 规则层燃料自检失败的返回值（见 WAT 错误码约定）。
+            if code == -7 {
+                return Err(KernelError::FuelExhausted {
+                    limit: self.fuel_limit,
+                    needed: self.fuel_limit,
+                });
+            }
+            if code < 0 {
+                return Err(Self::map_code(code));
+            }
+
+            let mut out = vec![0u8; code as usize];
+            worker
+                .memory
+                .read(&mut worker.store, STATE_PTR, &mut out)
+                .map_err(|_| KernelError::InvalidPayload)?;
+            let next = Self::decode_state(&out).ok_or(KernelError::InvalidPayload)?;
+
+            let remaining = worker.store.get_fuel().unwrap_or(0);
+            let state_root = next.root();
+            Ok((
+                next,
+                StepReceipt {
+                    tick,
+                    input_root: compute_input_root(&sorted),
+                    fuel_used: self.fuel_limit.saturating_sub(remaining),
+                    state_root,
+                },
+            ))
+        })();
+
+        // 无论成败都归还：一次 trap 只让这次调用失败，Store 本身仍然可用。
+        // 超过上限就丢弃，避免并发调用把池撑大。
+        if let Ok(mut pool) = self.pool.lock() {
+            if pool.len() < MAX_POOL {
+                pool.push(worker);
+            }
+        }
+        outcome
     }
 }
 

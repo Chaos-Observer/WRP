@@ -258,7 +258,7 @@ impl SignedInput {
 /// 输入集合的 Merkle 根。所有内核实现必须共用此函数，否则 A/B 对比无意义。
 pub fn compute_input_root(inputs: &[SignedInput]) -> Hash32 {
     let mut sorted: Vec<&SignedInput> = inputs.iter().collect();
-    sorted.sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
+    sorted.sort_by_key(|x| x.sort_key());
     let hashes: Vec<Hash32> = sorted
         .iter()
         .map(|i| leaf_hash(i.seq_no, &i.payload.canonical_bytes()))
@@ -325,7 +325,7 @@ impl RuleKernel for ReferenceKernel {
         tick: u64,
     ) -> Result<(State, StepReceipt), KernelError> {
         let mut sorted: Vec<SignedInput> = inputs.to_vec();
-        sorted.sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
+        sorted.sort_by_key(|x| x.sort_key());
 
         let entity_cost = state.len() as u64 * FUEL_PER_ENTITY;
         let needed = entity_cost

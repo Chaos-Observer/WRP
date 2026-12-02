@@ -151,7 +151,7 @@ impl Sequencer {
                 due.extend(batch);
             }
         }
-        due.sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
+        due.sort_by_key(|x| x.sort_key());
 
         let conflicts = detect_conflicts(&due);
         let next = self
@@ -161,7 +161,7 @@ impl Sequencer {
         self.current_tick = tick;
 
         let checkpoint = if self.config.checkpoint_every > 0
-            && tick % self.config.checkpoint_every == 0
+            && tick.is_multiple_of(self.config.checkpoint_every)
         {
             Some(self.make_checkpoint())
         } else {

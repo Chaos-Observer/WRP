@@ -48,7 +48,7 @@ pub fn merkle_root(leaves: &[Hash32]) -> Hash32 {
 
 fn next_layer(layer: &[Hash32]) -> Vec<Hash32> {
     let n = layer.len();
-    let mut next = Vec::with_capacity((n + 1) / 2);
+    let mut next = Vec::with_capacity(n.div_ceil(2));
     let mut i = 0;
     while i + 1 < n {
         next.push(inner_hash(&layer[i], &layer[i + 1]));
@@ -150,7 +150,7 @@ pub fn merkle_proof(leaves: &[Hash32], index: usize) -> Option<MerkleProof> {
         if n % 2 == 1 && idx == n - 1 {
             // 落单且被上提，本层不消耗兄弟。
             idx = n / 2;
-        } else if idx % 2 == 0 {
+        } else if idx.is_multiple_of(2) {
             path.push(ProofNode { sibling: layer[idx + 1], is_left: false });
             idx /= 2;
         } else {
@@ -194,7 +194,7 @@ pub fn verify_merkle_proof(leaf: Hash32, proof: &MerkleProof, root: Hash32) -> b
             };
         }
         idx /= 2;
-        n = (n + 1) / 2;
+        n = n.div_ceil(2);
     }
 
     cursor == proof.path.len() && computed == root
@@ -208,7 +208,7 @@ pub fn tree_height(leaf_count: usize) -> usize {
     let mut n = leaf_count;
     let mut h = 0;
     while n > 1 {
-        n = (n + 1) / 2;
+        n = n.div_ceil(2);
         h += 1;
     }
     h

@@ -129,7 +129,7 @@ impl TopicMesh {
     /// 为一个发布者估算出站：直连 fanout 个邻居；relay 再向其余订阅者转发一次。
     pub fn outbound_plan(&self, publisher: &PeerId, msg_bytes: usize) -> OutboundPlan {
         let total = self.subscribers.len();
-        let direct = self.config.fanout.min(total.saturating_sub(1).max(0));
+        let direct = self.config.fanout.min(total.saturating_sub(1));
 
         // 覆盖网格的冗余系数：发布者直发 fanout 份，每个 relay 再转发 fanout 份。
         // 用 relay 数做上界估计，避免把「理论全广播」当预算。
@@ -388,7 +388,7 @@ mod tests {
         // 30 个 cell 按 4 格一档 → ceil(30/4)=8 档，8×8=64 个大区 topic。
         assert_eq!(plan.topics.len(), 64);
 
-        let small: BTreeSet<RegionId> = (0..50u64).map(|i| i).collect();
+        let small: BTreeSet<RegionId> = (0..50u64).collect();
         let exact = plan_topics(&small, 100);
         assert!(!exact.downgraded);
         assert_eq!(exact.topics.len(), 50);

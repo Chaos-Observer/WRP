@@ -95,7 +95,7 @@ impl EventLog {
 
         // 与内核一致的全序排序：事件链顺序必须与状态计算顺序一致。
         let mut sorted: Vec<SignedInput> = inputs.to_vec();
-        sorted.sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
+        sorted.sort_by_key(|x| x.sort_key());
 
         for input in &sorted {
             if self.seen_seqs.contains(&(input.actor, input.seq_no)) {

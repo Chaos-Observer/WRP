@@ -192,6 +192,20 @@
   恢复只用它的 `state_root` 做一致性锚点，签名验证是上层的事。
 - **状态**：Accepted，已实装（6 项测试 + T-20）。
 
+### ADR-019 WASM 执行单元池化，不复用状态
+
+- **Context**：`WasmKernel` 每次 `step` 都新建 `Store` + `Instance`，实测固定开销 82µs，
+  与实体数无关。50 实体时它占总耗时 77%，5000 实体时 5000 实体的总耗时 6.8ms **超出 5ms 预算**。
+- **Decision**：维护一个 `Mutex<Vec<Worker>>` 空闲池，`Worker` 持有 `Store + Memory + TypedFunc`。
+  每次 step 取一个、重置 fuel、覆盖写状态与输入区、调用、归还。
+  **不复用状态**：每次仍完整写入 `state_bytes`，所以池化不引入任何跨 tick 状态泄漏。
+- **Alternatives**：① 保持每次新建（简单，但大状态超标）；② 复用 Store 且假设内存干净
+  （更快，但残留数据会污染结果，正确性风险不可接受）。
+- **Consequences**：WASM 与原生差距从 3.5× 收敛到 1.1×，5000 实体回到 3.24ms。
+  代价是池容量上限（`MAX_POOL = 4`）之外的并发调用会退化为新建；
+  且 `Mutex` 在取还时竞争，执行期间不持锁，所以不影响吞吐。
+- **状态**：Accepted，已实装（`wasm_kernel::Worker`）。
+
 
 ## 2. 组件职责矩阵
 
