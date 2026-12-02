@@ -607,3 +607,60 @@ fn t23_threshold_root_binds_lease_to_cosigning() {
     assert_eq!(require(&text, "TAKEOVER_OK="), "true");
     assert_eq!(require(&text, "GENERATION="), "1");
 }
+
+// ---------------------------------------------------------------- T-24
+
+#[test]
+fn t24_threshold_signing_across_processes() {
+    use std::io::{BufRead, BufReader, Read};
+    use std::process::{Command, Stdio};
+
+    let seed = "07".repeat(32);
+
+    let mut leader = Command::new(env!("CARGO_BIN_EXE_wrp-cli"))
+        .args([
+            "node", "leader", "--threshold", "2", "--total", "3", "--seed", &seed, "--index", "1",
+        ])
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn leader");
+
+    // leader 先打印端口，再阻塞等待 worker
+    let stdout = leader.stdout.take().expect("leader stdout");
+    let mut reader = BufReader::new(stdout);
+    let mut first = String::new();
+    reader.read_line(&mut first).expect("read port line");
+    let port = first
+        .trim()
+        .strip_prefix("PORT=")
+        .unwrap_or_else(|| panic!("unexpected leader output: {:?}", first))
+        .to_string();
+
+    // worker 独立进程，持有自己的份额
+    let worker = Command::new(env!("CARGO_BIN_EXE_wrp-cli"))
+        .args([
+            "node", "worker", "--port", &port, "--index", "2", "--threshold", "2", "--total", "3",
+            "--seed", &seed,
+        ])
+        .output()
+        .expect("run worker");
+    assert!(
+        worker.status.success(),
+        "worker failed: {}",
+        String::from_utf8_lossy(&worker.stderr)
+    );
+
+    let mut rest = String::new();
+    reader.read_to_string(&mut rest).expect("read leader tail");
+    let status = leader.wait().expect("wait leader");
+    assert!(status.success(), "leader failed: {}", rest);
+
+    let text = format!("{}{}", first, rest);
+    assert!(
+        text.contains("CROSS_PROCESS_OK=true"),
+        "两个独立进程的份额必须能合成有效签名\n{}",
+        text
+    );
+    assert!(text.contains("PARTICIPANTS=2"), "{}", text);
+    assert!(text.contains("NODE_OK"), "{}", text);
+}

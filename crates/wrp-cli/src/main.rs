@@ -903,8 +903,264 @@ fn cluster() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// 十六进制解码。行协议里传输固定长度字节用。
+fn from_hex(text: &str) -> Option<Vec<u8>> {
+    let text = text.trim();
+    if !text.len().is_multiple_of(2) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(text.len() / 2);
+    let bytes = text.as_bytes();
+    for pair in bytes.chunks(2) {
+        let hi = (pair[0] as char).to_digit(16)?;
+        let lo = (pair[1] as char).to_digit(16)?;
+        out.push((hi * 16 + lo) as u8);
+    }
+    Some(out)
+}
+
+fn arg_value(args: &[String], key: &str) -> Option<String> {
+    args.iter()
+        .position(|a| a == key)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
+}
+
+/// 多进程门限签名：领导进程只持有自己那一份，工作进程持有另一份，
+/// 通过 TCP 交换部分签名后聚合。验证的是「**份额可以分散持有**」这一条。
+///
+/// 注意：这是本地模拟。真实部署需要 DKG 或安全的份额分发，
+/// 而这里两边用同一个 dealer 种子在本地重建份额——只用于验证协议链路。
+fn node(args: &[String]) -> ExitCode {
+    use std::io::{BufRead, BufReader, Write};
+
+    let role = args.get(2).map(|s| s.as_str()).unwrap_or("");
+    let threshold: u16 = arg_value(args, "--threshold")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2);
+    let total: u16 = arg_value(args, "--total")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3);
+    let seed_hex = arg_value(args, "--seed").unwrap_or_else(|| "07".repeat(32));
+    let seed = match from_hex(&seed_hex).and_then(|b| <[u8; 32]>::try_from(b).ok()) {
+        Some(s) => s,
+        None => {
+            eprintln!("BAD_SEED");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let setup = match wrp_threshold::setup(threshold, total, seed) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("SETUP_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let subject = wrp_spec::hash_bytes(b"cluster-checkpoint");
+
+    match role {
+        "leader" => {
+            use std::net::TcpListener;
+
+            let leader_index: u16 = arg_value(args, "--index")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1);
+
+            let listener = match TcpListener::bind("127.0.0.1:0") {
+                Ok(l) => l,
+                Err(e) => {
+                    eprintln!("BIND_FAIL: {}", e);
+                    return ExitCode::FAILURE;
+                }
+            };
+            let port = match listener.local_addr() {
+                Ok(a) => a.port(),
+                Err(e) => {
+                    eprintln!("ADDR_FAIL: {}", e);
+                    return ExitCode::FAILURE;
+                }
+            };
+            // 必须先刷出端口，父进程要靠它拉起 worker。
+            println!("PORT={}", port);
+            let _ = std::io::stdout().flush();
+
+            let own_share = match setup.share(leader_index) {
+                Some(s) => s,
+                None => {
+                    eprintln!("NO_LOCAL_SHARE");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let own_partial = match wrp_threshold::partial_sign(own_share, &subject) {
+                Ok(p) => p,
+                Err(e) => {
+                    eprintln!("PARTIAL_FAIL: {}", e);
+                    return ExitCode::FAILURE;
+                }
+            };
+
+            let (stream, _) = match listener.accept() {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!("ACCEPT_FAIL: {}", e);
+                    return ExitCode::FAILURE;
+                }
+            };
+            let mut reader = match stream.try_clone() {
+                Ok(s) => BufReader::new(s),
+                Err(_) => {
+                    eprintln!("CLONE_FAIL");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let mut writer = stream;
+
+            let mut line = String::new();
+            if reader.read_line(&mut line).is_err() {
+                eprintln!("HELLO_FAIL");
+                return ExitCode::FAILURE;
+            }
+            let worker_index: u16 = line
+                .trim()
+                .strip_prefix("HELLO ")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+            println!("WORKER_INDEX={}", worker_index);
+
+            let _ = writeln!(writer, "SIGN {}", hex(&subject));
+            let _ = writer.flush();
+
+            line.clear();
+            if reader.read_line(&mut line).is_err() {
+                eprintln!("PARTIAL_READ_FAIL");
+                return ExitCode::FAILURE;
+            }
+            let fields: Vec<&str> = line.trim().split(' ').collect();
+            let remote_bytes = match from_hex(fields.get(2).copied().unwrap_or("")) {
+                Some(b) => b,
+                None => {
+                    eprintln!("PARTIAL_DECODE_FAIL");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let remote_sig: [u8; 96] = match remote_bytes.try_into() {
+                Ok(s) => s,
+                Err(_) => {
+                    eprintln!("PARTIAL_LEN_FAIL");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let _ = writeln!(writer, "BYE");
+
+            let partials = vec![
+                own_partial,
+                wrp_threshold::PartialSignature { index: worker_index, bytes: remote_sig },
+            ];
+            let aggregate = match wrp_threshold::aggregate(&partials, threshold) {
+                Ok(a) => a,
+                Err(e) => {
+                    eprintln!("AGGREGATE_FAIL: {}", e);
+                    return ExitCode::FAILURE;
+                }
+            };
+            let ok = wrp_threshold::verify(&setup.public_key, &subject, &aggregate);
+            println!("PARTICIPANTS={}", partials.len());
+            println!("CROSS_PROCESS_OK={}", ok);
+            if !ok {
+                eprintln!("NODE_CHECK_FAILED");
+                return ExitCode::FAILURE;
+            }
+            println!("NODE_OK");
+            ExitCode::SUCCESS
+        }
+        "worker" => {
+            use std::net::TcpStream;
+
+            let port: u16 = match arg_value(args, "--port").and_then(|v| v.parse().ok()) {
+                Some(p) => p,
+                None => {
+                    eprintln!("BAD_PORT");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let index: u16 = match arg_value(args, "--index").and_then(|v| v.parse().ok()) {
+                Some(i) => i,
+                None => {
+                    eprintln!("BAD_INDEX");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let share = match setup.share(index) {
+                Some(s) => s,
+                None => {
+                    eprintln!("NO_SHARE");
+                    return ExitCode::FAILURE;
+                }
+            };
+
+            let stream = match TcpStream::connect(("127.0.0.1", port)) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("CONNECT_FAIL: {}", e);
+                    return ExitCode::FAILURE;
+                }
+            };
+            let mut reader = match stream.try_clone() {
+                Ok(s) => BufReader::new(s),
+                Err(_) => {
+                    eprintln!("CLONE_FAIL");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let mut writer = stream;
+
+            let _ = writeln!(writer, "HELLO {}", index);
+            let _ = writer.flush();
+
+            let mut line = String::new();
+            if reader.read_line(&mut line).is_err() {
+                eprintln!("SIGN_READ_FAIL");
+                return ExitCode::FAILURE;
+            }
+            let subject_bytes = match from_hex(line.trim().strip_prefix("SIGN ").unwrap_or("")) {
+                Some(b) => b,
+                None => {
+                    eprintln!("SUBJECT_DECODE_FAIL");
+                    return ExitCode::FAILURE;
+                }
+            };
+
+            let partial = match wrp_threshold::partial_sign(share, &subject_bytes) {
+                Ok(p) => p,
+                Err(e) => {
+                    eprintln!("PARTIAL_FAIL: {}", e);
+                    return ExitCode::FAILURE;
+                }
+            };
+            let _ = writeln!(writer, "PARTIAL {} {}", index, hex(&partial.bytes));
+            let _ = writer.flush();
+
+            let mut bye = String::new();
+            let _ = reader.read_line(&mut bye);
+
+            println!("WORKER_INDEX={}", index);
+            println!("PARTIAL_SENT=true");
+            println!("WORKER_OK");
+            ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("usage: wrp-cli node <leader|worker> [--port N] [--index N] [--threshold M] [--total N] [--seed HEX]");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(|s| s.as_str()) == Some("node") {
+        return node(&args);
+    }
     match args.get(1).map(|s| s.as_str()) {
         Some("vector") => {
             vector();
