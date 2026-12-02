@@ -624,6 +624,107 @@ fn recover() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// 根角色：租约到期 → 只读 → 候选接管 → 旧签名被拒 → 双签留证。
+fn root() -> ExitCode {
+    use wrp_crypto::RootSigner;
+    use wrp_root::{CandidateSet, ObserveOutcome, RootError, RootEvent, RootState};
+
+    const SEEDS: [[u8; 32]; 3] = [[1; 32], [2; 32], [3; 32]];
+
+    let mut spec = GenesisSpec::demo();
+    let probe: Vec<RootSigner> =
+        SEEDS.iter().map(|s| RootSigner::from_seed(*s, [0u8; 32])).collect();
+    spec.initial_root_set = probe.iter().map(|s| s.public_key()).collect();
+    spec.threshold_m = 1;
+    spec.threshold_n = SEEDS.len() as u16;
+    let genesis = spec.id();
+
+    let signers: Vec<RootSigner> =
+        SEEDS.iter().map(|s| RootSigner::from_seed(*s, genesis)).collect();
+    let candidates = CandidateSet::new(signers.iter().map(|s| s.public_key()).collect());
+
+    let mut state = match RootState::bootstrap(candidates, 0, 100) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("BOOTSTRAP_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let first = state.current_holder().expect("bootstrap grants a holder");
+    println!("ROOT_HOLDER={}", wrp_root::short(&first));
+    println!("CANDIDATES={}", state.candidates().len());
+    println!("LEASE_END=100");
+
+    match state.tick(100) {
+        RootEvent::Expired { at, .. } => println!("EXPIRED_AT={}", at),
+        other => {
+            eprintln!("NO_EXPIRY: {:?}", other);
+            return ExitCode::FAILURE;
+        }
+    }
+    println!("HOLDER_NONE={}", state.current_holder().is_none());
+    println!("READ_ONLY={}", !state.role().accepts_checkpoint(100));
+
+    let lease = match state.takeover_next(100) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("TAKEOVER_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("TAKEOVER_TO={}", wrp_root::short(&lease.holder));
+    println!("GENERATION={}", lease.generation);
+
+    let make_cp = |height: u64, state_root: u8| Checkpoint {
+        version: Checkpoint::VERSION,
+        height,
+        genesis_id: genesis,
+        region_id: 0,
+        state_root: [state_root; 32],
+        event_root: [0x10; 32],
+        region_directory_root: [0u8; 32],
+        prev_checkpoint: [0u8; 32],
+        signers: Vec::new(),
+        aggregate_sig: Vec::new(),
+    };
+
+    // 旧持有者签的检查点必须被拒
+    let old_signer = signers.iter().find(|s| s.public_key() == first).expect("old signer");
+    let mut stale = make_cp(101, 0xaa);
+    old_signer.sign_checkpoint(&mut stale);
+    let old_rejected = matches!(state.authorize(&stale, 101), Err(RootError::UnauthorizedSigner));
+    println!("OLD_SIGNER_REJECTED={}", old_rejected);
+
+    // 同一 height 两份不同内容 → 双签证据
+    let new_signer = signers
+        .iter()
+        .find(|s| s.public_key() == lease.holder)
+        .expect("new signer");
+    let mut a = make_cp(102, 0xa1);
+    new_signer.sign_checkpoint(&mut a);
+    let first_seen = matches!(state.observe_checkpoint(&a), ObserveOutcome::FirstSeen);
+    let mut b = make_cp(102, 0xb2);
+    new_signer.sign_checkpoint(&mut b);
+
+    let (detected, proof_valid) = match state.observe_checkpoint(&b) {
+        ObserveOutcome::DoubleSigned(proof) => (true, proof.verify(&spec).is_ok()),
+        other => {
+            eprintln!("NO_DOUBLE_SIGN: {:?}", other);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("FIRST_SEEN={}", first_seen);
+    println!("DOUBLE_SIGN_DETECTED={}", detected);
+    println!("PROOF_VALID={}", proof_valid);
+
+    if !old_rejected || !detected || !proof_valid {
+        eprintln!("ROOT_CHECK_FAILED");
+        return ExitCode::FAILURE;
+    }
+    println!("ROOT_OK");
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(|s| s.as_str()) {
@@ -641,10 +742,11 @@ fn main() -> ExitCode {
         Some("seq") => seq(),
         Some("world") => world(),
         Some("recover") => recover(),
+        Some("root") => root(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|bench>"
             );
             ExitCode::FAILURE
         }

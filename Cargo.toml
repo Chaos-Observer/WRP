@@ -6,6 +6,7 @@ members = [
     "crates/wrp-log",
     "crates/wrp-seq",
     "crates/wrp-world",
+    "crates/wrp-root",
     "crates/wrp-region",
     "crates/wrp-net",
     "crates/wrp-cli",

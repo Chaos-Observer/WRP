@@ -523,3 +523,31 @@ fn t20_snapshot_restore_continues_identically() {
     let bytes: usize = require(&text, "SNAPSHOT_BYTES=").parse().unwrap();
     assert!(bytes > 256, "快照应包含日志与状态，实际 {} 字节", bytes);
 }
+
+// ---------------------------------------------------------------- T-21
+
+#[test]
+fn t21_root_lease_takeover_and_double_sign_proof() {
+    let text = run_ok("root");
+    assert!(text.contains("ROOT_OK"), "{}", text);
+
+    // 租约到期后进入只读，不自动接管
+    assert_eq!(require(&text, "EXPIRED_AT="), "100");
+    assert_eq!(require(&text, "HOLDER_NONE="), "true");
+    assert_eq!(require(&text, "READ_ONLY="), "true");
+
+    // 接管成功且世代 +1
+    assert_eq!(require(&text, "GENERATION="), "1");
+    assert_ne!(
+        require(&text, "ROOT_HOLDER="),
+        require(&text, "TAKEOVER_TO="),
+        "接管必须换人"
+    );
+
+    // 旧持有者签的检查点被拒
+    assert_eq!(require(&text, "OLD_SIGNER_REJECTED="), "true");
+
+    // 双签可检测且证据可验证
+    assert_eq!(require(&text, "DOUBLE_SIGN_DETECTED="), "true");
+    assert_eq!(require(&text, "PROOF_VALID="), "true");
+}

@@ -2,21 +2,22 @@
 
 > 目标：在没有 VR/体感的前提下，验证并实装一套「弱服务器权威、确定可重建、区域按需激活」的持久世界后端框架。
 >
-> 当前状态：**Phase 0 已完成并有可外部复核的实装证据**（9 个 crate / 134 项测试全绿 / clippy 零警告）。
+> 当前状态：**Phase 0 已完成并有可外部复核的实装证据**（10 个 crate / 149 项测试全绿 / clippy 零警告）。
 > release 基准：200 实体 step 95µs、5000 实体 3.24ms（预算 5ms）；WASM 与原生差距 1.1×。
 > 已实装：确定性编解码与域分隔、Merkle 状态树与包含证明、ed25519 验签边界、链式事件日志、
 > 检查点生成/序列化/续跑/**单签**、WASM 规则内核（fuel 计量 + **执行单元池化**）与原生参考内核的 A/B 一致性、
 > 区域空间网格/AOI/分裂合并、region-topic 覆盖网格与带宽预算模型、**单 PC 定序器**、
-> **多区域世界运行时**（会话、分区、**两阶段迁移**、归档、**快照与崩溃恢复**）。
+> **多区域世界运行时**（会话、分区、**两阶段迁移**、归档、**快照与崩溃恢复**）、
+> **根租约/候选集/接管/双签证据**。
 >
-> **未实装**：真实 libp2p 传输、**门限签名聚合**（当前只有单签）、挑战/欺诈证明协议、
-> DA 与结算适配器、区域 warmup/draining/splitting 调度、迁移恢复的**自动判定**。
-> 诚实边界见 `docs/03-implementation.md` §9。
+> **未实装**：真实 libp2p 传输、**门限签名聚合**（当前只有单签）、**跨区域根委派**、
+> 挑战/欺诈证明协议、**双签罚没执行**、DA 与结算适配器、区域 warmup/draining/splitting 调度、
+> 迁移恢复的**自动判定**。诚实边界见 `docs/03-implementation.md` §9。
 
 ## 快速验证
 
 ```bash
-cargo test --workspace                  # 134 项：20 验收 + 114 单元
+cargo test --workspace                  # 149 项：21 验收 + 128 单元
 cargo run -q -p wrp-cli -- vector       # 固定向量，跨机器 diff 此输出
 cargo run -q -p wrp-cli -- replay       # 删光状态后从事件重建
 cargo run -q -p wrp-cli -- tamper       # 篡改必须报 tick=2
@@ -28,6 +29,7 @@ cargo run -q -p wrp-cli -- net          # topic 预算降级 + 带宽模型（NE
 cargo run -q -p wrp-cli -- seq          # 双区域定序 + 检查点签名（SEQ_OK）
 cargo run -q -p wrp-cli -- world        # 分区 → 迁移 → 归档 → 已签检查点（WORLD_OK）
 cargo run -q -p wrp-cli -- recover      # 快照 → 新进程恢复 → 继续推进一致（RECOVER_OK）
+cargo run -q -p wrp-cli -- root         # 租约到期 → 接管 → 旧签名被拒 → 双签留证（ROOT_OK）
 cargo run --release -p wrp-cli -- bench # 延迟基准，必须用 release
 ```
 
@@ -75,6 +77,8 @@ RULES_HASH = ab1099808eb99631596c967d8539fe657985cd51ff16ef0885d5c19f50f80f32
 | 14 | 定序器只决定顺序，不判定合法性 | 规则判定归内核，冲突只报告不仲裁 |
 | 15 | 世界先用最小调度：有人即活跃、无人即归档 | 完整状态机需要调度器决策，两者硬凑会出半成品 |
 | 16 | 跨区迁移两阶段：先建后删，宁可双份不可丢失 | 双份可检测可修复，丢失不可恢复 |
+| 17 | 根租约到期只转只读，不自动接管 | 没人愿意接管时状态不该自己前进 |
+| 18 | 双签判定比较签名对象，不比较检查点哈希 | 哈希含签名，签名者不同会误伤正常重复广播 |
 
 ## 未决问题
 

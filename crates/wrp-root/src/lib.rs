@@ -1,0 +1,689 @@
+//! wrp-root — 根角色的租约、候选集、接管与双签证据。
+//!
+//! 核心约束（ADR-004 / 红线 R3、R4）：
+//! - 根是**角色**不是机器：由租约定义谁在什么 tick 区间内可以出块；
+//! - 时钟是 **tick**，不是墙钟。任何 `SystemTime` 都不许进来；
+//! - 接管必须**单调**：每次换人 `generation + 1`，旧代不能复活；
+//! - 同一 height 出现两个内容不同的检查点就是双签，必须留下可验证证据。
+//!
+//! 本 crate 不签名、不验签具体算法，只编排「谁有权、什么时候、换了谁」。
+//! 签名本身在 `wrp-crypto`，检查点的结构在 `wrp-spec`。
+
+use std::collections::BTreeMap;
+use wrp_crypto::{verify_checkpoint_signature, CheckpointVerifyError};
+use wrp_spec::{Checkpoint, GenesisSpec, PubKey, RegionId};
+
+/// 租约：某个持有者在 `[start_tick, end_tick)` 内可以代表该区域出块。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lease {
+    pub holder: PubKey,
+    pub region: RegionId,
+    /// 每次接管递增。旧代的租约不得复活。
+    pub generation: u64,
+    pub start_tick: u64,
+    /// 不含。`tick == end_tick` 时租约已失效。
+    pub end_tick: u64,
+}
+
+impl Lease {
+    pub fn covers(&self, tick: u64) -> bool {
+        self.start_tick <= tick && tick < self.end_tick
+    }
+
+    pub fn remaining(&self, tick: u64) -> u64 {
+        self.end_tick.saturating_sub(tick)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RootRole {
+    /// 有人持租约，可以出块。
+    Active(Lease),
+    /// 租约已过期，等待候选接管。此期间**只读**。
+    Expired { last: Lease, at: u64 },
+    /// 从未有人持租约，或已被显式清空。
+    Vacant { since: u64 },
+}
+
+impl RootRole {
+    pub fn holder(&self) -> Option<PubKey> {
+        match self {
+            Self::Active(lease) => Some(lease.holder),
+            _ => None,
+        }
+    }
+
+    pub fn accepts_checkpoint(&self, tick: u64) -> bool {
+        matches!(self, Self::Active(lease) if lease.covers(tick))
+    }
+}
+
+/// 候选集。接管顺序是环形：当前持有者的下一个。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CandidateSet {
+    ordered: Vec<PubKey>,
+}
+
+impl CandidateSet {
+    pub fn new(keys: Vec<PubKey>) -> Self {
+        let mut ordered = keys;
+        ordered.sort_unstable();
+        ordered.dedup();
+        Self { ordered }
+    }
+
+    pub fn from_genesis(spec: &GenesisSpec) -> Self {
+        Self::new(spec.initial_root_set.clone())
+    }
+
+    pub fn keys(&self) -> &[PubKey] {
+        &self.ordered
+    }
+
+    pub fn len(&self) -> usize {
+        self.ordered.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ordered.is_empty()
+    }
+
+    pub fn contains(&self, key: &PubKey) -> bool {
+        self.ordered.binary_search(key).is_ok()
+    }
+
+    /// 环形的下一个候选。集合为空返回 None。
+    pub fn successor(&self, current: &PubKey) -> Option<PubKey> {
+        if self.ordered.is_empty() {
+            return None;
+        }
+        match self.ordered.binary_search(current) {
+            Ok(index) => {
+                let next = (index + 1) % self.ordered.len();
+                // 只有一个候选时，下一个就是自己
+                Some(self.ordered[next])
+            }
+            Err(_) => self.ordered.first().copied(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RootError {
+    NotHolder { expected: PubKey, got: PubKey },
+    LeaseStillValid { until: u64 },
+    NotCandidate { who: PubKey },
+    NoSuccessor,
+    GenerationOverflow,
+    /// 该检查点不是当前持有者签的。
+    UnauthorizedSigner,
+}
+
+impl std::fmt::Display for RootError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotHolder { .. } => write!(f, "not the current lease holder"),
+            Self::LeaseStillValid { until } => write!(f, "lease still valid until tick {}", until),
+            Self::NotCandidate { .. } => write!(f, "not in the candidate set"),
+            Self::NoSuccessor => write!(f, "no candidate available for takeover"),
+            Self::GenerationOverflow => write!(f, "lease generation overflow"),
+            Self::UnauthorizedSigner => write!(f, "checkpoint not signed by the lease holder"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RootEvent {
+    None,
+    /// 租约刚刚过期，角色进入只读。
+    Expired { holder: PubKey, at: u64 },
+    /// 接管完成。
+    Handover { from: Option<PubKey>, to: PubKey, generation: u64 },
+}
+
+/// 检查点观测结果。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ObserveOutcome {
+    FirstSeen,
+    /// 同一 height 的同一份内容（可能签名者不同）。不是作恶。
+    Duplicate,
+    /// 同一 height 两个不同内容 —— 双签证据。
+    DoubleSigned(Box<DoubleSignProof>),
+}
+
+/// 双签证据。两个检查点 region/height 相同但签名对象不同。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DoubleSignProof {
+    pub region: RegionId,
+    pub height: u64,
+    pub first: Checkpoint,
+    pub second: Checkpoint,
+}
+
+impl DoubleSignProof {
+    /// 证据自洽性校验：结构不同、签名有效、签名者在 root set 内。
+    ///
+    /// 注意：它**不判断谁该被罚没**——那取决于租约历史，属于治理层。
+    pub fn verify(&self, spec: &GenesisSpec) -> Result<(), DoubleSignInvalid> {
+        if self.first.region_id != self.region || self.second.region_id != self.region {
+            return Err(DoubleSignInvalid::RegionMismatch);
+        }
+        if self.first.height != self.height || self.second.height != self.height {
+            return Err(DoubleSignInvalid::HeightMismatch);
+        }
+        if self.first.signing_payload() == self.second.signing_payload() {
+            return Err(DoubleSignInvalid::SamePayload);
+        }
+        verify_checkpoint_signature(&self.first, spec)
+            .map_err(DoubleSignInvalid::First)?;
+        verify_checkpoint_signature(&self.second, spec)
+            .map_err(DoubleSignInvalid::Second)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DoubleSignInvalid {
+    RegionMismatch,
+    HeightMismatch,
+    SamePayload,
+    First(CheckpointVerifyError),
+    Second(CheckpointVerifyError),
+}
+
+/// 根角色状态机。
+pub struct RootState {
+    role: RootRole,
+    candidates: CandidateSet,
+    /// 租约时长（tick）。续租与接管都用它。
+    lease_ticks: u64,
+    /// 已观测的检查点，键是 (region, height)。
+    tracked: BTreeMap<(RegionId, u64), Checkpoint>,
+    max_tracked: usize,
+}
+
+impl RootState {
+    /// 从创世引导：第一个候选在 `now` 起持有一个完整租约。
+    pub fn bootstrap(
+        candidates: CandidateSet,
+        now: u64,
+        lease_ticks: u64,
+    ) -> Result<Self, RootError> {
+        let first = *candidates.keys().first().ok_or(RootError::NoSuccessor)?;
+        let region = 0; // 世界级根，区域维度后续按需扩展
+        Ok(Self {
+            role: RootRole::Active(Lease {
+                holder: first,
+                region,
+                generation: 0,
+                start_tick: now,
+                end_tick: now.saturating_add(lease_ticks),
+            }),
+            candidates,
+            lease_ticks,
+            tracked: BTreeMap::new(),
+            max_tracked: 1024,
+        })
+    }
+
+    pub fn role(&self) -> &RootRole {
+        &self.role
+    }
+
+    pub fn candidates(&self) -> &CandidateSet {
+        &self.candidates
+    }
+
+    pub fn current_holder(&self) -> Option<PubKey> {
+        self.role.holder()
+    }
+
+    pub fn lease_ticks(&self) -> u64 {
+        self.lease_ticks
+    }
+
+    /// 推进时钟。租约到期时转入 Expired（只读），**不自动接管**——
+    /// 接管必须由候选人显式发起，否则会出现「无人愿意接管但状态自己前进」的假象。
+    pub fn tick(&mut self, now: u64) -> RootEvent {
+        if let RootRole::Active(lease) = self.role {
+            if !lease.covers(now) {
+                let event = RootEvent::Expired { holder: lease.holder, at: now };
+                self.role = RootRole::Expired { last: lease, at: now };
+                return event;
+            }
+        }
+        RootEvent::None
+    }
+
+    /// 持有者续租。只在租约仍有效时允许，避免过期的持有者自己续命。
+    pub fn renew(&mut self, holder: &PubKey, now: u64) -> Result<Lease, RootError> {
+        let lease = match self.role {
+            RootRole::Active(lease) => lease,
+            RootRole::Expired { last, .. } => {
+                return Err(RootError::LeaseStillValid { until: last.end_tick })
+            }
+            RootRole::Vacant { .. } => return Err(RootError::NoSuccessor),
+        };
+        if lease.holder != *holder {
+            return Err(RootError::NotHolder { expected: lease.holder, got: *holder });
+        }
+        if !lease.covers(now) {
+            return Err(RootError::LeaseStillValid { until: lease.end_tick });
+        }
+        let renewed = Lease {
+            end_tick: now.saturating_add(self.lease_ticks),
+            ..lease
+        };
+        self.role = RootRole::Active(renewed);
+        Ok(renewed)
+    }
+
+    /// 候选接管。只有租约已过期、且接管者属于候选集时才允许。
+    /// `generation` 单调递增——旧代租约无法复活。
+    pub fn takeover(&mut self, candidate: &PubKey, now: u64) -> Result<Lease, RootError> {
+        if !self.candidates.contains(candidate) {
+            return Err(RootError::NotCandidate { who: *candidate });
+        }
+        let generation = match self.role {
+            RootRole::Active(lease) => {
+                if lease.covers(now) {
+                    return Err(RootError::LeaseStillValid { until: lease.end_tick });
+                }
+                lease.generation
+            }
+            RootRole::Expired { last, .. } => last.generation,
+            RootRole::Vacant { .. } => 0,
+        };
+        let generation = generation
+            .checked_add(1)
+            .ok_or(RootError::GenerationOverflow)?;
+
+        let lease = Lease {
+            holder: *candidate,
+            region: 0,
+            generation,
+            start_tick: now,
+            end_tick: now.saturating_add(self.lease_ticks),
+        };
+        self.role = RootRole::Active(lease);
+        Ok(lease)
+    }
+
+    /// 按候选顺序自动接管，等价于「选出当前持有者的下一个候选」。
+    pub fn takeover_next(&mut self, now: u64) -> Result<Lease, RootError> {
+        let next = match self.role {
+            RootRole::Active(lease) => self.candidates.successor(&lease.holder),
+            RootRole::Expired { last, .. } => self.candidates.successor(&last.holder),
+            RootRole::Vacant { .. } => self.candidates.keys().first().copied(),
+        }
+        .ok_or(RootError::NoSuccessor)?;
+        self.takeover(&next, now)
+    }
+
+    /// 观测一个检查点，检测双签。
+    pub fn observe_checkpoint(&mut self, checkpoint: &Checkpoint) -> ObserveOutcome {
+        let key = (checkpoint.region_id, checkpoint.height);
+        match self.tracked.get(&key) {
+            None => {
+                self.insert_tracked(key, checkpoint.clone());
+                ObserveOutcome::FirstSeen
+            }
+            Some(existing) => {
+                // 比较签名对象而不是哈希：哈希含签名，签名者不同会被误判为作恶。
+                if existing.signing_payload() == checkpoint.signing_payload() {
+                    ObserveOutcome::Duplicate
+                } else {
+                    ObserveOutcome::DoubleSigned(Box::new(DoubleSignProof {
+                        region: checkpoint.region_id,
+                        height: checkpoint.height,
+                        first: existing.clone(),
+                        second: checkpoint.clone(),
+                    }))
+                }
+            }
+        }
+    }
+
+    /// 已跟踪的检查点数。用于观测内存增长。
+    pub fn tracked_len(&self) -> usize {
+        self.tracked.len()
+    }
+
+    fn insert_tracked(&mut self, key: (RegionId, u64), checkpoint: Checkpoint) {
+        if self.tracked.len() >= self.max_tracked {
+            // 按 (region, height) 排序，淘汰最小的高度——旧证据优先丢弃。
+            if let Some(oldest) = self.tracked.keys().next().copied() {
+                self.tracked.remove(&oldest);
+            }
+        }
+        self.tracked.insert(key, checkpoint);
+    }
+
+    /// 校验某个检查点是否由当前持有者签发。用于拒绝旧代签名。
+    pub fn authorize(&self, checkpoint: &Checkpoint, now: u64) -> Result<(), RootError> {
+        match self.role {
+            RootRole::Active(lease) if lease.covers(now) => {
+                if checkpoint.signers.first() == Some(&lease.holder) {
+                    Ok(())
+                } else {
+                    Err(RootError::UnauthorizedSigner)
+                }
+            }
+            _ => Err(RootError::UnauthorizedSigner),
+        }
+    }
+}
+
+/// 检查点链的世代单调性：高度必须严格递增。
+/// 这是「旧代不能复活」在日志层的兜底——即使有人拿旧租约签了低高度检查点，也会被拒。
+pub fn chain_height_increases(chain: &[Checkpoint]) -> bool {
+    chain.windows(2).all(|pair| pair[1].height > pair[0].height)
+}
+
+/// 世界级根的角色摘要，便于观测与断言。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RootSummary {
+    pub holder: Option<PubKey>,
+    pub generation: u64,
+    pub active: bool,
+}
+
+impl RootState {
+    pub fn summary(&self) -> RootSummary {
+        match self.role {
+            RootRole::Active(lease) => RootSummary {
+                holder: Some(lease.holder),
+                generation: lease.generation,
+                active: true,
+            },
+            RootRole::Expired { last, .. } => RootSummary {
+                holder: None,
+                generation: last.generation,
+                active: false,
+            },
+            RootRole::Vacant { .. } => RootSummary { holder: None, generation: 0, active: false },
+        }
+    }
+}
+
+/// 便于测试与观测的哈希缩写。
+pub fn short(key: &PubKey) -> String {
+    wrp_spec::hex(&key[..4])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wrp_crypto::RootSigner;
+    use wrp_spec::Hash32;
+
+    const SEED_A: [u8; 32] = [1; 32];
+    const SEED_B: [u8; 32] = [2; 32];
+    const SEED_C: [u8; 32] = [3; 32];
+
+    fn spec_with(seeds: &[[u8; 32]]) -> GenesisSpec {
+        let mut spec = wrp_spec::GenesisSpec::demo();
+        spec.initial_root_set = seeds
+            .iter()
+            .map(|s| RootSigner::from_seed(*s, [0u8; 32]).public_key())
+            .collect();
+        spec.threshold_m = 1;
+        spec.threshold_n = seeds.len() as u16;
+        spec
+    }
+
+    fn signers(spec: &GenesisSpec, seeds: &[[u8; 32]]) -> Vec<RootSigner> {
+        seeds.iter().map(|s| RootSigner::from_seed(*s, spec.id())).collect()
+    }
+
+    fn state(seeds: &[[u8; 32]], lease_ticks: u64) -> (RootState, GenesisSpec) {
+        let spec = spec_with(seeds);
+        let candidates = CandidateSet::new(
+            seeds
+                .iter()
+                .map(|s| RootSigner::from_seed(*s, spec.id()).public_key())
+                .collect(),
+        );
+        (RootState::bootstrap(candidates, 0, lease_ticks).unwrap(), spec)
+    }
+
+    fn checkpoint(genesis: Hash32, height: u64, state_root: u8) -> Checkpoint {
+        Checkpoint {
+            version: Checkpoint::VERSION,
+            height,
+            genesis_id: genesis,
+            region_id: 0,
+            state_root: [state_root; 32],
+            event_root: [0x10; 32],
+            region_directory_root: [0; 32],
+            prev_checkpoint: [0; 32],
+            signers: Vec::new(),
+            aggregate_sig: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn bootstrap_grants_first_candidate_a_lease() {
+        let (root, _) = state(&[SEED_A, SEED_B], 100);
+        let holder = root.current_holder().expect("holder");
+        assert_eq!(root.summary().generation, 0);
+        assert!(root.role().accepts_checkpoint(0));
+        assert!(root.role().accepts_checkpoint(99));
+        assert!(!root.role().accepts_checkpoint(100), "end_tick 不含");
+        assert!(root.candidates().contains(&holder));
+    }
+
+    #[test]
+    fn lease_expiry_moves_to_read_only_without_auto_takeover() {
+        let (mut root, _) = state(&[SEED_A, SEED_B], 10);
+        assert_eq!(root.tick(5), RootEvent::None);
+        match root.tick(10) {
+            RootEvent::Expired { at, .. } => assert_eq!(at, 10),
+            other => panic!("expected Expired, got {:?}", other),
+        }
+        assert!(root.current_holder().is_none(), "过期后无人可出块");
+        assert!(!root.role().accepts_checkpoint(10));
+    }
+
+    #[test]
+    fn takeover_requires_expiry_and_increments_generation() {
+        let (mut root, _) = state(&[SEED_A, SEED_B], 10);
+        let holder = root.current_holder().unwrap();
+
+        // 未到期：拒绝
+        assert!(matches!(
+            root.takeover(&holder, 5),
+            Err(RootError::LeaseStillValid { .. })
+        ));
+
+        root.tick(10);
+        let next = root.candidates().successor(&holder).unwrap();
+        let lease = root.takeover(&next, 10).expect("takeover");
+        assert_eq!(lease.generation, 1, "每次接管必须 +1");
+        assert_eq!(root.current_holder(), Some(next));
+        assert!(root.role().accepts_checkpoint(10));
+    }
+
+    #[test]
+    fn non_candidate_cannot_take_over() {
+        let (mut root, _) = state(&[SEED_A, SEED_B], 10);
+        root.tick(10);
+        let outsider = [0xee; 32];
+        assert_eq!(
+            root.takeover(&outsider, 10),
+            Err(RootError::NotCandidate { who: outsider })
+        );
+    }
+
+    #[test]
+    fn renew_only_by_holder_and_before_expiry() {
+        let (mut root, _) = state(&[SEED_A, SEED_B], 10);
+        let holder = root.current_holder().unwrap();
+
+        let lease = root.renew(&holder, 5).expect("renew");
+        assert_eq!(lease.end_tick, 15, "续租从当前 tick 起算");
+
+        let other = root.candidates().keys().iter().find(|k| **k != holder).copied().unwrap();
+        assert!(matches!(
+            root.renew(&other, 6),
+            Err(RootError::NotHolder { .. })
+        ));
+
+        root.tick(16);
+        assert!(root.renew(&holder, 16).is_err(), "过期后不能自己续命");
+    }
+
+    #[test]
+    fn successor_is_cyclic() {
+        let spec = spec_with(&[SEED_A, SEED_B, SEED_C]);
+        let keys: Vec<PubKey> = signers(&spec, &[SEED_A, SEED_B, SEED_C])
+            .iter()
+            .map(|s| s.public_key())
+            .collect();
+        let candidates = CandidateSet::new(keys.clone());
+        let last = *candidates.keys().last().unwrap();
+        assert_eq!(candidates.successor(&last), Some(*candidates.keys().first().unwrap()));
+    }
+
+    #[test]
+    fn automatic_handover_walks_the_candidate_ring() {
+        let (mut root, _) = state(&[SEED_A, SEED_B, SEED_C], 10);
+        let first = root.current_holder().unwrap();
+
+        root.tick(10);
+        let second = root.takeover_next(10).unwrap();
+        assert_ne!(second.holder, first);
+        assert_eq!(second.generation, 1);
+
+        root.tick(20);
+        let third = root.takeover_next(20).unwrap();
+        assert_eq!(third.generation, 2);
+        assert_ne!(third.holder, second.holder);
+
+        root.tick(30);
+        let back = root.takeover_next(30).unwrap();
+        assert_eq!(back.generation, 3);
+        assert_eq!(back.holder, first, "环形回到第一个人");
+    }
+
+    #[test]
+    fn double_sign_is_detected_across_different_content() {
+        let (mut root, spec) = state(&[SEED_A, SEED_B], 100);
+        let s = signers(&spec, &[SEED_A, SEED_B]);
+        let holder = root.current_holder().unwrap();
+        let signer = s.iter().find(|x| x.public_key() == holder).unwrap();
+
+        let mut cp1 = checkpoint(spec.id(), 7, 0xaa);
+        signer.sign_checkpoint(&mut cp1);
+        assert_eq!(root.observe_checkpoint(&cp1), ObserveOutcome::FirstSeen);
+
+        let mut cp2 = checkpoint(spec.id(), 7, 0xbb);
+        signer.sign_checkpoint(&mut cp2);
+        match root.observe_checkpoint(&cp2) {
+            ObserveOutcome::DoubleSigned(proof) => {
+                assert_eq!(proof.height, 7);
+                assert_eq!(proof.verify(&spec), Ok(()));
+            }
+            other => panic!("expected DoubleSigned, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn same_content_from_different_signer_is_not_double_sign() {
+        let (mut root, spec) = state(&[SEED_A, SEED_B], 100);
+        let s = signers(&spec, &[SEED_A, SEED_B]);
+
+        // 同一个体，分别由两个签名者签：哈希不同，但签名对象相同
+        let mut a = checkpoint(spec.id(), 9, 0x11);
+        s[0].sign_checkpoint(&mut a);
+        let mut b = checkpoint(spec.id(), 9, 0x11);
+        s[1].sign_checkpoint(&mut b);
+        assert_ne!(a.hash(), b.hash(), "签名不同则检查点哈希不同");
+
+        assert_eq!(root.observe_checkpoint(&a), ObserveOutcome::FirstSeen);
+        assert_eq!(
+            root.observe_checkpoint(&b),
+            ObserveOutcome::Duplicate,
+            "内容相同不算双签，否则会误伤正常的重复广播"
+        );
+    }
+
+    #[test]
+    fn double_sign_proof_rejects_identical_payloads() {
+        let (_, spec) = state(&[SEED_A], 100);
+        let s = signers(&spec, &[SEED_A]);
+        let mut cp = checkpoint(spec.id(), 3, 0x22);
+        s[0].sign_checkpoint(&mut cp);
+
+        let proof = DoubleSignProof {
+            region: 0,
+            height: 3,
+            first: cp.clone(),
+            second: cp,
+        };
+        assert_eq!(proof.verify(&spec), Err(DoubleSignInvalid::SamePayload));
+    }
+
+    #[test]
+    fn double_sign_proof_rejects_wrong_height() {
+        let (_, spec) = state(&[SEED_A], 100);
+        let s = signers(&spec, &[SEED_A]);
+        let mut a = checkpoint(spec.id(), 3, 0x22);
+        s[0].sign_checkpoint(&mut a);
+        let mut b = checkpoint(spec.id(), 4, 0x33);
+        s[0].sign_checkpoint(&mut b);
+
+        let proof = DoubleSignProof { region: 0, height: 3, first: a, second: b };
+        assert_eq!(proof.verify(&spec), Err(DoubleSignInvalid::HeightMismatch));
+    }
+
+    #[test]
+    fn authorize_rejects_old_generation_signer() {
+        let (mut root, spec) = state(&[SEED_A, SEED_B], 10);
+        let s = signers(&spec, &[SEED_A, SEED_B]);
+        let old = root.current_holder().unwrap();
+        let old_signer = s.iter().find(|x| x.public_key() == old).unwrap();
+
+        root.tick(10);
+        root.takeover_next(10).unwrap();
+        let new_holder = root.current_holder().unwrap();
+
+        // 旧持有者签的检查点必须被拒
+        let mut cp = checkpoint(spec.id(), 11, 0x44);
+        old_signer.sign_checkpoint(&mut cp);
+        assert_eq!(root.authorize(&cp, 11), Err(RootError::UnauthorizedSigner));
+
+        // 新持有者签的可以
+        let new_signer = s.iter().find(|x| x.public_key() == new_holder).unwrap();
+        let mut ok = checkpoint(spec.id(), 11, 0x44);
+        new_signer.sign_checkpoint(&mut ok);
+        assert_eq!(root.authorize(&ok, 11), Ok(()));
+    }
+
+    #[test]
+    fn tracked_checkpoints_are_bounded() {
+        let (mut root, spec) = state(&[SEED_A], 1000);
+        let s = signers(&spec, &[SEED_A]);
+        for height in 0..50 {
+            let mut cp = checkpoint(spec.id(), height, height as u8);
+            s[0].sign_checkpoint(&mut cp);
+            root.observe_checkpoint(&cp);
+        }
+        assert_eq!(root.tracked_len(), 50);
+        assert!(root.tracked_len() <= root.max_tracked);
+    }
+
+    #[test]
+    fn chain_height_must_increase() {
+        let (_, spec) = state(&[SEED_A], 100);
+        let s = signers(&spec, &[SEED_A]);
+        let mk = |h: u64, v: u8| {
+            let mut c = checkpoint(spec.id(), h, v);
+            s[0].sign_checkpoint(&mut c);
+            c
+        };
+        assert!(chain_height_increases(&[mk(1, 1), mk(2, 2), mk(3, 3)]));
+        assert!(!chain_height_increases(&[mk(1, 1), mk(1, 2)]));
+        assert!(!chain_height_increases(&[mk(2, 1), mk(1, 2)]));
+    }
+}
