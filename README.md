@@ -2,7 +2,7 @@
 
 > 目标：在没有 VR/体感的前提下，验证并实装一套「弱服务器权威、确定可重建、区域按需激活」的持久世界后端框架。
 >
-> 当前状态：**Phase 0 已完成并有可外部复核的实装证据**（13 个 crate / 251 项测试全绿 / clippy 零警告）。
+> 当前状态：**Phase 0 已完成并有可外部复核的实装证据**（14 个 crate / 264 项测试全绿 / clippy 零警告）。
 > release 基准：200 实体 step 95µs、5000 实体 3.24ms（预算 5ms）；WASM 与原生差距 1.1×。
 > 已实装：确定性编解码与域分隔、Merkle 状态树与包含证明、ed25519 验签边界、链式事件日志、
 > 检查点生成/序列化/续跑/**内嵌门限证明**、WASM 规则内核（fuel 计量 + **执行单元池化**）与原生参考内核的 A/B 一致性、
@@ -12,7 +12,9 @@
 > **跨进程门限签名**（份额分散在两个独立进程）、**Feldman VSS DKG**（无 dealer，无单点持有主秘密）、
 > **世界检查点与区域成员证明**（一个 32 字节世界根覆盖全部区域）、**按身份队列配额**（防单点饥饿）、
 > **检查点审计与回滚**（伪造状态根可发现、可定位、可回滚，证据自包含可离线复核）、
-> **libp2p 传输**（TCP+Noise+Yamux+Gossipsub，检查点与挑战可跨进程广播）。
+> **libp2p 传输**（TCP+Noise+Yamux+Gossipsub，检查点与挑战可跨进程广播）、
+> **观察者闭环**（收到检查点即审计，抓到造假就广播证据并回滚）。
+> Topic 命名统一由 `wrp-spec` 给出，决策层与传输层共用一份（含创世，跨世界不混）。
 > 检查点的 `proof` 是带标签的联合体（未签名 / ed25519 / BLS 门限），**只凭检查点 + 创世即可验证**，
 > 创世锚定门限公钥——不再需要旁挂的证明结构。
 >
@@ -24,7 +26,7 @@
 ## 快速验证
 
 ```bash
-cargo test --workspace                  # 251 项：29 验收 + 222 单元
+cargo test --workspace                  # 264 项：30 验收 + 234 单元
 cargo run -q -p wrp-cli -- vector       # 固定向量，跨机器 diff 此输出
 cargo run -q -p wrp-cli -- replay       # 删光状态后从事件重建
 cargo run -q -p wrp-cli -- tamper       # 篡改必须报 tick=2
@@ -43,6 +45,7 @@ cargo run -q -p wrp-cli -- dkg          # 三轮 DKG → 联合公钥一致 → 
 cargo run -q -p wrp-cli -- worldroot    # 世界根覆盖全部区域 + 区域成员证明 + 门限合签（WORLDROOT_OK）
 cargo run -q -p wrp-cli -- thresholdcp  # 检查点内嵌 2-of-3 证明，只凭创世验证（THRESHOLDCP_OK）
 cargo run -q -p wrp-cli -- challenge    # 伪造状态根被发现 + 定位 + 回滚点（CHALLENGE_OK）
+cargo run -q -p wrp-cli -- watch        # 收到假检查点 → 审计 → 广播证据 → 对方复核（WATCH_OK）
 # 真实 libp2p 传输：两个进程，一个监听一个广播（检查点 + 挑战）
 #   wrp-cli p2p listen --port 0            # 打印 LISTEN=/ip4/.../p2p/<peer>，等消息
 #   wrp-cli p2p send --addr <上面的地址>    # 拨号并广播；Git Bash 下需 MSYS_NO_PATHCONV=1
@@ -114,6 +117,8 @@ RULES_HASH = 9ebefacd0ec01efe0f063a6fd0c71e6ba42d03e0e780bf12ce82e8a68fd7c21a
 | 32 | 审计分四类判定，欺诈只是一种 | 「日志坏了」指控提供者，「证据不成立」不指控任何人，混成一个 bool 会冤枉人 |
 | 33 | 证据在重放前先绑定 `event_root` | 否则任何人拿一份随便的日志就能诬告运营者 |
 | 34 | 传输先只做两条 topic（检查点 + 挑战），不做 DHT/relay/打洞 | 出问题时必须能区分「协议错」还是「路由错」 |
+| 35 | Topic 命名归 spec 所有，决策层与传输层共用 | 同一个概念定义两遍必然分叉；且决策层哈希漏了创世，跨世界会撞 |
+| 36 | 观察者本地日志坏了只能「判不了」，不能指控 | 用坏尺子量人，等于给了任何人诬告的能力 |
 
 ## 未决问题
 

@@ -10,6 +10,7 @@
 
 pub mod directory;
 pub mod merkle;
+pub mod topic;
 
 use blake3::Hasher;
 

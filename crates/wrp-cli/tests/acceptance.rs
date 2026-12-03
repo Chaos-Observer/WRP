@@ -869,3 +869,27 @@ fn t30_checkpoint_and_challenge_travel_between_two_processes() {
     );
     assert!(text.contains("P2P_RECEIVE_OK"), "{}", text);
 }
+
+// ---------------------------------------------------------------- T-34
+
+#[test]
+fn t34_observer_catches_a_lie_and_rebroadcasts_evidence() {
+    let text = run_ok("watch");
+
+    // 先建立可信基线，再抓造假：没有基线就谈不上「回滚到哪」
+    assert_eq!(require(&text, "OBSERVER_TRUSTED_BEFORE="), "none", "{}", text);
+    assert_eq!(require(&text, "OBSERVER_ACCEPTED="), "1", "{}", text);
+
+    // 伪造状态根的检查点被审计抓住
+    assert_eq!(require(&text, "OBSERVER_FRAUD_HEIGHT="), "3", "{}", text);
+    assert_eq!(require(&text, "OBSERVER_ROLLBACK_TO="), "1", "{}", text);
+    assert_eq!(require(&text, "OBSERVER_VERDICT="), "fraud", "{}", text);
+
+    // 证据要广播出去，且接收方不信任提交者、独立复核
+    assert_eq!(require(&text, "EVIDENCE_BROADCAST="), "true", "{}", text);
+    assert_eq!(require(&text, "EVIDENCE_REVERIFIED="), "true", "{}", text);
+
+    // 可信高度没有被假检查点推进
+    assert_eq!(require(&text, "ROLLBACK_TRUSTED="), "1", "{}", text);
+    assert!(text.contains("WATCH_OK"), "{}", text);
+}

@@ -34,7 +34,7 @@ use libp2p::{
 };
 
 pub use libp2p::Multiaddr;
-use wrp_spec::{hex, GenesisId, RegionId};
+use wrp_spec::{GenesisId, RegionId};
 
 pub use wire::{Message, WireError};
 
@@ -117,12 +117,14 @@ pub struct Node {
 
 impl Node {
     pub fn new(key: Keypair, config: Config) -> Result<Self, P2pError> {
-        let tag = hex(&config.genesis_id[..8]);
-        let region_topic = gossipsub::IdentTopic::new(format!(
-            "/wrp/{}/region/{}/checkpoint",
-            tag, config.region_id
+        // topic 名由 spec 统一给出：传输层与决策层（wrp-net）必须看到同一个名字，
+        // 否则两边各自演化，最后「订阅的」和「发布的」不是同一件东西。
+        let region_topic = gossipsub::IdentTopic::new(wrp_spec::topic::region_checkpoint(
+            &config.genesis_id,
+            config.region_id,
         ));
-        let challenge_topic = gossipsub::IdentTopic::new(format!("/wrp/{}/challenge", tag));
+        let challenge_topic =
+            gossipsub::IdentTopic::new(wrp_spec::topic::challenge(&config.genesis_id));
 
         let gs_config = gossipsub::ConfigBuilder::default()
             .heartbeat_interval(config.heartbeat)

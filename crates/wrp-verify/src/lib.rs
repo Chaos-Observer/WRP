@@ -271,9 +271,19 @@ impl Challenge {
     }
 
     /// 独立复核：解日志、跑审计。提交者说什么都不影响结论。
-    pub fn verify(&self, kernel: &dyn RuleKernel) -> Result<Report, AuditError> {
+    ///
+    /// `world` 是**调用方**认定的创世，必须显式传入。
+    /// 以前这里用 `self.checkpoint.genesis_id` 建审计器，等于让证据自己声明它属于哪个世界——
+    /// 一份为别的世界伪造的证据，会被当成「对我们这个世界有效」，这是自指信任。
+    pub fn verify(&self, kernel: &dyn RuleKernel, world: &GenesisId) -> Result<Report, AuditError> {
+        if self.checkpoint.genesis_id != *world {
+            return Err(AuditError::GenesisMismatch { expected: *world });
+        }
         let log = EventLog::decode(&self.log).ok_or(AuditError::LogDecode)?;
-        Auditor::new(self.checkpoint.genesis_id, kernel).audit(&log, &self.checkpoint)
+        if log.genesis_id != *world {
+            return Err(AuditError::GenesisMismatch { expected: *world });
+        }
+        Auditor::new(*world, kernel).audit(&log, &self.checkpoint)
     }
 }
 
@@ -456,8 +466,27 @@ mod tests {
 
         let decoded = Challenge::decode(&challenge.encode()).expect("decode");
         assert_eq!(decoded, challenge);
-        let report = decoded.verify(&kernel).expect("verify");
+        let report = decoded.verify(&kernel, &log.genesis_id).expect("verify");
         assert!(report.verdict.is_fraud(), "证据必须能独立复核出欺诈");
+    }
+
+    #[test]
+    fn evidence_claiming_another_world_is_rejected() {
+        // 证据自己声明 genesis 是不够的：调用方必须用自己的世界去校验。
+        let (log, state, _) = scenario();
+        let kernel = ReferenceKernel::new(log.genesis_id, 50_000_000);
+
+        let mut cp = cp_at(&log, 3, state.root(), [0u8; 32]);
+        cp.genesis_id = [0x99; 32];
+        let challenge = Challenge::new(&cp, &log);
+
+        assert!(
+            matches!(
+                challenge.verify(&kernel, &log.genesis_id),
+                Err(AuditError::GenesisMismatch { .. })
+            ),
+            "声明别的世界的证据必须被拒，而不是被当成对我们的指控"
+        );
     }
 
     #[test]

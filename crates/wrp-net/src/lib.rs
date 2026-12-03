@@ -7,10 +7,7 @@
 //! 依据 ADR-005：不使用 IP 组播；IPv6 只做寻址与直连。
 
 use std::collections::{BTreeSet, VecDeque};
-use wrp_spec::{domain_hash, Hash32, RegionId};
-
-/// 覆盖网格 topic 域分隔。
-const TOPIC_DOMAIN: u8 = 0x20;
+use wrp_spec::{domain_hash, topic, GenesisId, Hash32, RegionId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PeerId(pub Hash32);
@@ -21,29 +18,23 @@ impl PeerId {
     }
 }
 
-/// 区域 topic。注意：topic 只承载「该区域的状态增量与事件头」，
-/// 不承载全量状态——全量走按需拉取。
-pub fn region_topic(region_id: RegionId) -> Hash32 {
-    let mut payload = Vec::with_capacity(8);
-    payload.extend_from_slice(&region_id.to_le_bytes());
-    domain_hash(TOPIC_DOMAIN, &payload)
+/// 区域 topic 标识。
+///
+/// 名字与哈希都由 [`wrp_spec::topic`] 定义——**这里不再自己拼**。
+/// 以前这里只哈希区域号，不含创世，于是两个世界的 1 号区域落在同一个 topic 上；
+/// 而 `wrp-p2p` 又另拼了一套字符串。两套定义从不相等，也从没对过账。
+pub fn region_topic(genesis: &GenesisId, region_id: RegionId) -> Hash32 {
+    topic::region_checkpoint_id(genesis, region_id)
 }
 
 /// AOI 子 topic：在大区内进一步按 cell 分片，用于降低无效广播。
-pub fn cell_topic(region_id: RegionId, cell: (i32, i32)) -> Hash32 {
-    let mut payload = Vec::with_capacity(16);
-    payload.extend_from_slice(&region_id.to_le_bytes());
-    payload.extend_from_slice(&cell.0.to_le_bytes());
-    payload.extend_from_slice(&cell.1.to_le_bytes());
-    domain_hash(TOPIC_DOMAIN, &payload)
+pub fn cell_topic(genesis: &GenesisId, region_id: RegionId, cell: (i32, i32)) -> Hash32 {
+    topic::topic_id(&topic::cell_checkpoint(genesis, region_id, cell))
 }
 
 /// 大区 topic：当精确 topic 数超过预算时的降级粒度。
-pub fn super_region_topic(super_cell: (i32, i32)) -> Hash32 {
-    let mut payload = Vec::with_capacity(8);
-    payload.extend_from_slice(&super_cell.0.to_le_bytes());
-    payload.extend_from_slice(&super_cell.1.to_le_bytes());
-    domain_hash(TOPIC_DOMAIN + 1, &payload)
+pub fn super_region_topic(genesis: &GenesisId, super_cell: (i32, i32)) -> Hash32 {
+    topic::topic_id(&topic::super_region_checkpoint(genesis, super_cell))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -189,8 +180,8 @@ pub struct TopicPlan {
 /// 规划订阅集合。超过 `max_topics` 时按 4×4 合并为大区 topic。
 ///
 /// 这是文档未决问题 1（「一区域一 topic」撞 100 topic 上限）的可执行答案。
-pub fn plan_topics(regions: &BTreeSet<RegionId>, max_topics: usize) -> TopicPlan {
-    let exact: BTreeSet<Hash32> = regions.iter().map(|r| region_topic(*r)).collect();
+pub fn plan_topics(genesis: &GenesisId, regions: &BTreeSet<RegionId>, max_topics: usize) -> TopicPlan {
+    let exact: BTreeSet<Hash32> = regions.iter().map(|r| region_topic(genesis, *r)).collect();
     if exact.len() <= max_topics {
         return TopicPlan {
             level: TopicLevel::Region,
@@ -202,7 +193,7 @@ pub fn plan_topics(regions: &BTreeSet<RegionId>, max_topics: usize) -> TopicPlan
     let mut coarse: BTreeSet<Hash32> = BTreeSet::new();
     for region in regions {
         let (cx, cy) = super_cell_of(*region);
-        coarse.insert(super_region_topic((cx, cy)));
+        coarse.insert(super_region_topic(genesis, (cx, cy)));
     }
     TopicPlan {
         level: TopicLevel::SuperRegion,
@@ -306,17 +297,27 @@ impl BandwidthModel {
 mod tests {
     use super::*;
 
+    fn g(byte: u8) -> GenesisId {
+        [byte; 32]
+    }
+
     #[test]
     fn topic_ids_are_distinct_and_stable() {
-        assert_eq!(region_topic(1), region_topic(1));
-        assert_ne!(region_topic(1), region_topic(2));
-        assert_ne!(region_topic(1), cell_topic(1, (0, 0)));
-        assert_ne!(super_region_topic((0, 0)), region_topic(0));
+        assert_eq!(region_topic(&g(1), 1), region_topic(&g(1), 1));
+        assert_ne!(region_topic(&g(1), 1), region_topic(&g(1), 2));
+        assert_ne!(region_topic(&g(1), 1), cell_topic(&g(1), 1, (0, 0)));
+        assert_ne!(super_region_topic(&g(1), (0, 0)), region_topic(&g(1), 0));
+    }
+
+    #[test]
+    fn same_region_in_two_worlds_is_a_different_topic() {
+        // 这是此前真正的缺陷：决策层哈希不含创世，两个世界的 1 号区域会撞在一起。
+        assert_ne!(region_topic(&g(1), 1), region_topic(&g(2), 1));
     }
 
     #[test]
     fn relays_are_selected_deterministically() {
-        let topic = region_topic(42);
+        let topic = region_topic(&g(1), 42);
         let cfg = MeshConfig::default();
         let peers: Vec<PeerId> = (0..20).map(|i| PeerId::from_seed(&[i as u8])).collect();
 
@@ -335,7 +336,7 @@ mod tests {
     #[test]
     fn relay_selection_changes_when_member_leaves() {
         let cfg = MeshConfig::default();
-        let mut mesh = TopicMesh::new(region_topic(7), cfg);
+        let mut mesh = TopicMesh::new(region_topic(&g(1), 7), cfg);
         let peers: Vec<PeerId> = (0..12).map(|i| PeerId::from_seed(&[i as u8])).collect();
         for p in &peers {
             mesh.join(*p);
@@ -350,7 +351,7 @@ mod tests {
     #[test]
     fn outbound_plan_scales_with_fanout() {
         let cfg = MeshConfig::default();
-        let mut mesh = TopicMesh::new(region_topic(1), cfg);
+        let mut mesh = TopicMesh::new(region_topic(&g(1), 1), cfg);
         let peers: Vec<PeerId> = (0..50).map(|i| PeerId::from_seed(&[i as u8])).collect();
         for p in &peers {
             mesh.join(*p);
@@ -364,7 +365,7 @@ mod tests {
 
     #[test]
     fn single_subscriber_produces_no_outbound() {
-        let mut mesh = TopicMesh::new(region_topic(1), MeshConfig::default());
+        let mut mesh = TopicMesh::new(region_topic(&g(1), 1), MeshConfig::default());
         let me = PeerId::from_seed(b"me");
         mesh.join(me);
         let plan = mesh.outbound_plan(&me, 64);
@@ -381,7 +382,7 @@ mod tests {
                 regions.insert(((cx as u64) << 32) | (cy as u64));
             }
         }
-        let plan = plan_topics(&regions, 100);
+        let plan = plan_topics(&g(1), &regions, 100);
         assert!(plan.downgraded);
         assert_eq!(plan.level, TopicLevel::SuperRegion);
         assert!(plan.topics.len() <= 100, "downgrade must fit budget, got {}", plan.topics.len());
@@ -389,7 +390,7 @@ mod tests {
         assert_eq!(plan.topics.len(), 64);
 
         let small: BTreeSet<RegionId> = (0..50u64).collect();
-        let exact = plan_topics(&small, 100);
+        let exact = plan_topics(&g(1), &small, 100);
         assert!(!exact.downgraded);
         assert_eq!(exact.topics.len(), 50);
     }

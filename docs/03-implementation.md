@@ -36,6 +36,7 @@ P0 的验收只有一条：删光本地状态后，从 `GenesisSpec + 检查点 
 | `wrp-threshold` | spec, bls12_381 | BLS12-381 m-of-n 签名、聚合、证明、**Feldman VSS DKG** | 已实装（DKG 取代可信分发） |
 | `wrp-verify` | spec, kernel, log | 检查点审计、欺诈证据、回滚点选择 | 已实装（证据自包含，无传播层） |
 | `wrp-p2p` | spec, verify, libp2p | 检查点与挑战的跨节点广播（TCP+Noise+Yamux+Gossipsub） | 已实装（单机环回；无 DHT/relay/NAT） |
+| `wrp-observer` | spec, kernel, log, verify | 入站检查点审计、证据构造、回滚点、幂等判定 | 已实装（需本地日志） |
 | `wrp-settle` / `wrp-obs` | — | 结算 / 观测 | 未实装 |
 
 **为什么 `wrp-crypto` 独立于 `wrp-kernel`**：内核只接收已验证输入，验签语义不属于规则执行。
@@ -427,6 +428,7 @@ on_tick:
 | T-27 | 检查点内嵌门限证明 | 出块前 Unsigned、合签后标签为 BLS、参与者数达标、只凭检查点+创世验证通过、篡改体/自带密钥/份额不足全部被拒、编解码往返仍有效 | `thresholdcp` |
 | T-28 | 检查点审计与回滚 | 诚实检查点通过、伪造状态根判 lies 并报出真实根、错历史证据只能判 evidence-mismatch、篡改日志判 unsound 且定位 tick、回滚点选到最后一个可信高度、证据自包含可离线复核 | `challenge` |
 | T-30 | 检查点与证据传播 | 两个独立进程经真实 libp2p（TCP+Noise+Yamux+Gossipsub）互联，检查点与挑战的哈希在接收端与发送端一致；跨世界检查点被显式拒绝且不交付 | `p2p` |
+| T-34 | 观察者闭环 | 先建立可信基线，再抓伪造检查点：判定 fraud、回滚到基线高度、证据经网络广播、接收方独立复核为欺诈、可信高度未被假检查点推进 | `watch` |
 
 **未实装（保留编号，不得删除）**
 
@@ -455,9 +457,10 @@ on_tick:
 | P0.11 检查点内嵌门限证明 | `CheckpointProof` 联合体、创世锚定门限公钥、统一签名主体 | 完成 | crypto 21 + root 33 项测试，T-27 |
 | P0.12 `wrp-verify` | 检查点审计、欺诈证据、回滚点选择、挑战窗口 | 完成 | 11 项测试，T-28 |
 | P0.13 `wrp-p2p` | libp2p 最小传输（TCP+Noise+Yamux+Gossipsub）、线上信封、入站校验 | 完成 | 9 项测试，T-30 |
-| P0.14 验收 CLI | 21 个子命令 | 完成 | 29 项验收测试 |
+| P0.14 `wrp-observer` | 观察者判定、幂等与回滚、证据广播 | 完成 | 6 项测试，T-34 |
+| P0.15 验收 CLI | 22 个子命令 | 完成 | 30 项验收测试 |
 
-合计 **251 项测试，0 失败**。
+合计 **264 项测试，0 失败**。
 
 ### 9.1 实装偏差记录（必须显式，不许淡化）
 
@@ -537,7 +540,8 @@ on_tick:
     **未做**：DHT、relay、NAT 穿透、peer discovery、连接管理、限流、peer score 策略。
     因此「跨公网两台机器互通」**没有验证过**，不能对外说已支持。
     `wrp-net`（topic 规划 / relay 选路 / 带宽预算）与 `wrp-p2p`（实际发送）
-    目前**没有接起来**：这是刻意的，先证明能送达，再谈按预算选路。
+    在 **topic 命名上已统一**（都由 `wrp_spec::topic` 给出，含创世），
+    但**订阅规划与 relay 选路仍未接入发送路径**：这是刻意的，先证明能送达，再谈按预算选路。
     另一个运维陷阱：Windows 的 Git Bash 会把 `/ip4/...` 当路径转换成
     `D:/Programs/.../ip4/...`，手动传 multiaddr 时要设 `MSYS_NO_PATHCONV=1`；
     验收测试直接用 `Command` 传参、不过 shell，所以不受影响。

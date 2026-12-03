@@ -4703,6 +4703,7 @@ dependencies = [
  "wrp-kernel",
  "wrp-log",
  "wrp-net",
+ "wrp-observer",
  "wrp-p2p",
  "wrp-region",
  "wrp-root",
@@ -4745,6 +4746,16 @@ name = "wrp-net"
 version = "0.1.0"
 dependencies = [
  "wrp-spec",
+]
+
+[[package]]
+name = "wrp-observer"
+version = "0.1.0"
+dependencies = [
+ "wrp-kernel",
+ "wrp-log",
+ "wrp-spec",
+ "wrp-verify",
 ]
 
 [[package]]

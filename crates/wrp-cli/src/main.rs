@@ -224,7 +224,7 @@ fn net() -> ExitCode {
     let regions: BTreeSet<RegionId> = (0..30i64)
         .flat_map(|cx| (0..30i64).map(move |cy| ((cx as u64) << 32) | (cy as u64)))
         .collect();
-    let plan = plan_topics(&regions, 100);
+    let plan = plan_topics(&GenesisSpec::demo().id(), &regions, 100);
     let level = match plan.level {
         TopicLevel::Region => "region",
         TopicLevel::SuperRegion => "super_region",
@@ -1407,7 +1407,7 @@ fn challenge() -> ExitCode {
     // 6. 证据自包含：编码 → 解码 → 独立复核
     let evidence = Challenge::new(&cp3, &log);
     let roundtrip = Challenge::decode(&evidence.encode())
-        .map(|c| c.verify(&kernel).map(|r| r.verdict.is_fraud()).unwrap_or(false))
+        .map(|c| c.verify(&kernel, &log.genesis_id).map(|r| r.verdict.is_fraud()).unwrap_or(false))
         .unwrap_or(false);
     println!("EVIDENCE_SELF_CONTAINED={}", roundtrip);
 
@@ -1624,6 +1624,237 @@ fn p2p(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// 观察者闭环：收到假检查点 → 审计 → 广播证据 → 对方独立复核。
+fn watch() -> ExitCode {
+    use std::time::Duration;
+    use wrp_observer::{Observation, Observer};
+    use wrp_p2p::{Config as P2pConfig, Message as P2pMessage, Node};
+
+    const FAKE: [u8; 32] = [0xaa; 32];
+
+    let (log, state, kernel) = EventLog::demo_scenario();
+    let cfg = P2pConfig::new(log.genesis_id, log.region_id)
+        .with_heartbeat(Duration::from_millis(100));
+
+    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("RUNTIME_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+
+    runtime.block_on(async move {
+        let cp_at = |height: u64, root: [u8; 32], prev: [u8; 32]| Checkpoint {
+            version: Checkpoint::VERSION,
+            height,
+            genesis_id: log.genesis_id,
+            region_id: log.region_id,
+            state_root: root,
+            event_root: log.event_root_until(height),
+            region_directory_root: [0u8; 32],
+            prev_checkpoint: prev,
+            proof: CheckpointProof::Unsigned,
+        };
+
+        let mut observer = match Observer::new(&kernel, log.clone()) {
+            Some(o) => o,
+            None => {
+                eprintln!("OBSERVER_INIT_FAIL");
+                return ExitCode::FAILURE;
+            }
+        };
+
+        let mut watcher = match Node::from_seed([0x31; 32], cfg) {
+            Ok(n) => n,
+            Err(e) => {
+                eprintln!("NODE_FAIL: {}", e);
+                return ExitCode::FAILURE;
+            }
+        };
+        let mut publisher = match Node::from_seed([0x32; 32], cfg) {
+            Ok(n) => n,
+            Err(e) => {
+                eprintln!("NODE_FAIL: {}", e);
+                return ExitCode::FAILURE;
+            }
+        };
+        if watcher.subscribe().is_err() || publisher.subscribe().is_err() {
+            eprintln!("SUBSCRIBE_FAIL");
+            return ExitCode::FAILURE;
+        }
+        let addr = match watcher.listen(wrp_p2p::loopback(0)).await {
+            Ok(a) => a,
+            Err(e) => {
+                eprintln!("LISTEN_FAIL: {}", e);
+                return ExitCode::FAILURE;
+            }
+        };
+        if let Err(e) = publisher
+            .dial(wrp_p2p::with_peer(addr, watcher.peer_id()))
+            .await
+        {
+            eprintln!("DIAL_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+        // 握手 + 订阅传播 + mesh 成形。此刻还没有业务消息，丢弃是安全的。
+        let _ = tokio::join!(
+            watcher.drive_for(Duration::from_millis(800)),
+            publisher.drive_for(Duration::from_millis(800))
+        );
+
+        println!(
+            "OBSERVER_TRUSTED_BEFORE={}",
+            observer
+                .trusted_height()
+                .map(|h| h.to_string())
+                .unwrap_or_else(|| "none".to_string())
+        );
+
+        let s1 = match log.replay(&kernel, &State::empty(), 1) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("REPLAY_FAIL: {:?}", e);
+                return ExitCode::FAILURE;
+            }
+        };
+
+        // ---- 阶段 1：诚实检查点建立可信基线 ----------------------------------
+        // 注意：这段必须「边收边判」，不能先 drive_for 再去看历史——
+        // 空转会消费掉消息并丢弃，观察者就永远看不到它。这个坑我踩过一次。
+        let honest = cp_at(1, s1.root(), [0u8; 32]);
+        if !publish_until(
+            &mut publisher,
+            &mut watcher,
+            &P2pMessage::Checkpoint(honest.clone()),
+        )
+        .await
+        {
+            eprintln!("PUBLISH_HONEST_FAIL");
+            return ExitCode::FAILURE;
+        }
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while tokio::time::Instant::now() < deadline && observer.trusted_height() != Some(1) {
+            let (_, watcher_events) = tokio::join!(
+                publisher.drive_events_for(Duration::from_millis(150)),
+                watcher.drive_events_for(Duration::from_millis(150))
+            );
+            for event in watcher_events {
+                let wrp_p2p::NodeEvent::Message(msg) = event else { continue };
+                let P2pMessage::Checkpoint(cp) = *msg else { continue };
+                if let Observation::Valid { trusted_height, .. } = observer.observe(&cp) {
+                    println!("OBSERVER_ACCEPTED={}", trusted_height);
+                }
+            }
+        }
+        if observer.trusted_height() != Some(1) {
+            eprintln!("OBSERVER_TRUST_NOT_ESTABLISHED");
+            return ExitCode::FAILURE;
+        }
+
+        // ---- 阶段 2：伪造状态根 → 审计 → 广播证据 ----------------------------
+        let mut forged = cp_at(3, state.root(), honest.hash());
+        forged.state_root = FAKE;
+        println!("FORGED_CP={}", hex(&forged.hash()));
+        if !publish_until(
+            &mut publisher,
+            &mut watcher,
+            &P2pMessage::Checkpoint(forged.clone()),
+        )
+        .await
+        {
+            eprintln!("PUBLISH_FORGED_FAIL");
+            return ExitCode::FAILURE;
+        }
+
+        let mut fraud = false;
+        let mut evidence_sent = false;
+        let mut reverified = false;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+
+        while tokio::time::Instant::now() < deadline && !(evidence_sent && reverified) {
+            let (publisher_events, watcher_events) = tokio::join!(
+                publisher.drive_events_for(Duration::from_millis(150)),
+                watcher.drive_events_for(Duration::from_millis(150))
+            );
+
+            for event in watcher_events {
+                let wrp_p2p::NodeEvent::Message(msg) = event else { continue };
+                let P2pMessage::Checkpoint(cp) = *msg else { continue };
+                match observer.observe(&cp) {
+                    Observation::Fraud { height, evidence, rollback } => {
+                        fraud = true;
+                        println!("OBSERVER_FRAUD_HEIGHT={}", height);
+                        println!(
+                            "OBSERVER_ROLLBACK_TO={}",
+                            rollback
+                                .trusted_height
+                                .map(|h| h.to_string())
+                                .unwrap_or_else(|| "none".to_string())
+                        );
+                        // 关键动作：把证据广播出去，而不是自己知道就算了
+                        if watcher.publish(&P2pMessage::Challenge(*evidence)).is_ok() {
+                            evidence_sent = true;
+                            println!("EVIDENCE_BROADCAST=true");
+                        }
+                    }
+                    Observation::CannotJudge { reason } => {
+                        println!("OBSERVER_CANNOT_JUDGE={}", reason);
+                    }
+                    Observation::Ignored { reason } => {
+                        println!("OBSERVER_IGNORED={}", reason);
+                    }
+                    Observation::Valid { .. } => {}
+                }
+            }
+
+            // 发布者此刻扮演「收到证据的第三方」：独立复核，不信提交者
+            for event in publisher_events {
+                let wrp_p2p::NodeEvent::Message(msg) = event else { continue };
+                let P2pMessage::Challenge(ch) = *msg else { continue };
+                match ch.verify(&kernel, &log.genesis_id) {
+                    Ok(report) if report.verdict.is_fraud() => {
+                        reverified = true;
+                        println!("EVIDENCE_REVERIFIED=true");
+                    }
+                    _ => println!("EVIDENCE_REVERIFIED=false"),
+                }
+            }
+        }
+
+        println!("OBSERVER_VERDICT={}", if fraud { "fraud" } else { "none" });
+        println!("ROLLBACK_TRUSTED={}", observer.trusted_height().unwrap_or(0));
+
+        if !fraud || !evidence_sent || !reverified || observer.trusted_height() != Some(1) {
+            eprintln!("WATCH_CHECK_FAILED");
+            return ExitCode::FAILURE;
+        }
+        println!("WATCH_OK");
+        ExitCode::SUCCESS
+    })
+}
+
+/// 反复尝试发布，直到成功或超时。gossipsub 在 mesh 未成形时会报 InsufficientPeers。
+async fn publish_until(
+    publisher: &mut wrp_p2p::Node,
+    watcher: &mut wrp_p2p::Node,
+    message: &wrp_p2p::Message,
+) -> bool {
+    use std::time::Duration;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while tokio::time::Instant::now() < deadline {
+        if publisher.publish(message).is_ok() {
+            return true;
+        }
+        let _ = tokio::join!(
+            publisher.drive_for(Duration::from_millis(150)),
+            watcher.drive_for(Duration::from_millis(150))
+        );
+    }
+    false
 }
 
 /// 十六进制解码。行协议里传输固定长度字节用。
@@ -1907,10 +2138,11 @@ fn main() -> ExitCode {
         Some("thresholdcp") => thresholdcp(),
         Some("challenge") => challenge(),
         Some("p2p") => p2p(&args),
+        Some("watch") => watch(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|bench>"
             );
             ExitCode::FAILURE
         }
