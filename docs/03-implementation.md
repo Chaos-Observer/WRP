@@ -34,7 +34,8 @@ P0 的验收只有一条：删光本地状态后，从 `GenesisSpec + 检查点 
 | `wrp-world` | spec, kernel, crypto, log, seq, region | 多区域世界：玩家会话、区域分配、跨区迁移、归档与恢复 | 已实装（最小调度） |
 | `wrp-root` | spec, crypto | 根租约、候选集、接管、双签证据 | 已实装（单区域世界级根） |
 | `wrp-threshold` | spec, bls12_381 | BLS12-381 m-of-n 签名、聚合、证明、**Feldman VSS DKG** | 已实装（DKG 取代可信分发） |
-| `wrp-verify` / `wrp-settle` / `wrp-obs` | — | 挑战 / 结算 / 观测 | 未实装 |
+| `wrp-verify` | spec, kernel, log | 检查点审计、欺诈证据、回滚点选择 | 已实装（证据自包含，无传播层） |
+| `wrp-settle` / `wrp-obs` | — | 结算 / 观测 | 未实装 |
 
 **为什么 `wrp-crypto` 独立于 `wrp-kernel`**：内核只接收已验证输入，验签语义不属于规则执行。
 若把签名塞进内核，签名格式变更就会污染状态哈希的兼容性。
@@ -316,19 +317,32 @@ world_checkpoint(height):
 区域随即失去「可独立运营」的性质。所以 `region_directory_root` 退化为保留位，
 由 `has_world_root()` + 验签/链校验拒绝非零值；世界承诺走独立结构（ADR-022）。
 
-### 5.7 挑战验证
+### 5.7 检查点审计（`wrp-verify`）
 
 ```
-verify_challenge(proof):
-    cp = proof.checkpoint
-    base = load(cp.prev_checkpoint)
-    replayed = replay(base, cp.height)
-    if hash(replayed) == cp.state_root:
-        return Valid
-    if proof.contains_valid_fraud_evidence(replayed):
-        return InvalidWithSlashing
-    return InsufficientEvidence
+audit(log, cp):
+    # 先做廉价校验，再做昂贵重放：畸形检查点不该让人白跑一遍历史
+    version / genesis / region / has_world_root   -> 不符即 AuditError
+    if cp.height > log.last_tick:                  -> HeightBeyondLog（无法判定，不是有罪）
+    if log.event_root_until(cp.height) != cp.event_root:
+                                                   -> EvidenceMismatch（证据不成立，不得定罪）
+    match log.replay(kernel, empty, cp.height):
+        Err(reason) -> LogUnsound(reason)           # 日志被改过/断链/伪造事件
+        Ok(state)   -> state.root() == cp.state_root ? Valid
+                                                    : CheckpointLies{claimed, computed}
+
+rollback_point(chain):
+    for cp in chain:                                # 必须按高度升序
+        if audit(cp) != Valid: return Rollback{trusted: 上一个通过的高度, rejected: cp.height}
 ```
+
+**为什么 `EvidenceMismatch` 单独一类**：检查点承诺了 `event_root`，日志能独立算出同一高度的事件根。
+两者不等说明挑战者拿的是另一段历史——此时**不能**判出块者造假，只能判「证据不成立」。
+少了这条，任何人都能拿一份随便的日志去诬告。
+
+**审计验证不了什么**：它只看「检查点是否忠实于这份日志」。若运营者伪造了一份自洽的日志
+（承诺也一致），审计会通过；那种欺诈要靠同一高度两份不同检查点（`DoubleSignProof`）来抓。
+另外审计**不验证签名**——「谁说的」与「说得对不对」分开做，合在一起会让两类错误互相掩盖。
 
 ### 5.8 租约迁移
 
@@ -410,16 +424,17 @@ on_tick:
 | T-25 | DKG | 三方联合公钥一致、份额互异、任意两份可聚合、单份被拒、作弊份额当场发现、DKG 密钥可直接驱动根集群出块 | `dkg` |
 | T-26 | 世界根与区域成员证明 | 一个世界根覆盖全部区域、每区可出证明、改区域号失效、世界链成链、旧证明在新根下失效、世界检查点可门限合签 | `worldroot` |
 | T-27 | 检查点内嵌门限证明 | 出块前 Unsigned、合签后标签为 BLS、参与者数达标、只凭检查点+创世验证通过、篡改体/自带密钥/份额不足全部被拒、编解码往返仍有效 | `thresholdcp` |
+| T-28 | 检查点审计与回滚 | 诚实检查点通过、伪造状态根判 lies 并报出真实根、错历史证据只能判 evidence-mismatch、篡改日志判 unsound 且定位 tick、回滚点选到最后一个可信高度、证据自包含可离线复核 | `challenge` |
 
 **未实装（保留编号，不得删除）**
 
 | ID | 测试 | 断言 | 阻塞原因 |
 |---|---|---|---|
-| T-28 | 双签罚没执行 | 证据提交后实际扣减押金 | 证据可生成与验证；执行需要结算层或治理合约 |
-| T-29 | 挑战回滚 | 注入恶意检查点 → 观察节点发现并回滚 | 缺 `wrp-verify` |
-| T-30 | DA 缺失 | 删除一份副本仍可重建 | 缺副本复制 |
-| T-31 | 冗余风暴 | 恶意 PRUNE 不导致 panic | 缺真实 Gossipsub 接入 |
-| T-32 | 外部接入 | 不改框架代码接入新世界并通过 T-01/T-02 | 缺 SDK |
+| T-29 | 双签罚没执行 | 证据提交后实际扣减押金 | 证据可生成与验证；执行需要结算层或治理合约 |
+| T-30 | 证据传播 | 挑战经网络送达其他观察者并触发回滚 | 缺真实网络；当前证据只能本地构造与复核 |
+| T-31 | DA 缺失 | 删除一份副本仍可重建 | 缺副本复制 |
+| T-32 | 冗余风暴 | 恶意 PRUNE 不导致 panic | 缺真实 Gossipsub 接入 |
+| T-33 | 外部接入 | 不改框架代码接入新世界并通过 T-01/T-02 | 缺 SDK |
 
 ## 9. Phase 0 完成情况与偏差
 
@@ -437,9 +452,10 @@ on_tick:
 | P0.9 `wrp-threshold` | BLS12-381 m-of-n 签名、聚合、证明、**Feldman VSS DKG** | 完成 | 27 项测试，T-22/T-25 |
 | P0.10 `wrp-spec` 世界目录 | 区域目录、区域成员证明、世界检查点 | 完成 | 13 项测试，T-26 |
 | P0.11 检查点内嵌门限证明 | `CheckpointProof` 联合体、创世锚定门限公钥、统一签名主体 | 完成 | crypto 21 + root 33 项测试，T-27 |
-| P0.12 验收 CLI | 19 个子命令 | 完成 | 27 项验收测试 |
+| P0.12 `wrp-verify` | 检查点审计、欺诈证据、回滚点选择、挑战窗口 | 完成 | 11 项测试，T-28 |
+| P0.13 验收 CLI | 20 个子命令 | 完成 | 28 项验收测试 |
 
-合计 **229 项测试，0 失败**。
+合计 **241 项测试，0 失败**。
 
 ### 9.1 实装偏差记录（必须显式，不许淡化）
 
@@ -507,6 +523,13 @@ on_tick:
     （状态层未触动）。**旧检查点字节不可读**，`Checkpoint::from_bytes` 不认 v2。
     另外全系统统一签名主体为 `signing_subject()`：此前 `partial_for` 签 `hash()`、
     内嵌证明签 `signing_payload()`，两处各算一遍必然验不过——现在由逐份校验兜住。
+17. **审计只在「给定日志」内自洽，不能判定日志的唯一性**（ADR-025）。
+    `wrp-verify` 能抓「检查点与自己引用的日志对不上」（`CheckpointLies`），
+    也能抓「日志本身被改过」（`LogUnsound`）。
+    但若运营者伪造了一份**完全自洽**的日志（事件、承诺、根全对上），审计会通过——
+    那种历史分叉只能靠同一高度两份不同检查点（`DoubleSignProof`）来抓。
+    另外证据当前携带整段日志（自包含、可离线复核），体积随高度线性增长；
+    真实部署应改为「切片 + DA 引用」，那是 T-30 之后的事。
 
 ### 9.2 下一阶段入口条件
 

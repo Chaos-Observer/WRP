@@ -1994,6 +1994,7 @@ dependencies = [
  "wrp-seq",
  "wrp-spec",
  "wrp-threshold",
+ "wrp-verify",
  "wrp-world",
 ]
 
@@ -2074,6 +2075,15 @@ dependencies = [
  "rand_chacha",
  "rand_core",
  "sha2 0.9.9",
+ "wrp-spec",
+]
+
+[[package]]
+name = "wrp-verify"
+version = "0.1.0"
+dependencies = [
+ "wrp-kernel",
+ "wrp-log",
  "wrp-spec",
 ]
 

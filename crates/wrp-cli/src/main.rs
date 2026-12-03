@@ -1318,6 +1318,131 @@ fn thresholdcp() -> ExitCode {
 
 const SEED_A_FOREIGN: [u8; 32] = [0x11; 32];
 
+/// 检查点审计：让「状态根造假」可被发现、可定位、可回滚。
+fn challenge() -> ExitCode {
+    use wrp_verify::{Auditor, Challenge, Verdict};
+
+    let (log, state, kernel) = EventLog::demo_scenario();
+    let auditor = Auditor::new(log.genesis_id, &kernel);
+
+    let cp_at = |height: u64, state_root: [u8; 32], prev: [u8; 32]| Checkpoint {
+        version: Checkpoint::VERSION,
+        height,
+        genesis_id: log.genesis_id,
+        region_id: log.region_id,
+        state_root,
+        event_root: log.event_root_until(height),
+        region_directory_root: [0u8; 32],
+        prev_checkpoint: prev,
+        proof: CheckpointProof::Unsigned,
+    };
+
+    // 1. 诚实检查点必须通过
+    let honest = cp_at(3, state.root(), [0u8; 32]);
+    let report = match auditor.audit(&log, &honest) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("AUDIT_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("HONEST_VERDICT={}", report.verdict.label());
+
+    // 2. 状态根造假：必须判为 lies，并报出真实根
+    let mut liar = honest.clone();
+    liar.state_root = [0xaa; 32];
+    let report = auditor.audit(&log, &liar).expect("audit liar");
+    println!("LIAR_VERDICT={}", report.verdict.label());
+    let computed = match &report.verdict {
+        Verdict::CheckpointLies { computed, .. } => Some(*computed),
+        _ => None,
+    };
+    match computed {
+        Some(root) => println!("LIAR_COMPUTED_ROOT={}", hex(&root)),
+        None => println!("LIAR_COMPUTED_ROOT=missing"),
+    }
+
+    // 3. 拿另一段历史的日志来指控：只能判「证据不成立」，不能定罪
+    let mut wrong_history = honest.clone();
+    wrong_history.event_root = [0xbb; 32];
+    let report = auditor.audit(&log, &wrong_history).expect("audit mismatch");
+    println!("MISMATCH_VERDICT={}", report.verdict.label());
+
+    // 4. 篡改日志：判为 unsound，并定位到具体位置
+    let mut tampered = log.clone();
+    tampered.events[0].payload[0] ^= 0xff;
+    let report = auditor.audit(&tampered, &honest).expect("audit tampered");
+    println!("TAMPERED_VERDICT={}", report.verdict.label());
+    let tampered_tick = match &report.verdict {
+        Verdict::LogUnsound {
+            reason: ReplayError::ForgedEvent { tick, .. } | ReplayError::Diverged { tick, .. },
+        } => Some(*tick),
+        _ => None,
+    };
+    match tampered_tick {
+        Some(tick) => println!("TAMPERED_TICK={}", tick),
+        None => println!("TAMPERED_TICK=unknown"),
+    }
+
+    // 5. 回滚点：链上第一个坏点之前，最后一个可信高度
+    let s1 = log.replay(&kernel, &State::empty(), 1).expect("state@1");
+    let cp1 = cp_at(1, s1.root(), [0u8; 32]);
+    let s2 = log.replay(&kernel, &State::empty(), 2).expect("state@2");
+    let cp2 = cp_at(2, s2.root(), cp1.hash());
+    let mut cp3 = cp_at(3, state.root(), cp2.hash());
+    cp3.state_root = [0x01; 32];
+    let rollback = auditor
+        .rollback_point(&log, &[cp1, cp2, cp3.clone()])
+        .expect("rollback")
+        .expect("chain has a bad point");
+    println!(
+        "ROLLBACK_TRUSTED={}",
+        rollback
+            .trusted_height
+            .map(|h| h.to_string())
+            .unwrap_or_else(|| "none".to_string())
+    );
+    println!("ROLLBACK_REJECTED={}", rollback.rejected_height);
+
+    // 6. 证据自包含：编码 → 解码 → 独立复核
+    let evidence = Challenge::new(&cp3, &log);
+    let roundtrip = Challenge::decode(&evidence.encode())
+        .map(|c| c.verify(&kernel).map(|r| r.verdict.is_fraud()).unwrap_or(false))
+        .unwrap_or(false);
+    println!("EVIDENCE_SELF_CONTAINED={}", roundtrip);
+
+    // 7. 挑战窗口
+    let window_ok = wrp_verify::within_challenge_window(700, 100, 600);
+    let window_closed = !wrp_verify::within_challenge_window(701, 100, 600);
+    println!("WINDOW_OPEN_AT_700={}", window_ok);
+    println!("WINDOW_CLOSED_AT_701={}", window_closed);
+
+    let liar_ok = computed.is_some();
+    let tampered_ok = tampered_tick.is_some();
+    if report_is_not(&honest, &auditor, &log)
+        || !liar_ok
+        || !tampered_ok
+        || !roundtrip
+        || !window_ok
+        || !window_closed
+        || rollback.trusted_height != Some(2)
+        || rollback.rejected_height != 3
+    {
+        eprintln!("CHALLENGE_CHECK_FAILED");
+        return ExitCode::FAILURE;
+    }
+    println!("CHALLENGE_OK");
+    ExitCode::SUCCESS
+}
+
+/// 诚实检查点必须判 valid（拆成小函数只为让上面的失败分支保持可读）。
+fn report_is_not(cp: &Checkpoint, auditor: &wrp_verify::Auditor<'_>, log: &EventLog) -> bool {
+    !auditor
+        .audit(log, cp)
+        .map(|r| r.verdict.is_valid())
+        .unwrap_or(false)
+}
+
 /// 十六进制解码。行协议里传输固定长度字节用。
 fn from_hex(text: &str) -> Option<Vec<u8>> {
     let text = text.trim();
@@ -1597,10 +1722,11 @@ fn main() -> ExitCode {
         Some("dkg") => dkg(),
         Some("worldroot") => worldroot(),
         Some("thresholdcp") => thresholdcp(),
+        Some("challenge") => challenge(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|bench>"
             );
             ExitCode::FAILURE
         }

@@ -748,3 +748,50 @@ fn t27_checkpoint_embeds_a_threshold_proof() {
     assert_eq!(require(&text, "ROUNDTRIP_OK="), "true", "{}", text);
     assert!(text.contains("THRESHOLDCP_OK"), "{}", text);
 }
+
+// ---------------------------------------------------------------- T-28
+
+#[test]
+fn t28_audit_detects_a_lying_checkpoint_and_selects_a_rollback_point() {
+    let text = run_ok("challenge");
+
+    // 诚实检查点通过；伪造状态根被判为 lies，且报出真实根
+    assert_eq!(require(&text, "HONEST_VERDICT="), "valid", "{}", text);
+    assert_eq!(require(&text, "LIAR_VERDICT="), "lies", "{}", text);
+    let computed = require(&text, "LIAR_COMPUTED_ROOT=");
+    assert_eq!(computed.len(), 64, "必须报出复算后的真实根\n{}", text);
+    assert!(
+        !computed.starts_with("aaaa"),
+        "报出的根不能等于伪造值\n{}",
+        text
+    );
+
+    // 拿另一段历史来指控：只能判「证据不成立」，不得定罪
+    assert_eq!(
+        require(&text, "MISMATCH_VERDICT="),
+        "evidence-mismatch",
+        "{}",
+        text
+    );
+
+    // 篡改日志：判为 unsound 并定位到具体 tick
+    assert_eq!(require(&text, "TAMPERED_VERDICT="), "unsound", "{}", text);
+    assert_eq!(require(&text, "TAMPERED_TICK="), "1", "{}", text);
+
+    // 回滚：坏点在 3，最后一个可信高度是 2
+    assert_eq!(require(&text, "ROLLBACK_TRUSTED="), "2", "{}", text);
+    assert_eq!(require(&text, "ROLLBACK_REJECTED="), "3", "{}", text);
+
+    // 证据自包含：编码→解码→独立复核仍能判出欺诈
+    assert_eq!(
+        require(&text, "EVIDENCE_SELF_CONTAINED="),
+        "true",
+        "{}",
+        text
+    );
+
+    // 挑战窗口：窗口内可发起，超窗关闭
+    assert_eq!(require(&text, "WINDOW_OPEN_AT_700="), "true", "{}", text);
+    assert_eq!(require(&text, "WINDOW_CLOSED_AT_701="), "true", "{}", text);
+    assert!(text.contains("CHALLENGE_OK"), "{}", text);
+}
