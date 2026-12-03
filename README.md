@@ -2,16 +2,17 @@
 
 > 目标：在没有 VR/体感的前提下，验证并实装一套「弱服务器权威、确定可重建、区域按需激活」的持久世界后端框架。
 >
-> 当前状态：**Phase 0 已完成并有可外部复核的实装证据**（11 个 crate / 195 项测试全绿 / clippy 零警告）。
+> 当前状态：**Phase 0 已完成并有可外部复核的实装证据**（11 个 crate / 216 项测试全绿 / clippy 零警告）。
 > release 基准：200 实体 step 95µs、5000 实体 3.24ms（预算 5ms）；WASM 与原生差距 1.1×。
 > 已实装：确定性编解码与域分隔、Merkle 状态树与包含证明、ed25519 验签边界、链式事件日志、
 > 检查点生成/序列化/续跑/**单签**、WASM 规则内核（fuel 计量 + **执行单元池化**）与原生参考内核的 A/B 一致性、
 > 区域空间网格/AOI/分裂合并、region-topic 覆盖网格与带宽预算模型、**单 PC 定序器**、
 > **多区域世界运行时**（会话、分区、**两阶段迁移**、归档、**快照与崩溃恢复**）、
 > **根租约/候选集/接管/双签证据**、**BLS12-381 门限签名**、**门限根集群**（持有者必须合签）、
-> **跨进程门限签名**（份额分散在两个独立进程）、**Feldman VSS DKG**（无 dealer，无单点持有主秘密）。
+> **跨进程门限签名**（份额分散在两个独立进程）、**Feldman VSS DKG**（无 dealer，无单点持有主秘密）、
+> **世界检查点与区域成员证明**（一个 32 字节世界根覆盖全部区域）、**按身份队列配额**（防单点饥饿）。
 >
-> **未实装**：真实 libp2p 传输、**门限签名并入检查点**（`signers` 是 32 字节，容不下 48 字节 BLS 公钥）、
+> **未实装**：真实 libp2p 传输、**门限签名并入 `Checkpoint`**（`signers` 是 32 字节，容不下 48 字节 BLS 公钥）、
 > **跨区域根委派**、挑战/欺诈证明协议、**双签罚没执行**、DA 与结算适配器、
 > 区域 warmup/draining/splitting 调度、迁移恢复的**自动判定**、**份额刷新与成员变更的 resharing**。
 > 诚实边界见 `docs/03-implementation.md` §9。
@@ -19,7 +20,7 @@
 ## 快速验证
 
 ```bash
-cargo test --workspace                  # 195 项：25 验收 + 170 单元
+cargo test --workspace                  # 216 项：26 验收 + 190 单元
 cargo run -q -p wrp-cli -- vector       # 固定向量，跨机器 diff 此输出
 cargo run -q -p wrp-cli -- replay       # 删光状态后从事件重建
 cargo run -q -p wrp-cli -- tamper       # 篡改必须报 tick=2
@@ -35,6 +36,7 @@ cargo run -q -p wrp-cli -- root         # 租约到期 → 接管 → 旧签名�
 cargo run -q -p wrp-cli -- threshold    # 2-of-3 任意两组恢复同一签名（THRESHOLD_OK）
 cargo run -q -p wrp-cli -- cluster      # 租约持有者必须合签，绕过被拒（CLUSTER_OK）
 cargo run -q -p wrp-cli -- dkg          # 三轮 DKG → 联合公钥一致 → 装配根集群出块（DKG_OK）
+cargo run -q -p wrp-cli -- worldroot    # 世界根覆盖全部区域 + 区域成员证明 + 门限合签（WORLDROOT_OK）
 # 跨进程门限签名（份额分散在两个独立进程，本地 TCP）
 #   wrp-cli node leader --threshold 2 --total 3 --seed <64位hex>
 #   wrp-cli node worker --port <上一步输出> --index 2 --threshold 2 --total 3 --seed <同 seed>
@@ -93,6 +95,10 @@ RULES_HASH = ab1099808eb99631596c967d8539fe657985cd51ff16ef0885d5c19f50f80f32
 | 22 | 密钥生成用 Feldman VSS DKG，去掉 dealer | 「分发后销毁」不可验证；dealer 留一份就能单独签名 |
 | 23 | DKG 的合格集合由链下共识决定，库只出证据 | 不同集合会算出不同联合公钥，库不能替业务选 |
 | 24 | `from_dkg` 不假设「索引 1 = 持有者」 | 候选集按公钥排序，DKG 身份是声明的；重编号等于伪造份额 |
+| 25 | 世界检查点独立于区域检查点 | 区域定序器看不到其他区域；要它算世界根就得每块全局协调 |
+| 26 | 区域检查点的 `region_directory_root` 是保留位，必须为零 | 一个字段两个语义，迟早会被塞进错的东西 |
+| 27 | 世界根覆盖归档区域 | 「睡着」不等于「不存在」，否则历史区域无法被证明 |
+| 28 | 队列准入按身份配额，不只设全局上限 | 全局上限可被单个客户端占满，正常玩家全被拒 |
 
 ## 未决问题
 

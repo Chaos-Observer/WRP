@@ -58,6 +58,8 @@ pub enum WorldError {
     GenesisMismatch { expected: GenesisId, got: GenesisId },
     /// 快照内容损坏：日志解不开、状态根对不上。
     SnapshotCorrupt { detail: &'static str },
+    /// 世界目录构造失败（同一区域出现两次，说明 active/archived 不再互斥）。
+    Directory(wrp_spec::directory::DirectoryError),
     Seq(SeqError),
     Replay(ReplayError),
 }
@@ -88,6 +90,7 @@ impl std::fmt::Display for WorldError {
             Self::UnknownTicket { id } => write!(f, "unknown migration ticket {}", id),
             Self::GenesisMismatch { .. } => write!(f, "snapshot genesis mismatch"),
             Self::SnapshotCorrupt { detail } => write!(f, "corrupt snapshot: {}", detail),
+            Self::Directory(e) => write!(f, "region directory: {}", e),
             Self::Seq(e) => write!(f, "sequencer: {:?}", e),
             Self::Replay(e) => write!(f, "replay: {:?}", e),
         }
@@ -185,17 +188,19 @@ pub struct WorldSnapshot {
     pub tick: u64,
     pub system_seq: u64,
     pub next_ticket: u64,
+    /// 世界检查点链头。恢复后继续产出世界检查点时，`prev` 必须接上。
+    pub world_head: wrp_spec::Hash32,
     pub players: Vec<PlayerSession>,
     pub tickets: Vec<MigrationTicket>,
     pub regions: Vec<RegionSnapshot>,
 }
 
-const SNAPSHOT_MAGIC: &[u8; 9] = b"WRPSNAP\x00\x01";
+const SNAPSHOT_MAGIC: &[u8; 9] = b"WRPSNAP\x00\x02";
 const MAX_SNAPSHOT_BLOB: usize = 64 * 1024 * 1024;
 const MAX_SNAPSHOT_ITEMS: u32 = 1_000_000;
 
 impl WorldSnapshot {
-    pub const VERSION: u16 = 1;
+    pub const VERSION: u16 = 2;
 
     pub fn encode(&self) -> Vec<u8> {
         let mut c = wrp_spec::Canon::new();
@@ -203,7 +208,8 @@ impl WorldSnapshot {
             .hash(&self.genesis_id)
             .u64(self.tick)
             .u64(self.system_seq)
-            .u64(self.next_ticket);
+            .u64(self.next_ticket)
+            .hash(&self.world_head);
 
         c.u32(self.players.len() as u32);
         for p in &self.players {
@@ -251,6 +257,7 @@ impl WorldSnapshot {
         let tick = r.u64()?;
         let system_seq = r.u64()?;
         let next_ticket = r.u64()?;
+        let world_head = r.hash()?;
 
         let player_count = r.u32()?;
         if player_count > MAX_SNAPSHOT_ITEMS {
@@ -318,6 +325,7 @@ impl WorldSnapshot {
             tick,
             system_seq,
             next_ticket,
+            world_head,
             players,
             tickets,
             regions,
@@ -345,6 +353,8 @@ pub struct World {
     next_ticket: u64,
     tick: u64,
     system_seq: u64,
+    /// 上一个世界检查点的哈希；创世为全零。用于世界级承诺链。
+    world_head: wrp_spec::Hash32,
 }
 
 impl World {
@@ -371,6 +381,7 @@ impl World {
             next_ticket: 0,
             tick: 0,
             system_seq: 0,
+            world_head: [0u8; 32],
         }
     }
 
@@ -680,6 +691,67 @@ impl World {
         self.active.get(&region).map(|s| s.state().root())
     }
 
+    /// 世界目录：每个区域 → 它最近一次检查点哈希。
+    ///
+    /// 只收录**已有检查点**的区域。活跃但还没出块的区域不在目录里——
+    /// 不能为一个尚未签名的东西作证。`world_checkpoint` 会先补齐检查点再取目录，
+    /// 所以正常情况下不会漏。归档区域**照常收录**：它们状态冻结，但仍属于这个世界。
+    pub fn directory(&self) -> Result<wrp_spec::directory::RegionDirectory, WorldError> {
+        let mut entries = Vec::with_capacity(self.active.len() + self.archived.len());
+        for region in self.active.keys() {
+            if let Some(cp) = self.latest_checkpoints.get(region) {
+                entries.push((*region, cp.hash()));
+            }
+        }
+        for (region, archived) in &self.archived {
+            entries.push((*region, archived.checkpoint.hash()));
+        }
+        wrp_spec::directory::RegionDirectory::new(&entries).map_err(WorldError::Directory)
+    }
+
+    /// 产出世界检查点，并把 `world_head` 推进一格。
+    ///
+    /// 产出前先给所有还没出块的活跃区域补一个检查点，避免目录静默漏掉某个区域。
+    /// 这不是「为了让测试通过」的补齐——世界级承诺漏掉一个区域，
+    /// 等于让该区域在世界的视野里不存在。
+    ///
+    /// 返回的结构**未签名**；签名用根集群对 `wc.hash()` 出门限证明。
+    pub fn world_checkpoint(&mut self) -> Result<wrp_spec::directory::WorldCheckpoint, WorldError> {
+        let regions: Vec<RegionId> = self.active.keys().copied().collect();
+        for region in regions {
+            if self.latest_checkpoints.contains_key(&region) {
+                continue;
+            }
+            if let Some(seq) = self.active.get_mut(&region) {
+                let checkpoint = seq.make_checkpoint();
+                self.latest_checkpoints.insert(region, checkpoint);
+            }
+        }
+
+        let directory = self.directory()?;
+        let wc = wrp_spec::directory::WorldCheckpoint {
+            version: wrp_spec::directory::WorldCheckpoint::VERSION,
+            height: self.tick,
+            genesis_id: self.genesis_id,
+            directory_root: directory.root(),
+            prev_world_checkpoint: self.world_head,
+        };
+        self.world_head = wc.hash();
+        Ok(wc)
+    }
+
+    pub fn world_head(&self) -> Hash32 {
+        self.world_head
+    }
+
+    /// 「区域 R 在这个世界根下」的包含证明。
+    pub fn region_proof(
+        &self,
+        region: RegionId,
+    ) -> Result<Option<wrp_spec::directory::RegionProof>, WorldError> {
+        Ok(self.directory()?.proof(region))
+    }
+
     /// 最近一次已签检查点。没有到期检查点时返回 None，而不是现造一个未签的。
     pub fn region_checkpoint(&self, region: RegionId) -> Option<Checkpoint> {
         self.latest_checkpoints
@@ -746,6 +818,9 @@ impl World {
     fn archive(&mut self, region: RegionId) {
         if let Some(mut seq) = self.active.remove(&region) {
             let checkpoint = seq.make_checkpoint();
+            // 目录只认「当前活着」或「归档里那份」，陈旧缓存必须清掉，
+            // 否则重新激活后世界根会引用一个更旧的检查点。
+            self.latest_checkpoints.remove(&region);
             self.archived.insert(
                 region,
                 ArchivedRegion {
@@ -798,6 +873,7 @@ impl World {
             tick: self.tick,
             system_seq: self.system_seq,
             next_ticket: self.next_ticket,
+            world_head: self.world_head,
             players: self.players.values().cloned().collect(),
             tickets: self.tickets.values().cloned().collect(),
             regions,
@@ -829,6 +905,7 @@ impl World {
         world.tick = snapshot.tick;
         world.system_seq = snapshot.system_seq;
         world.next_ticket = snapshot.next_ticket;
+        world.world_head = snapshot.world_head;
         for player in &snapshot.players {
             world.players.insert(player.player, player.clone());
         }
@@ -1352,6 +1429,120 @@ mod tests {
         assert!(
             restored.archived_regions().contains(&r.region),
             "归档区域必须随快照保留，否则历史断裂"
+        );
+    }
+
+    // ------------------------------------------------ 世界目录与世界检查点
+
+    fn two_regions() -> (World, InputSigner, InputSigner, RegionId, RegionId) {
+        let (mut world, _, alice) = world();
+        let bob = InputSigner::from_passphrase("bob", world.genesis_id());
+        let a = world.join(alice.public_key(), pos(10, 10)).unwrap();
+        let b = world.join(bob.public_key(), pos(9000, 9000)).unwrap();
+        world.advance().unwrap();
+        assert_ne!(a.region, b.region, "前提：两个玩家在不同区域");
+        (world, alice, bob, a.region, b.region)
+    }
+
+    #[test]
+    fn world_checkpoint_covers_every_region() {
+        let (mut world, _, _, ra, rb) = two_regions();
+
+        // 出块周期是 5，此时两个区域都还没有已签检查点 → 目录为空
+        assert!(
+            world.directory().unwrap().is_empty(),
+            "没有检查点的区域不该出现在目录里"
+        );
+
+        let wc = world.world_checkpoint().unwrap();
+        let directory = world.directory().unwrap();
+        assert_eq!(directory.len(), 2, "两个区域都必须进目录");
+        assert_eq!(wc.directory_root, directory.root());
+        assert_eq!(wc.height, world.tick());
+
+        for region in [ra, rb] {
+            let proof = world.region_proof(region).unwrap().expect("proof");
+            assert!(
+                proof.verify(&wc.directory_root),
+                "区域 {} 的世界成员证明必须可验证",
+                region
+            );
+        }
+    }
+
+    #[test]
+    fn world_checkpoint_chains_and_snapshot_preserves_the_head() {
+        let (mut world, _, _, _, _) = two_regions();
+        let first = world.world_checkpoint().unwrap();
+        world.advance().unwrap();
+        let second = world.world_checkpoint().unwrap();
+
+        assert_eq!(second.prev_world_checkpoint, first.hash(), "世界链必须接上");
+        assert_ne!(second.hash(), first.hash());
+
+        // 快照往返后继续出块，prev 仍要接上原来的头
+        let bytes = world.snapshot().encode();
+        let snapshot = WorldSnapshot::decode(&bytes).expect("decode");
+        let kernel: Arc<dyn RuleKernel> =
+            Arc::new(ReferenceKernel::new(world.genesis_id(), 10_000_000));
+        let authority = InputSigner::from_passphrase("world-authority", world.genesis_id());
+        let (_spec, signer) = spec_with_signer();
+        let mut restored = World::restore(
+            &snapshot,
+            world.config,
+            kernel,
+            authority,
+            Some(signer),
+        )
+        .inspect(|w| {
+            assert_eq!(w.world_head(), second.hash(), "世界链头必须随快照恢复");
+        })
+        .expect("restore");
+
+        let third = restored.world_checkpoint();
+        // 恢复后区域都还没出新检查点，但 world_head 已接上，prev 必须指向 second
+        let third = third.expect("world checkpoint");
+        assert_eq!(third.prev_world_checkpoint, second.hash());
+    }
+
+    #[test]
+    fn archived_region_stays_in_the_directory() {
+        let (mut world, alice, _, ra, _) = two_regions();
+        let first = world.world_checkpoint().unwrap();
+
+        // alice 走到 bob 的区域，源区变空 → 归档
+        let mig = world.migrate(&alice.public_key(), pos(9000, 9000)).unwrap();
+        world.advance().unwrap();
+        assert_eq!(mig.from, ra);
+        assert!(world.archived_regions().contains(&ra), "源区应已归档");
+
+        let second = world.world_checkpoint().unwrap();
+        let proof = world.region_proof(ra).unwrap().expect("归档区域仍须可证明");
+        assert!(
+            proof.verify(&second.directory_root),
+            "归档不等于不存在，世界根必须仍然覆盖它"
+        );
+        assert_ne!(first.directory_root, second.directory_root);
+    }
+
+    #[test]
+    fn region_proof_does_not_verify_against_another_world_root() {
+        let (mut world, _, _, ra, _) = two_regions();
+        let first = world.world_checkpoint().unwrap();
+        let proof = world.region_proof(ra).unwrap().expect("proof");
+        assert!(proof.verify(&first.directory_root));
+
+        // 推到下一个出块周期（checkpoint_every = 5），区域才会产生新检查点。
+        // 只推进 1 tick 时世界根本就不该变——那时证明仍然有效是正确行为。
+        for _ in 0..5 {
+            world.advance().unwrap();
+        }
+        let second = world.world_checkpoint().unwrap();
+        assert_ne!(first.directory_root, second.directory_root, "前提：世界根已变");
+
+        assert!(
+            !proof.verify(&second.directory_root),
+            "旧证明不能在新世界根下成立，否则等于允许回滚"
         );
     }
 }

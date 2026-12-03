@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 use wrp_crypto::{verify_checkpoint_signature, CheckpointVerifyError, InputSigner};
-use wrp_spec::{Checkpoint, GenesisSpec, PubKey, RegionId};
+use wrp_spec::{Checkpoint, GenesisSpec, Hash32, PubKey, RegionId};
 use wrp_threshold::{
     aggregate, dkg::DkgOutput, partial_sign, setup, PartialSignature, Share,
     ThresholdAttestation, ThresholdError, ThresholdPublicKey, ThresholdSetup,
@@ -601,6 +601,21 @@ impl RootCluster {
         identity: &PubKey,
         checkpoint: &Checkpoint,
     ) -> Result<PartialSignature, ClusterError> {
+        // 签名对象与 `ThresholdAttestation.subject` 必须**是同一个值**，
+        // 否则聚合签名永远验不过。这里统一用检查点哈希。
+        self.partial_for_subject(identity, &checkpoint.hash())
+    }
+
+    /// 对任意 32 字节主体出部分签名。
+    ///
+    /// 存在的理由：世界检查点（`WorldCheckpoint`）不是区域检查点，
+    /// 但需要同一套租约与合签规则。把「主体」抽出来，就不必为它复制一份签名流程——
+    /// 复制出来的第二套流程迟早会和第一套分叉。
+    pub fn partial_for_subject(
+        &self,
+        identity: &PubKey,
+        subject: &Hash32,
+    ) -> Result<PartialSignature, ClusterError> {
         let index = *self
             .index_of
             .get(identity)
@@ -609,10 +624,7 @@ impl RootCluster {
             .setup
             .share(index)
             .ok_or(ClusterError::UnknownIdentity { who: *identity })?;
-        // 签名对象与 `ThresholdAttestation.subject` 必须**是同一个值**，
-        // 否则聚合签名永远验不过。这里统一用检查点哈希。
-        let subject = checkpoint.hash();
-        partial_sign(share, &subject).map_err(ClusterError::Threshold)
+        partial_sign(share, subject).map_err(ClusterError::Threshold)
     }
 
     /// 发起者收集部分签名后聚合。
@@ -622,6 +634,19 @@ impl RootCluster {
     pub fn assemble(
         &self,
         checkpoint: &Checkpoint,
+        partials: &[PartialSignature],
+        now: u64,
+    ) -> Result<ThresholdAttestation, ClusterError> {
+        self.assemble_subject(checkpoint.hash(), partials, now)
+    }
+
+    /// 对任意主体聚合出证明。`partial_for_subject` 的对偶。
+    ///
+    /// 校验逻辑与 [`Self::assemble`] 完全一致（租约有效 + 持有者必须参与），
+    /// 差别只在主体来源。世界检查点走这里。
+    pub fn assemble_subject(
+        &self,
+        subject: Hash32,
         partials: &[PartialSignature],
         now: u64,
     ) -> Result<ThresholdAttestation, ClusterError> {
@@ -642,7 +667,7 @@ impl RootCluster {
 
         let signature = aggregate(partials, self.setup.threshold).map_err(ClusterError::Threshold)?;
         Ok(ThresholdAttestation {
-            subject: checkpoint.hash(),
+            subject,
             public_key: self.setup.public_key,
             participants: partials.iter().map(|p| p.index).collect(),
             signature,

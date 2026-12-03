@@ -684,3 +684,32 @@ fn t25_dkg_produces_a_joint_key_without_a_dealer() {
     assert_eq!(require(&text, "CLUSTER_FROM_DKG_SIGNED="), "true", "{}", text);
     assert!(text.contains("DKG_OK"), "{}", text);
 }
+
+// ---------------------------------------------------------------- T-26
+
+#[test]
+fn t26_world_root_covers_every_region_and_proves_membership() {
+    let text = run_ok("worldroot");
+
+    // 一个 32 字节的世界根覆盖全部区域
+    let regions: usize = require(&text, "REGIONS_IN_DIRECTORY=").parse().unwrap();
+    assert_eq!(regions, 2, "两个区域都必须进目录\n{}", text);
+    let root = require(&text, "DIRECTORY_ROOT=");
+    assert_eq!(root.len(), 64, "目录根应是 32 字节 hex，实际 {:?}", root);
+
+    // 每个区域都能出具可验证的成员证明
+    assert_eq!(require(&text, "REGION_A_PROOF_OK="), "true", "{}", text);
+    assert_eq!(require(&text, "REGION_B_PROOF_OK="), "true", "{}", text);
+
+    // 改掉证明里的区域号必须失效（叶哈希含 region）
+    assert_eq!(require(&text, "TAMPERED_PROOF_REJECTED="), "true", "{}", text);
+
+    // 世界检查点由根集群门限签名：持有者 + 一个候选
+    assert_eq!(require(&text, "WORLD_ATTESTED="), "true", "{}", text);
+    assert_eq!(require(&text, "ATTEST_PARTICIPANTS="), "2", "{}", text);
+
+    // 世界检查点成链；旧证明不能在新根下成立（否则等于允许回滚）
+    assert_eq!(require(&text, "WORLD_CHAINED="), "true", "{}", text);
+    assert_eq!(require(&text, "ROLLBACK_REJECTED="), "true", "{}", text);
+    assert!(text.contains("WORLDROOT_OK"), "{}", text);
+}

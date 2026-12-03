@@ -30,7 +30,7 @@ P0 的验收只有一条：删光本地状态后，从 `GenesisSpec + 检查点 
 | `wrp-region` | spec, kernel | 空间网格、AOI、分裂/合并、区域状态机 | 模型（无真实调度） |
 | `wrp-net` | spec | topic 规划、relay 选路、带宽预算、去重 | 模型（无真实传输） |
 | `wrp-cli` | 全部 | 验收入口（16 个子命令 + `node`） | 已实装 |
-| `wrp-seq` | spec, kernel, crypto, log | 单 PC 定序：tick 归属、tick 内顺序、检查点触发 | 已实装（无网络接入） |
+| `wrp-seq` | spec, kernel, crypto, log | 单 PC 定序：tick 归属、tick 内顺序、队列准入、检查点触发 | 已实装（无网络接入） |
 | `wrp-world` | spec, kernel, crypto, log, seq, region | 多区域世界：玩家会话、区域分配、跨区迁移、归档与恢复 | 已实装（最小调度） |
 | `wrp-root` | spec, crypto | 根租约、候选集、接管、双签证据 | 已实装（单区域世界级根） |
 | `wrp-threshold` | spec, bls12_381 | BLS12-381 m-of-n 签名、聚合、证明、**Feldman VSS DKG** | 已实装（DKG 取代可信分发） |
@@ -88,10 +88,18 @@ pub struct Checkpoint {
     pub genesis_id: GenesisId,
     pub event_root: Hash32,
     pub state_root: Hash32,
-    pub region_directory_root: Hash32,
+    pub region_directory_root: Hash32, // 保留位，必须为零
     pub prev_checkpoint: Hash32,
     pub signers: Vec<PubKey>,         // 长度与阈值必须可验证
     pub aggregate_sig: Signature,
+}
+
+// 世界级承诺是独立结构，不是区域检查点的字段
+pub struct WorldCheckpoint {
+    pub height: u64,
+    pub genesis_id: GenesisId,
+    pub directory_root: Hash32,       // RegionId → 区域检查点哈希 的 Merkle 根
+    pub prev_world_checkpoint: Hash32,
 }
 
 #[derive(Clone)]
@@ -205,6 +213,25 @@ sort stable by key                             // 禁止 unstable_sort
 物理接触对: (min(id_a,id_b), max(id_a,id_b), feature_id)   // 宽相哈希后必须排序
 ```
 
+### 5.2b 队列准入（按身份配额）
+
+```
+submit(input):
+    if pending_total >= max_pending:            → QueueFull
+    if pending_of(input.actor) >= max_pending_per_actor:
+                                                → ActorQueueFull
+    pending[target_tick] += input; counters += 1
+
+drain(tick):
+    for input in pending[..=tick]:
+        counters -= 1                           // 配额跟着出队归还
+```
+
+只有全局上限是不够的：一个客户端把队列填满，其余人全部 `QueueFull`——
+不需要任何漏洞，只要肯发包。`max_pending_per_actor` 把共享预算变成每人一份预算。
+配额在**执行**时归还，不是在接受时归还：接受即归还会让「先塞满→立刻再塞」
+绕过上限。
+
 ### 5.3 区域激活
 
 ```
@@ -252,16 +279,36 @@ replay(checkpoint, until):
 
 ### 5.6 检查点生成
 
+**区域检查点**（每个区域独立产生，不需要知道其他区域）：
+
 ```
-checkpoint(height):
-    state_root = merkle(region_state_roots)
-    dir_root   = merkle(active_region_directory)
+region_checkpoint(region, height):
+    state_root = merkle(region_state_entries)
     ev_root    = log.event_root_since(prev.height)
-    cp = Checkpoint { height, state_root, dir_root, ev_root, ... }
-    cp.aggregate_sig = threshold_sign(cp.canonical_bytes(), m, n)
+    cp = Checkpoint { region_id, height, state_root, ev_root,
+                      region_directory_root = 0,      // 保留位
+                      prev_checkpoint = prev.hash() }
+    cp = sign(cp)                                    // 单签或门限旁挂证明
     assert verify(cp)
-    archive.publish(cp)                          // 未发布到 ≥2 副本的检查点视为不存在
+    archive.publish(cp)                              // 未发布到 ≥2 副本的检查点视为不存在
 ```
+
+**世界检查点**（世界级，覆盖全部区域）：
+
+```
+world_checkpoint(height):
+    for region in active_regions:                    // 补齐还没出块的区域
+        if no_checkpoint(region): make_checkpoint(region)
+    directory = RegionDirectory { region → latest_checkpoint(region).hash() }
+    wc = WorldCheckpoint { height, directory_root = directory.root(),
+                           prev_world_checkpoint = world_head }
+    world_head = wc.hash()
+    attest(wc.hash(), m, n)                          // 由根集群合签
+```
+
+**为什么世界根不在区域检查点里**：区域定序器看不到其他区域，要算出世界根就得每块全局协调，
+区域随即失去「可独立运营」的性质。所以 `region_directory_root` 退化为保留位，
+由 `has_world_root()` + 验签/链校验拒绝非零值；世界承诺走独立结构（ADR-022）。
 
 ### 5.7 挑战验证
 
@@ -355,16 +402,17 @@ on_tick:
 | T-23 | 门限根集群 | 持有者必须合签、绕过持有者被拒、到期禁签、接管后新持有者可签 | `cluster` |
 | T-24 | 跨进程门限签名 | 两个独立进程各自持份额，经 TCP 交换部分签名后聚合验证通过 | `node` |
 | T-25 | DKG | 三方联合公钥一致、份额互异、任意两份可聚合、单份被拒、作弊份额当场发现、DKG 密钥可直接驱动根集群出块 | `dkg` |
+| T-26 | 世界根与区域成员证明 | 一个世界根覆盖全部区域、每区可出证明、改区域号失效、世界链成链、旧证明在新根下失效、世界检查点可门限合签 | `worldroot` |
 
 **未实装（保留编号，不得删除）**
 
 | ID | 测试 | 断言 | 阻塞原因 |
 |---|---|---|---|
-| T-26 | 双签罚没执行 | 证据提交后实际扣减押金 | 证据可生成与验证；执行需要结算层或治理合约 |
-| T-27 | 挑战回滚 | 注入恶意检查点 → 观察节点发现并回滚 | 缺 `wrp-verify` |
-| T-28 | DA 缺失 | 删除一份副本仍可重建 | 缺副本复制 |
-| T-29 | 冗余风暴 | 恶意 PRUNE 不导致 panic | 缺真实 Gossipsub 接入 |
-| T-30 | 外部接入 | 不改框架代码接入新世界并通过 T-01/T-02 | 缺 SDK |
+| T-27 | 双签罚没执行 | 证据提交后实际扣减押金 | 证据可生成与验证；执行需要结算层或治理合约 |
+| T-28 | 挑战回滚 | 注入恶意检查点 → 观察节点发现并回滚 | 缺 `wrp-verify` |
+| T-29 | DA 缺失 | 删除一份副本仍可重建 | 缺副本复制 |
+| T-30 | 冗余风暴 | 恶意 PRUNE 不导致 panic | 缺真实 Gossipsub 接入 |
+| T-31 | 外部接入 | 不改框架代码接入新世界并通过 T-01/T-02 | 缺 SDK |
 
 ## 9. Phase 0 完成情况与偏差
 
@@ -376,13 +424,14 @@ on_tick:
 | P0.3 `wrp-crypto` | ed25519 输入信封 + 验签边界 | 完成 | 8 项测试，T-10 |
 | P0.4 `wrp-log` | 链式日志 + 检查点 + 重放 + 落盘编解码 | 完成 | 10 项测试，T-05/T-06 |
 | P0.5 区域与网络模型 | 网格/AOI/分裂合并/状态机；topic/relay/带宽/去重 | 完成（模型） | 12 + 9 项测试，T-07/T-12 |
-| P0.6 `wrp-seq` | 单 PC 定序、冲突报告、检查点签名 | 完成 | 9 项测试，T-15/T-16/T-17 |
-| P0.7 `wrp-world` | 多区域世界、两阶段迁移、快照与崩溃恢复 | 完成 | 22 项测试，T-18/T-19/T-20 |
-| P0.8 `wrp-root` | 租约、候选集、接管、双签证据、门限根集群、**DKG 装配** | 完成 | 29 项测试，T-21/T-23 |
+| P0.6 `wrp-seq` | 单 PC 定序、冲突报告、按身份队列配额、检查点签名 | 完成 | 12 项测试，T-15/T-16/T-17 |
+| P0.7 `wrp-world` | 多区域世界、两阶段迁移、快照与崩溃恢复、**世界检查点/成员证明** | 完成 | 26 项测试，T-18/T-19/T-20/T-26 |
+| P0.8 `wrp-root` | 租约、候选集、接管、双签证据、门限根集群、**DKG 装配**、**任意主体合签** | 完成 | 29 项测试，T-21/T-23 |
 | P0.9 `wrp-threshold` | BLS12-381 m-of-n 签名、聚合、证明、**Feldman VSS DKG** | 完成 | 27 项测试，T-22/T-25 |
-| P0.10 验收 CLI | 17 个子命令 | 完成 | 25 项验收测试 |
+| P0.10 `wrp-spec` 世界目录 | 区域目录、区域成员证明、世界检查点 | 完成 | 13 项测试，T-26 |
+| P0.11 验收 CLI | 18 个子命令 | 完成 | 26 项验收测试 |
 
-合计 **195 项测试，0 失败**。
+合计 **216 项测试，0 失败**。
 
 ### 9.1 实装偏差记录（必须显式，不许淡化）
 
@@ -433,6 +482,14 @@ on_tick:
     `bootstrap` 因为先排序再编号所以两者重合；DKG 的身份是声明的，不能假设重合。
     份额值绑定在 x 上，重新编号等于伪造份额，所以只能由调用方从
     `state().current_holder()` 取真实持有者。测试 `dkg_holder_is_the_smallest_key_not_index_one` 锁住。
+15. **世界根不在区域检查点里，而在独立的 `WorldCheckpoint` 里**（ADR-022）。
+    `Checkpoint.region_directory_root` 是保留位，必须为零——区域定序器看不到其他区域，
+    要它算世界根就得每块全局协调，区域随即失去可独立运营的性质。
+    世界级承诺走 `WorldCheckpoint`，`subject = wc.hash()` 由根集群合签。
+    代价：世界检查点**不含签名段**，证明是旁挂的 `ThresholdAttestation`；
+    世界链头进快照（`WRPSNAP v2`），否则恢复后 `prev` 会断。
+    快照格式因此从 v1 升到 v2，**旧快照不可读**（`WRPSNAP\x00\x01` 会被拒绝）——
+    Phase 0 无部署数据，选择直接升版本而不是写兼容迁移。
 
 ### 9.2 下一阶段入口条件
 

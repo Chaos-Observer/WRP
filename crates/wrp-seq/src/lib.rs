@@ -24,19 +24,33 @@ pub struct SequencerConfig {
     /// 输入到达后等待多少 tick 才执行，给网络抖动留余量。
     pub buffer_ticks: u64,
     pub max_pending: usize,
+    /// 单个身份在队列里的输入上限。
+    ///
+    /// 只有 `max_pending` 是不够的：一个客户端可以把全局队列填满，
+    /// 其余人全部 `QueueFull`——不需要任何漏洞，只要肯发包就能做到。
+    /// 这个上限把「共享预算」变成「每人一份预算」。
+    pub max_pending_per_actor: usize,
     /// 每多少 tick 自动产出检查点；0 表示关闭自动签发。
     pub checkpoint_every: u64,
 }
 
 impl Default for SequencerConfig {
     fn default() -> Self {
-        Self { tick_rate: 10, buffer_ticks: 2, max_pending: 10_000, checkpoint_every: 100 }
+        Self {
+            tick_rate: 10,
+            buffer_ticks: 2,
+            max_pending: 10_000,
+            max_pending_per_actor: 256,
+            checkpoint_every: 100,
+        }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SeqError {
     QueueFull { pending: usize, limit: usize },
+    /// 该身份自己的队列额度用尽；全局队列可能还有空位。
+    ActorQueueFull { actor: PubKey, pending: usize, limit: usize },
     Log(LogError),
     TickNotIncreasing { current: u64, requested: u64 },
 }
@@ -80,6 +94,8 @@ pub struct Sequencer {
     /// tick → 输入。按 tick 分桶，取出时再统一排序。
     pending: BTreeMap<u64, Vec<SignedInput>>,
     pending_count: usize,
+    /// 每个身份当前占用多少输入额度。与 `pending` 同步增减。
+    pending_by_actor: BTreeMap<PubKey, usize>,
     current_tick: u64,
     last_checkpoint: Hash32,
     signer: Option<RootSigner>,
@@ -102,6 +118,7 @@ impl Sequencer {
             config,
             pending: BTreeMap::new(),
             pending_count: 0,
+            pending_by_actor: BTreeMap::new(),
             current_tick: 0,
             last_checkpoint: [0u8; 32],
             signer,
@@ -121,11 +138,25 @@ impl Sequencer {
                 limit: self.config.max_pending,
             });
         }
+        let actor_pending = self
+            .pending_by_actor
+            .get(&input.actor)
+            .copied()
+            .unwrap_or(0);
+        if actor_pending >= self.config.max_pending_per_actor {
+            return Err(SeqError::ActorQueueFull {
+                actor: input.actor,
+                pending: actor_pending,
+                limit: self.config.max_pending_per_actor,
+            });
+        }
         let target = arrival_tick
             .saturating_add(self.config.buffer_ticks)
             .max(self.current_tick + 1);
+        let actor = input.actor;
         self.pending.entry(target).or_default().push(input);
         self.pending_count += 1;
+        *self.pending_by_actor.entry(actor).or_insert(0) += 1;
         Ok(SubmitReceipt { target_tick: target, pending: self.pending_count })
     }
 
@@ -148,9 +179,16 @@ impl Sequencer {
         for key in due_ticks {
             if let Some(batch) = self.pending.remove(&key) {
                 self.pending_count -= batch.len();
+                // 配额必须跟着出队归还，否则跑过一轮之后所有人都提交不进来。
+                for input in &batch {
+                    if let Some(slot) = self.pending_by_actor.get_mut(&input.actor) {
+                        *slot = slot.saturating_sub(1);
+                    }
+                }
                 due.extend(batch);
             }
         }
+        self.pending_by_actor.retain(|_, n| *n > 0);
         due.sort_by_key(|x| x.sort_key());
 
         let conflicts = detect_conflicts(&due);
@@ -208,6 +246,7 @@ impl Sequencer {
             config,
             pending: BTreeMap::new(),
             pending_count: 0,
+            pending_by_actor: BTreeMap::new(),
             current_tick: height,
             last_checkpoint: checkpoint.hash(),
             signer,
@@ -506,6 +545,78 @@ mod tests {
         assert_eq!(
             seq.advance_to(3),
             Err(SeqError::TickNotIncreasing { current: 5, requested: 3 })
+        );
+    }
+
+    // ------------------------------------------------ 按身份的队列配额
+
+    fn sequencer_with(max_pending: usize, per_actor: usize) -> Sequencer {
+        let (spec, _) = world();
+        let kernel = ReferenceKernel::new(spec.id(), 10_000_000);
+        Sequencer::new(
+            SequencerConfig {
+                max_pending,
+                max_pending_per_actor: per_actor,
+                ..SequencerConfig::default()
+            },
+            spec.id(),
+            1,
+            Arc::new(kernel),
+            None,
+        )
+    }
+
+    #[test]
+    fn one_actor_cannot_fill_the_whole_queue() {
+        let mut seq = sequencer_with(1000, 2);
+        let alice = actor("alice");
+        let bob = actor("bob");
+
+        seq.submit(spawn(&alice, 1, 1, 10), 1).unwrap();
+        seq.submit(spawn(&alice, 1, 2, 10), 1).unwrap();
+        // 全局还有 998 个空位，但 alice 自己的额度用完了
+        assert_eq!(
+            seq.submit(spawn(&alice, 1, 3, 10), 1),
+            Err(SeqError::ActorQueueFull {
+                actor: alice.public_key(),
+                pending: 2,
+                limit: 2,
+            })
+        );
+        // 别人的额度不受影响——这正是加这条限制的目的
+        seq.submit(spawn(&bob, 1, 4, 10), 1).unwrap();
+    }
+
+    #[test]
+    fn per_actor_budget_is_returned_after_execution() {
+        let mut seq = sequencer_with(1000, 2);
+        let alice = actor("alice");
+        seq.submit(spawn(&alice, 1, 1, 10), 1).unwrap();
+        seq.submit(spawn(&alice, 1, 2, 10), 1).unwrap();
+        assert!(matches!(
+            seq.submit(spawn(&alice, 1, 3, 10), 1),
+            Err(SeqError::ActorQueueFull { .. })
+        ));
+
+        // 推进到执行 tick（默认 buffer_ticks = 2，所以 tick 1 的输入在 tick 3 执行）
+        seq.advance_to(3).unwrap();
+        // 出队后额度必须归还，否则跑过一轮就再也提交不进来
+        seq.submit(spawn(&alice, 3, 5, 10), 3).unwrap();
+        seq.submit(spawn(&alice, 3, 6, 10), 3).unwrap();
+    }
+
+    #[test]
+    fn global_queue_limit_still_applies_across_actors() {
+        let mut seq = sequencer_with(2, 10);
+        let alice = actor("alice");
+        let bob = actor("bob");
+        let carol = actor("carol");
+
+        seq.submit(spawn(&alice, 1, 1, 10), 1).unwrap();
+        seq.submit(spawn(&bob, 1, 2, 10), 1).unwrap();
+        assert_eq!(
+            seq.submit(spawn(&carol, 1, 3, 10), 1),
+            Err(SeqError::QueueFull { pending: 2, limit: 2 })
         );
     }
 }

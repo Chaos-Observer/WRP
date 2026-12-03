@@ -1058,6 +1058,131 @@ fn dkg() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// 世界目录：一个 32 字节的世界根覆盖全部区域，并能出具区域成员证明。
+fn worldroot() -> ExitCode {
+    use std::sync::Arc;
+    use wrp_crypto::{InputSigner, RootSigner};
+    use wrp_region::RegionGrid;
+    use wrp_root::RootCluster;
+    use wrp_seq::SequencerConfig;
+    use wrp_world::{World, WorldConfig};
+
+    const ROOT_SEED: [u8; 32] = [0x31; 32];
+    const CLUSTER_SEEDS: [[u8; 32]; 3] = [[1; 32], [2; 32], [3; 32]];
+
+    let mut spec = GenesisSpec::demo();
+    spec.initial_root_set = vec![[0u8; 32]];
+    spec.threshold_m = 1;
+    spec.threshold_n = 1;
+    let probe = RootSigner::from_seed(ROOT_SEED, spec.id());
+    spec.initial_root_set = vec![probe.public_key()];
+    let genesis = spec.id();
+
+    let config = WorldConfig {
+        grid: RegionGrid::new(Fixed64(100i64 << 32)),
+        seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 2, ..Default::default() },
+        spawn_hp: 100,
+    };
+    let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(genesis, 50_000_000));
+    let authority = InputSigner::from_passphrase("world-authority", genesis);
+    let mut world = World::new(
+        genesis,
+        config,
+        kernel,
+        authority,
+        Some(RootSigner::from_seed(ROOT_SEED, genesis)),
+    );
+
+    let alice = InputSigner::from_passphrase("alice", genesis);
+    let bob = InputSigner::from_passphrase("bob", genesis);
+    let a = world
+        .join(alice.public_key(), (Fixed64(10i64 << 32), Fixed64(10i64 << 32)))
+        .expect("join alice");
+    let b = world
+        .join(bob.public_key(), (Fixed64(9000i64 << 32), Fixed64(9000i64 << 32)))
+        .expect("join bob");
+    for _ in 0..4 {
+        world.advance().expect("advance");
+    }
+
+    let wc = match world.world_checkpoint() {
+        Ok(wc) => wc,
+        Err(e) => {
+            eprintln!("WORLD_CHECKPOINT_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let directory = world.directory().expect("directory");
+    println!("WORLD_HEIGHT={}", wc.height);
+    println!("REGIONS_IN_DIRECTORY={}", directory.len());
+    println!("DIRECTORY_ROOT={}", hex(&wc.directory_root));
+
+    let proof_a = match world.region_proof(a.region) {
+        Ok(Some(p)) => p,
+        _ => {
+            eprintln!("MISSING_PROOF_FOR_REGION_A");
+            return ExitCode::FAILURE;
+        }
+    };
+    let proof_b = world.region_proof(b.region).expect("proof b").expect("region b present");
+    let proof_a_ok = proof_a.verify(&wc.directory_root);
+    let proof_b_ok = proof_b.verify(&wc.directory_root);
+    println!("REGION_A_PROOF_OK={}", proof_a_ok);
+    println!("REGION_B_PROOF_OK={}", proof_b_ok);
+
+    // 把证明里的区域号改掉：叶哈希含 region，必须失败
+    let mut forged = proof_a.clone();
+    forged.region = b.region;
+    println!("TAMPERED_PROOF_REJECTED={}", !forged.verify(&wc.directory_root));
+    let tampered_ok = !forged.verify(&wc.directory_root);
+
+    // 世界检查点由根集群门限签名（持有者必须参与）
+    let cluster = RootCluster::bootstrap(&CLUSTER_SEEDS, 2, [7; 32], 0, 1000)
+        .expect("root cluster");
+    let holder = cluster.state().current_holder().expect("holder");
+    let peer = (1..=3)
+        .map(|i| cluster.identity_of(i).expect("identity"))
+        .find(|pk| *pk != holder)
+        .expect("cosigner");
+    let subject = wc.hash();
+    let partials = vec![
+        cluster.partial_for_subject(&holder, &subject).expect("holder partial"),
+        cluster.partial_for_subject(&peer, &subject).expect("peer partial"),
+    ];
+    let attestation = match cluster.assemble_subject(subject, &partials, wc.height) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("WORLD_ATTEST_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let attested = attestation.verify() && attestation.meets(2);
+    println!("WORLD_ATTESTED={}", attested);
+    println!("ATTEST_PARTICIPANTS={}", attestation.participants.len());
+
+    // 推两个 tick 到下一个出块周期，世界根应当变化
+    world.advance().expect("advance");
+    world.advance().expect("advance");
+    let next = match world.world_checkpoint() {
+        Ok(wc) => wc,
+        Err(e) => {
+            eprintln!("WORLD_CHECKPOINT_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let chained = next.prev_world_checkpoint == wc.hash();
+    println!("WORLD_CHAINED={}", chained);
+    let rollback_rejected = !proof_a.verify(&next.directory_root);
+    println!("ROLLBACK_REJECTED={}", rollback_rejected);
+
+    if !proof_a_ok || !proof_b_ok || !tampered_ok || !attested || !chained || !rollback_rejected {
+        eprintln!("WORLDROOT_CHECK_FAILED");
+        return ExitCode::FAILURE;
+    }
+    println!("WORLDROOT_OK");
+    ExitCode::SUCCESS
+}
+
 /// 十六进制解码。行协议里传输固定长度字节用。
 fn from_hex(text: &str) -> Option<Vec<u8>> {
     let text = text.trim();
@@ -1335,10 +1460,11 @@ fn main() -> ExitCode {
         Some("threshold") => threshold(),
         Some("cluster") => cluster(),
         Some("dkg") => dkg(),
+        Some("worldroot") => worldroot(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|bench>"
             );
             ExitCode::FAILURE
         }

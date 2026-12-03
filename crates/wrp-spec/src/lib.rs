@@ -8,6 +8,7 @@
 //! 事件是**链式**的：每个事件的 `prev_event_id` 指向同区域前一个事件的 `event_id`，
 //! 首个事件指向 `genesis_id`。这保证 tick 内也有因果顺序，篡改会向上级联。
 
+pub mod directory;
 pub mod merkle;
 
 use blake3::Hasher;
@@ -434,7 +435,9 @@ pub struct Checkpoint {
     pub region_id: RegionId,
     pub state_root: Hash32,
     pub event_root: Hash32,
-    /// 区域目录根：RegionId → 最新检查点哈希。Phase 0 为全零。
+    /// **保留位，必须为零**。区域定序器看不到其他区域，无法计算世界目录根；
+    /// 世界级承诺由 [`directory::WorldCheckpoint`] 承担。
+    /// 校验入口会拒绝非零值（见 `has_world_root`），防止把世界根塞进区域检查点。
     pub region_directory_root: Hash32,
     pub prev_checkpoint: Hash32,
     pub signers: Vec<PubKey>,
@@ -443,6 +446,16 @@ pub struct Checkpoint {
 
 impl Checkpoint {
     pub const VERSION: u16 = 2;
+
+    /// 区域检查点是否携带了世界目录根。
+    ///
+    /// 区域级检查点**不允许**带世界根，原因不是「还没实现」，而是结构上不该有：
+    /// 世界根要求该区域的定序器知道所有其他区域的最新检查点，
+    /// 这会让区域失去「可独立运营」的性质。合法的世界级承诺是
+    /// [`directory::WorldCheckpoint`]。
+    pub fn has_world_root(&self) -> bool {
+        self.region_directory_root != [0u8; 32]
+    }
 
     /// 参与签名与哈希的体（不含签名者与签名）。
     pub fn body_bytes(&self) -> Vec<u8> {

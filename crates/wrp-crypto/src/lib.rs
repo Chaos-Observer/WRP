@@ -215,6 +215,8 @@ pub enum CheckpointVerifyError {
     /// ed25519 无法聚合签名。多签名者一律拒绝，防止「塞多个公钥冒充门限」。
     UnsupportedAggregation { signers: usize },
     BadSignature,
+    /// 区域检查点携带了非零的世界目录根。世界级承诺必须用 `WorldCheckpoint`。
+    WorldRootOnRegion,
 }
 
 impl std::fmt::Display for CheckpointVerifyError {
@@ -228,6 +230,9 @@ impl std::fmt::Display for CheckpointVerifyError {
                 write!(f, "ed25519 cannot aggregate {} signatures", signers)
             }
             Self::BadSignature => write!(f, "checkpoint signature verification failed"),
+            Self::WorldRootOnRegion => {
+                write!(f, "region checkpoint carries a world directory root")
+            }
         }
     }
 }
@@ -280,6 +285,10 @@ pub fn verify_checkpoint_signature(
 ) -> Result<(), CheckpointVerifyError> {
     if cp.genesis_id != spec.id() {
         return Err(CheckpointVerifyError::GenesisMismatch);
+    }
+    // 区域检查点不得携带世界根：非零值只可能是伪造或结构串用。
+    if cp.has_world_root() {
+        return Err(CheckpointVerifyError::WorldRootOnRegion);
     }
     if cp.signers.is_empty() {
         return Err(CheckpointVerifyError::NoSigners);

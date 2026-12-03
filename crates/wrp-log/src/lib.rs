@@ -46,6 +46,8 @@ pub enum CheckpointChainError {
     RegionMismatch { index: usize },
     VersionMismatch { index: usize },
     BrokenLink { index: usize },
+    /// 区域检查点携带了非零的世界目录根（保留位必须为零）。
+    WorldRootOnRegion { index: usize },
 }
 
 /// 事件日志 + 每 tick 的权威状态根承诺。
@@ -280,6 +282,9 @@ impl EventLog {
             }
             if cp.version != Checkpoint::VERSION {
                 return Err(CheckpointChainError::VersionMismatch { index });
+            }
+            if cp.has_world_root() {
+                return Err(CheckpointChainError::WorldRootOnRegion { index });
             }
             if index == 0 {
                 continue;
