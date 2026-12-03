@@ -9,6 +9,7 @@ members = [
     "crates/wrp-root",
     "crates/wrp-threshold",
     "crates/wrp-verify",
+    "crates/wrp-p2p",
     "crates/wrp-region",
     "crates/wrp-net",
     "crates/wrp-cli",

@@ -23,7 +23,7 @@
 | 哈希 | BLAKE3（内部）/ SHA-256（结算锚点） | 内部快，锚点兼容外部链 | 不退出 |
 | 输入签名 | **ed25519-dalek 2**（已实装） | RFC 8032 确定性签名，同输入同签名 | 批量验证成为瓶颈 → 评估 batch verify |
 | 本地存储 | redb（未接入） | 纯 Rust、ACID、MVCC、文件格式稳定 | 持续写 > 50k events/s 或需多进程共享 → rocksdb/fjall |
-| 网络栈 | rust-libp2p + GossipSub + QUIC（未接入） | 现成 mesh、peer score、DHT、relay | 版本无法满足安全下界 → 改用自研 QUIC + 静态 relay |
+| 网络栈 | rust-libp2p 0.57 + GossipSub（**已接入 TCP+Noise+Yamux**；QUIC、DHT、relay 未接） | 现成 mesh、peer score、DHT、relay | 版本无法满足安全下界 → 改用自研 QUIC + 静态 relay；跨 NAT 不可用 → 引入 relay 或 QUIC 打洞 |
 | 门限签名 | **未选**（BLS12-381 为候选） | 签名聚合适合多签检查点 | 聚合验证成为瓶颈 → 换 Schnorr/FROST |
 | DA/归档 | 本地对象存储 → IPFS → 外部 DA 插件 | 渐进，不锁定单一供应商 | 检索延迟影响重建 → 增加本地热副本 |
 | 结算 | 插件接口，默认 no-op | 秒级最终性不能进实时路径 | 不退出；外部链永远可选 |

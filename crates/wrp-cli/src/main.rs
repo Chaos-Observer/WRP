@@ -1443,6 +1443,189 @@ fn report_is_not(cp: &Checkpoint, auditor: &wrp_verify::Auditor<'_>, log: &Event
         .unwrap_or(false)
 }
 
+/// 真实 libp2p 传输：两个独立进程之间广播检查点与挑战。
+fn p2p(args: &[String]) -> ExitCode {
+    use std::time::Duration;
+    use wrp_p2p::{Config as P2pConfig, Message as P2pMessage, Node};
+
+    let role = args.get(2).map(|s| s.as_str()).unwrap_or("");
+    let port: u16 = arg_value(args, "--port")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    // 两个角色默认用不同种子：同种子会得到同一个 PeerId，互相拨号会被当成「拨自己」。
+    let default_seed = if role == "send" { "14" } else { "13" };
+    let seed_hex = arg_value(args, "--seed").unwrap_or_else(|| default_seed.repeat(32));
+    let seed = match from_hex(&seed_hex).and_then(|b| <[u8; 32]>::try_from(b).ok()) {
+        Some(s) => s,
+        None => {
+            eprintln!("BAD_SEED");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    // 两个进程用同一个演示世界：创世与区域都由 demo 固定，不靠参数传递。
+    let (log, state, _kernel) = EventLog::demo_scenario();
+    let cfg = P2pConfig::new(log.genesis_id, log.region_id);
+
+    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("RUNTIME_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+
+    match role {
+        "listen" => runtime.block_on(async move {
+            use std::io::Write;
+
+            let mut node = match Node::from_seed(seed, cfg) {
+                Ok(n) => n,
+                Err(e) => {
+                    eprintln!("NODE_FAIL: {}", e);
+                    return ExitCode::FAILURE;
+                }
+            };
+            if let Err(e) = node.subscribe() {
+                eprintln!("SUBSCRIBE_FAIL: {}", e);
+                return ExitCode::FAILURE;
+            }
+            let addr = match node.listen(wrp_p2p::loopback(port)).await {
+                Ok(a) => a,
+                Err(e) => {
+                    eprintln!("LISTEN_FAIL: {}", e);
+                    return ExitCode::FAILURE;
+                }
+            };
+            println!("LISTEN={}", wrp_p2p::with_peer(addr, node.peer_id()));
+            let _ = std::io::stdout().flush();
+
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+            let mut got_checkpoint = None;
+            let mut got_challenge = false;
+            while tokio::time::Instant::now() < deadline {
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                match node.wait_message(remaining).await {
+                    Some(P2pMessage::Checkpoint(cp)) => {
+                        println!("RECEIVED_CHECKPOINT_HEIGHT={}", cp.height);
+                        println!("RECEIVED_CHECKPOINT={}", hex(&cp.hash()));
+                        got_checkpoint = Some(cp);
+                    }
+                    Some(P2pMessage::Challenge(ch)) => {
+                        println!("RECEIVED_CHALLENGE={}", hex(&ch.checkpoint.hash()));
+                        got_challenge = true;
+                    }
+                    None => break,
+                }
+                if got_checkpoint.is_some() && got_challenge {
+                    break;
+                }
+            }
+
+            if got_checkpoint.is_none() {
+                eprintln!("NO_CHECKPOINT");
+                return ExitCode::FAILURE;
+            }
+            if !got_challenge {
+                eprintln!("NO_CHALLENGE");
+                return ExitCode::FAILURE;
+            }
+            println!("P2P_RECEIVE_OK");
+            ExitCode::SUCCESS
+        }),
+        "send" => runtime.block_on(async move {
+            let addr_text = match arg_value(args, "--addr") {
+                Some(a) => a,
+                None => {
+                    eprintln!("MISSING_ADDR");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let addr = match wrp_p2p::parse_addr(&addr_text) {
+                Ok(a) => a,
+                Err(e) => {
+                    eprintln!("BAD_ADDR: {} (input={:?} len={})", e, addr_text, addr_text.len());
+                    return ExitCode::FAILURE;
+                }
+            };
+
+            let mut node = match Node::from_seed(seed, cfg) {
+                Ok(n) => n,
+                Err(e) => {
+                    eprintln!("NODE_FAIL: {}", e);
+                    return ExitCode::FAILURE;
+                }
+            };
+            if let Err(e) = node.subscribe() {
+                eprintln!("SUBSCRIBE_FAIL: {}", e);
+                return ExitCode::FAILURE;
+            }
+            if let Err(e) = node.dial(addr).await {
+                eprintln!("DIAL_FAIL: {}", e);
+                return ExitCode::FAILURE;
+            }
+
+            let height = log.last_tick().unwrap_or(0);
+            let cp = Checkpoint {
+                version: Checkpoint::VERSION,
+                height,
+                genesis_id: log.genesis_id,
+                region_id: log.region_id,
+                state_root: state.root(),
+                event_root: log.event_root_until(height),
+                region_directory_root: [0u8; 32],
+                prev_checkpoint: [0u8; 32],
+                proof: CheckpointProof::Unsigned,
+            };
+            // 让握手与 mesh 成形；gossipsub 的 graft 要等心跳
+            node.drive_for(Duration::from_millis(1500)).await;
+
+            let mut sent = false;
+            for _ in 0..30 {
+                if node.publish(&P2pMessage::Checkpoint(cp.clone())).is_ok() {
+                    sent = true;
+                    break;
+                }
+                node.drive_for(Duration::from_millis(200)).await;
+            }
+            if !sent {
+                eprintln!("PUBLISH_FAIL: no peers");
+                return ExitCode::FAILURE;
+            }
+            println!("SENT_CHECKPOINT={}", hex(&cp.hash()));
+            node.drive_for(Duration::from_millis(600)).await;
+
+            // 挑战：同一个检查点，但声明一个错误的状态根
+            let mut forged = cp.clone();
+            forged.state_root = [0xaa; 32];
+            let challenge = wrp_verify::Challenge::new(&forged, &log);
+            let mut sent_challenge = false;
+            for _ in 0..30 {
+                if node
+                    .publish(&P2pMessage::Challenge(challenge.clone()))
+                    .is_ok()
+                {
+                    sent_challenge = true;
+                    break;
+                }
+                node.drive_for(Duration::from_millis(200)).await;
+            }
+            if !sent_challenge {
+                eprintln!("PUBLISH_CHALLENGE_FAIL: no peers");
+                return ExitCode::FAILURE;
+            }
+            println!("SENT_CHALLENGE={}", hex(&forged.hash()));
+            node.drive_for(Duration::from_secs(2)).await;
+            println!("P2P_SEND_OK");
+            ExitCode::SUCCESS
+        }),
+        _ => {
+            eprintln!("usage: wrp-cli p2p <listen|send> [--port N] [--addr M] [--seed HEX]");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// 十六进制解码。行协议里传输固定长度字节用。
 fn from_hex(text: &str) -> Option<Vec<u8>> {
     let text = text.trim();
@@ -1723,10 +1906,11 @@ fn main() -> ExitCode {
         Some("worldroot") => worldroot(),
         Some("thresholdcp") => thresholdcp(),
         Some("challenge") => challenge(),
+        Some("p2p") => p2p(&args),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|bench>"
             );
             ExitCode::FAILURE
         }

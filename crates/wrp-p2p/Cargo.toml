@@ -1,0 +1,24 @@
+[package]
+name = "wrp-p2p"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+wrp-spec = { path = "../wrp-spec" }
+wrp-verify = { path = "../wrp-verify" }
+libp2p = { version = "0.57", features = [
+    "tokio",
+    "tcp",
+    "noise",
+    "yamux",
+    "gossipsub",
+    "macros",
+] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "io-util"] }
+futures = "0.3"
+
+[dev-dependencies]
+wrp-log = { path = "../wrp-log" }
+wrp-kernel = { path = "../wrp-kernel" }

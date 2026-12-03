@@ -795,3 +795,77 @@ fn t28_audit_detects_a_lying_checkpoint_and_selects_a_rollback_point() {
     assert_eq!(require(&text, "WINDOW_CLOSED_AT_701="), "true", "{}", text);
     assert!(text.contains("CHALLENGE_OK"), "{}", text);
 }
+
+// ---------------------------------------------------------------- T-30
+
+#[test]
+fn t30_checkpoint_and_challenge_travel_between_two_processes() {
+    use std::io::{BufRead, BufReader, Read};
+    use std::process::{Command, Stdio};
+
+    // 监听进程：起真实 libp2p 节点，打印完整 multiaddr 后等消息
+    let mut listener = Command::new(env!("CARGO_BIN_EXE_wrp-cli"))
+        .args(["p2p", "listen", "--port", "0"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn listener");
+
+    let stdout = listener.stdout.take().expect("listener stdout");
+    let mut reader = BufReader::new(stdout);
+    let mut first = String::new();
+    reader.read_line(&mut first).expect("read listen line");
+    let addr = first
+        .trim()
+        .strip_prefix("LISTEN=")
+        .unwrap_or_else(|| panic!("unexpected listener output: {:?}", first))
+        .to_string();
+    assert!(
+        addr.starts_with("/ip4/127.0.0.1/tcp/") && addr.contains("/p2p/"),
+        "监听地址必须带 peer id，实际 {:?}",
+        addr
+    );
+
+    // 发送进程：另一个 PeerId，拨号后广播检查点 + 挑战
+    let sender = Command::new(env!("CARGO_BIN_EXE_wrp-cli"))
+        .args(["p2p", "send", "--addr", &addr])
+        .output()
+        .expect("run sender");
+    let sent = String::from_utf8_lossy(&sender.stdout).to_string();
+    assert!(
+        sender.status.success(),
+        "sender failed\nstdout: {}\nstderr: {}",
+        sent,
+        String::from_utf8_lossy(&sender.stderr)
+    );
+    let sent_cp = sent
+        .lines()
+        .find_map(|l| l.strip_prefix("SENT_CHECKPOINT="))
+        .expect("sender did not report the checkpoint")
+        .to_string();
+    let sent_ch = sent
+        .lines()
+        .find_map(|l| l.strip_prefix("SENT_CHALLENGE="))
+        .expect("sender did not report the challenge")
+        .to_string();
+
+    let mut rest = String::new();
+    reader.read_to_string(&mut rest).expect("read listener tail");
+    let status = listener.wait().expect("wait listener");
+    assert!(status.success(), "listener failed: {}", rest);
+
+    let text = format!("{}{}", first, rest);
+    // 两个独立进程之间真的收到了同一条检查点与同一条证据
+    assert_eq!(
+        require(&text, "RECEIVED_CHECKPOINT="),
+        sent_cp,
+        "收到的检查点哈希必须与发送方一致\n{}",
+        text
+    );
+    assert_eq!(
+        require(&text, "RECEIVED_CHALLENGE="),
+        sent_ch,
+        "收到的挑战必须与发送方一致\n{}",
+        text
+    );
+    assert!(text.contains("P2P_RECEIVE_OK"), "{}", text);
+}
