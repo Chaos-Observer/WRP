@@ -2,7 +2,7 @@
 
 > 目标：在没有 VR/体感的前提下，验证并实装一套「弱服务器权威、确定可重建、区域按需激活」的持久世界后端框架。
 >
-> 当前状态：**Phase 0 已完成并有可外部复核的实装证据**（14 个 crate / 264 项测试全绿 / clippy 零警告）。
+> 当前状态：**Phase 0 已完成并有可外部复核的实装证据**（15 个 crate / 277 项测试全绿 / clippy 零警告）。
 > release 基准：200 实体 step 95µs、5000 实体 3.24ms（预算 5ms）；WASM 与原生差距 1.1×。
 > 已实装：确定性编解码与域分隔、Merkle 状态树与包含证明、ed25519 验签边界、链式事件日志、
 > 检查点生成/序列化/续跑/**内嵌门限证明**、WASM 规则内核（fuel 计量 + **执行单元池化**）与原生参考内核的 A/B 一致性、
@@ -13,20 +13,22 @@
 > **世界检查点与区域成员证明**（一个 32 字节世界根覆盖全部区域）、**按身份队列配额**（防单点饥饿）、
 > **检查点审计与回滚**（伪造状态根可发现、可定位、可回滚，证据自包含可离线复核）、
 > **libp2p 传输**（TCP+Noise+Yamux+Gossipsub，检查点与挑战可跨进程广播）、
-> **观察者闭环**（收到检查点即审计，抓到造假就广播证据并回滚）。
+> **观察者闭环**（收到检查点即审计，抓到造假就广播证据并回滚）、
+> **数据可用性**（检查点+日志多副本，丢一份仍可重建，坏副本不冒充，份数不足拒绝服务）。
 > Topic 命名统一由 `wrp-spec` 给出，决策层与传输层共用一份（含创世，跨世界不混）。
 > 检查点的 `proof` 是带标签的联合体（未签名 / ed25519 / BLS 门限），**只凭检查点 + 创世即可验证**，
 > 创世锚定门限公钥——不再需要旁挂的证明结构。
 >
 > **未实装**：DHT / relay / NAT 穿透 / peer discovery（**跨公网未验证**）、**跨区域根委派**、
-> **双签罚没执行**、DA 与结算适配器、区域 warmup/draining/splitting 调度、
+> **双签罚没执行**、外部结算适配器、区域 warmup/draining/splitting 调度、
 > 迁移恢复的**自动判定**、**份额刷新与成员变更的 resharing**。
+> DA 已实装，但副本在**同一台机器的不同目录**，不是异地冗余。
 > 诚实边界见 `docs/03-implementation.md` §9。
 
 ## 快速验证
 
 ```bash
-cargo test --workspace                  # 264 项：30 验收 + 234 单元
+cargo test --workspace                  # 277 项：31 验收 + 246 单元
 cargo run -q -p wrp-cli -- vector       # 固定向量，跨机器 diff 此输出
 cargo run -q -p wrp-cli -- replay       # 删光状态后从事件重建
 cargo run -q -p wrp-cli -- tamper       # 篡改必须报 tick=2
@@ -46,6 +48,7 @@ cargo run -q -p wrp-cli -- worldroot    # 世界根覆盖全部区域 + 区域�
 cargo run -q -p wrp-cli -- thresholdcp  # 检查点内嵌 2-of-3 证明，只凭创世验证（THRESHOLDCP_OK）
 cargo run -q -p wrp-cli -- challenge    # 伪造状态根被发现 + 定位 + 回滚点（CHALLENGE_OK）
 cargo run -q -p wrp-cli -- watch        # 收到假检查点 → 审计 → 广播证据 → 对方复核（WATCH_OK）
+cargo run -q -p wrp-cli -- da           # 3 副本丢 1 仍可读 + 坏副本识别 + 重建（DA_OK）
 # 真实 libp2p 传输：两个进程，一个监听一个广播（检查点 + 挑战）
 #   wrp-cli p2p listen --port 0            # 打印 LISTEN=/ip4/.../p2p/<peer>，等消息
 #   wrp-cli p2p send --addr <上面的地址>    # 拨号并广播；Git Bash 下需 MSYS_NO_PATHCONV=1
@@ -119,6 +122,8 @@ RULES_HASH = 9ebefacd0ec01efe0f063a6fd0c71e6ba42d03e0e780bf12ce82e8a68fd7c21a
 | 34 | 传输先只做两条 topic（检查点 + 挑战），不做 DHT/relay/打洞 | 出问题时必须能区分「协议错」还是「路由错」 |
 | 35 | Topic 命名归 spec 所有，决策层与传输层共用 | 同一个概念定义两遍必然分叉；且决策层哈希漏了创世，跨世界会撞 |
 | 36 | 观察者本地日志坏了只能「判不了」，不能指控 | 用坏尺子量人，等于给了任何人诬告的能力 |
+| 37 | 健康副本少于法定份数就拒绝服务，不「尽力而为」 | 返回不完整的副本会让审计得出错误结论，比读不到更糟 |
+| 38 | 写路径先写临时文件再原子改名 | 半截文件可能恰好解得出合法内容，会让「存在」与「可用」不再等价 |
 
 ## 未决问题
 

@@ -25,7 +25,7 @@
 | 本地存储 | redb（未接入） | 纯 Rust、ACID、MVCC、文件格式稳定 | 持续写 > 50k events/s 或需多进程共享 → rocksdb/fjall |
 | 网络栈 | rust-libp2p 0.57 + GossipSub（**已接入 TCP+Noise+Yamux**；QUIC、DHT、relay 未接） | 现成 mesh、peer score、DHT、relay | 版本无法满足安全下界 → 改用自研 QUIC + 静态 relay；跨 NAT 不可用 → 引入 relay 或 QUIC 打洞 |
 | 门限签名 | **未选**（BLS12-381 为候选） | 签名聚合适合多签检查点 | 聚合验证成为瓶颈 → 换 Schnorr/FROST |
-| DA/归档 | 本地对象存储 → IPFS → 外部 DA 插件 | 渐进，不锁定单一供应商 | 检索延迟影响重建 → 增加本地热副本 |
+| DA/归档 | **本地多副本（已实装，同机多目录）** → 异地/对象存储 → IPFS / 外部 DA 插件 | 渐进，不锁定单一供应商 | 同机副本无法抵御磁盘损坏 → 必须上异地副本；单 bundle >256 MiB → 需要分片 |
 | 结算 | 插件接口，默认 no-op | 秒级最终性不能进实时路径 | 不退出；外部链永远可选 |
 | ECS | 未接入（当前用 `BTreeMap<u64, Entity>`） | 先保证遍历顺序确定 | 引入 ECS 前必须证明其遍历顺序可规范化 |
 | 可观测 | tracing + OTLP / Prometheus（未接入） | 与 Rust 生态一致 | 不退出 |

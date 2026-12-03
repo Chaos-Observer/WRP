@@ -893,3 +893,33 @@ fn t34_observer_catches_a_lie_and_rebroadcasts_evidence() {
     assert_eq!(require(&text, "ROLLBACK_TRUSTED="), "1", "{}", text);
     assert!(text.contains("WATCH_OK"), "{}", text);
 }
+
+// ---------------------------------------------------------------- T-31
+
+#[test]
+fn t31_data_survives_replica_loss_and_refuses_below_quorum() {
+    let text = run_ok("da");
+
+    assert_eq!(require(&text, "REPLICAS="), "3", "{}", text);
+    assert_eq!(require(&text, "REQUIRED="), "2", "{}", text);
+    assert_eq!(require(&text, "PUT_ALL_REPLICAS="), "true", "{}", text);
+
+    // 丢一份副本仍可读：3 份里剩 2 份，刚好达到法定份数
+    assert_eq!(require(&text, "SURVIVES_ONE_LOSS="), "true", "{}", text);
+
+    // 坏副本必须被发现并跳过，不能冒充好副本
+    assert_eq!(require(&text, "CORRUPT_REPLICA_STATE="), "Corrupt", "{}", text);
+    assert_eq!(require(&text, "CORRUPT_DETECTED="), "true", "{}", text);
+    assert_eq!(require(&text, "HEALTHY_AFTER_CORRUPTION="), "2", "{}", text);
+
+    // 健康副本降到 1 < required：明确拒绝，而不是返回可能不完整的数据
+    assert_eq!(require(&text, "QUORUM_REFUSED="), "true", "{}", text);
+
+    // 从幸存副本重建：状态根与检查点一致，且与实时状态相同
+    assert_eq!(require(&text, "REBUILT_HEIGHT="), "3", "{}", text);
+    assert_eq!(require(&text, "REBUILT_ROOT_MATCH="), "true", "{}", text);
+    assert_eq!(require(&text, "REBUILT_EQUALS_LIVE="), "true", "{}", text);
+    assert_eq!(require(&text, "GENESIS_RECOVERABLE="), "true", "{}", text);
+
+    assert!(text.contains("DA_OK"), "{}", text);
+}

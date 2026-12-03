@@ -4700,6 +4700,7 @@ dependencies = [
  "rand_chacha",
  "tokio",
  "wrp-crypto",
+ "wrp-da",
  "wrp-kernel",
  "wrp-log",
  "wrp-net",
@@ -4722,6 +4723,15 @@ dependencies = [
  "wrp-kernel",
  "wrp-spec",
  "wrp-threshold",
+]
+
+[[package]]
+name = "wrp-da"
+version = "0.1.0"
+dependencies = [
+ "wrp-kernel",
+ "wrp-log",
+ "wrp-spec",
 ]
 
 [[package]]

@@ -11,6 +11,7 @@ members = [
     "crates/wrp-verify",
     "crates/wrp-p2p",
     "crates/wrp-observer",
+    "crates/wrp-da",
     "crates/wrp-region",
     "crates/wrp-net",
     "crates/wrp-cli",

@@ -15,6 +15,7 @@ wrp-world = { path = "../wrp-world" }
 wrp-verify = { path = "../wrp-verify" }
 wrp-p2p = { path = "../wrp-p2p" }
 wrp-observer = { path = "../wrp-observer" }
+wrp-da = { path = "../wrp-da" }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 wrp-root = { path = "../wrp-root" }
 wrp-threshold = { path = "../wrp-threshold" }

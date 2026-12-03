@@ -1857,6 +1857,175 @@ async fn publish_until(
     false
 }
 
+/// 数据可用性：多副本写入、丢副本仍可重建、健康副本不足时拒绝服务。
+fn da() -> ExitCode {
+    use std::fs;
+    use wrp_da::{Bundle, DaConfig, DaError, ReplicaState, ReplicaStore};
+
+    let (log, state, kernel) = EventLog::demo_scenario();
+    let root = std::env::temp_dir().join(format!("wrp-da-cli-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+
+    let config = match DaConfig::new(3, 2) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("DA_CONFIG_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let store = match ReplicaStore::open(&root, config) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("DA_OPEN_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("REPLICAS={}", config.replicas);
+    println!("REQUIRED={}", config.required);
+
+    // 1. 写入三个高度的 bundle（每个高度都是一份自包含的检查点 + 日志）
+    let mut prev = [0u8; 32];
+    let mut bundles = Vec::new();
+    for height in 1..=3u64 {
+        let s = match log.replay(&kernel, &State::empty(), height) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("REPLAY_FAIL: {:?}", e);
+                return ExitCode::FAILURE;
+            }
+        };
+        let cp = Checkpoint {
+            version: Checkpoint::VERSION,
+            height,
+            genesis_id: log.genesis_id,
+            region_id: log.region_id,
+            state_root: s.root(),
+            event_root: log.event_root_until(height),
+            region_directory_root: [0u8; 32],
+            prev_checkpoint: prev,
+            proof: CheckpointProof::Unsigned,
+        };
+        prev = cp.hash();
+        bundles.push(Bundle { checkpoint: cp, log: log.clone() });
+    }
+    let mut written_all = true;
+    for bundle in &bundles {
+        match store.put(bundle) {
+            Ok(r) if r.written.len() == config.replicas => {}
+            _ => written_all = false,
+        }
+    }
+    println!("PUT_BUNDLES={}", bundles.len());
+    println!("PUT_ALL_REPLICAS={}", written_all);
+
+    let region = log.region_id;
+    let top = 3u64;
+    let path_of = |index: usize| {
+        store
+            .replica_dir(index)
+            .join(region.to_string())
+            .join(format!("{}.wrp", top))
+    };
+
+    // 2. 删掉一份副本，仍能读（3 份里丢 1 份 = 2 份，达到 required）
+    if fs::remove_file(path_of(0)).is_err() {
+        eprintln!("DELETE_REPLICA_FAIL");
+        return ExitCode::FAILURE;
+    }
+    let survived_loss = store.get(region, top).is_ok();
+    println!("SURVIVES_ONE_LOSS={}", survived_loss);
+
+    // 3. 修回去，再单独演示「坏副本」——否则两件事叠在一起，健康数会掉到 1
+    if store.put(&bundles[2]).is_err() {
+        eprintln!("RESTORE_FAIL");
+        return ExitCode::FAILURE;
+    }
+    let mut bytes = match fs::read(path_of(2)) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("READ_REPLICA_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    if fs::write(path_of(2), &bytes).is_err() {
+        eprintln!("CORRUPT_REPLICA_FAIL");
+        return ExitCode::FAILURE;
+    }
+    println!("CORRUPT_REPLICA_STATE={:?}", store.read_one(2, region, top));
+    let read = match store.get(region, top) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("GET_AFTER_CORRUPTION_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("CORRUPT_DETECTED={}", !read.corrupt.is_empty());
+    println!("HEALTHY_AFTER_CORRUPTION={}", read.healthy);
+
+    // 4. 健康副本降到 1 < required 2：必须拒绝服务，而不是「尽力而为」
+    if fs::remove_file(path_of(1)).is_err() {
+        eprintln!("DELETE_REPLICA_FAIL");
+        return ExitCode::FAILURE;
+    }
+    let quorum_refused = matches!(
+        store.get(region, top),
+        Err(DaError::Unavailable { healthy: 1, required: 2 })
+    );
+    println!("QUORUM_REFUSED={}", quorum_refused);
+    println!(
+        "HEALTH={:?}",
+        store.health(region, top)
+            .iter()
+            .map(|s| match s {
+                ReplicaState::Ok => "ok",
+                ReplicaState::Missing => "missing",
+                ReplicaState::Corrupt => "corrupt",
+            })
+            .collect::<Vec<_>>()
+    );
+
+    // 5. 修复：健康副本已经归零，从手里的 bundle 重新写满（运维动作，不是自动修复）
+    if store.put(&bundles[2]).is_err() {
+        eprintln!("REPAIR_FAIL");
+        return ExitCode::FAILURE;
+    }
+    let repaired = store.get(region, top).is_ok();
+    println!("REPAIRED={}", repaired);
+
+    // 6. 从存储重建：重放到检查点高度，状态根必须与检查点一致
+    let (rebuilt, rebuilt_state) = match store.rebuild(region, &kernel) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("REBUILD_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let root_match = rebuilt_state.root() == rebuilt.checkpoint.state_root;
+    println!("REBUILT_HEIGHT={}", rebuilt.checkpoint.height);
+    println!("REBUILT_ROOT_MATCH={}", root_match);
+    let same_as_live = rebuilt_state.root() == state.root();
+    println!("REBUILT_EQUALS_LIVE={}", same_as_live);
+    println!("GENESIS_RECOVERABLE={}", store.genesis_of(region).is_some());
+
+    let _ = fs::remove_dir_all(&root);
+
+    if !written_all
+        || !survived_loss
+        || read.corrupt.is_empty()
+        || !quorum_refused
+        || !repaired
+        || !root_match
+        || !same_as_live
+    {
+        eprintln!("DA_CHECK_FAILED");
+        return ExitCode::FAILURE;
+    }
+    println!("DA_OK");
+    ExitCode::SUCCESS
+}
+
 /// 十六进制解码。行协议里传输固定长度字节用。
 fn from_hex(text: &str) -> Option<Vec<u8>> {
     let text = text.trim();
@@ -2139,10 +2308,11 @@ fn main() -> ExitCode {
         Some("challenge") => challenge(),
         Some("p2p") => p2p(&args),
         Some("watch") => watch(),
+        Some("da") => da(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|da|bench>"
             );
             ExitCode::FAILURE
         }
