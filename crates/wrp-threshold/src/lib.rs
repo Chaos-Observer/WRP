@@ -3,13 +3,20 @@
 //! 为什么需要它：单签只能支撑单运营者世界。多运营者要的是「m 个根角色共同签一个检查点，
 //! 任何人只需持有一个聚合公钥就能验证」，这正是 BLS 的聚合能力。
 //!
-//! ## 本轮范围（诚实边界）
+//! ## 密钥生成
 //!
-//! - **可信分发的密钥生成**：由一个 dealer 生成多项式与份额。真正的去中心化 DKG 未实现。
-//! - **签名 / 聚合 / 验证**已实现并经测试，包括拉格朗日插值与配对验证。
+//! 两条路：
+//!
+//! - [`setup`]：**可信分发**。一个 dealer 生成多项式与份额，分发后销毁。
+//!   问题在于「销毁」无法验证——dealer 留一份拷贝就能单独签名。仅用于测试与演示。
+//! - [`dkg`]：**Feldman VSS 三轮 DKG**，没有任何一方知道主秘密。
+//!   生产部署应走这条。边界（合格集合需链下共识、传输未认证、无份额刷新）见该模块文档。
+//!
+//! ## 其他边界
+//!
 //! - **不接入 `Checkpoint`**：`Checkpoint.signers` 是 `[u8; 32]`，装不下 48 字节的 BLS 公钥。
 //!   门限证明以独立的 `ThresholdAttestation` 表达，挂在对检查点哈希的承诺上。
-//!   把门限签名塞进 `Checkpoint` 需要改 canonical 编码、重固化全部向量，留给下一轮。
+//!   把门限签名塞进 `Checkpoint` 需要改 canonical 编码、重固化全部向量。
 //!
 //! ## 密码学约定
 //!
@@ -20,6 +27,8 @@
 use std::collections::BTreeSet;
 
 use bls12_381::hash_to_curve::{ExpandMsgXmd, HashToCurve};
+
+pub mod dkg;
 use bls12_381::{pairing, G1Affine, G1Projective, G2Affine, G2Projective, Scalar};
 use group::Curve;
 use rand_core::{RngCore, SeedableRng};
@@ -91,7 +100,11 @@ pub struct PartialSignature {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AggregateSignature(pub [u8; 96]);
 
-/// 一次性生成的完整密钥材料。生产环境应把份额分发给不同持有者后立即销毁。
+/// 一次性生成的完整密钥材料 —— **可信分发**路径。
+///
+/// 生产环境应改用 [`dkg`]：这里的 dealer 知道每一个份额，
+/// 「分发后销毁」这件事无法被外部验证，因此不能作为安全性依据。
+/// 保留它是因为确定性种子对测试与复现很有价值。
 #[derive(Clone, Debug)]
 pub struct ThresholdSetup {
     pub public_key: ThresholdPublicKey,
@@ -106,12 +119,12 @@ impl ThresholdSetup {
     }
 }
 
-fn scalar_from_bytes(bytes: &[u8; 32]) -> Result<Scalar, ThresholdError> {
+pub(crate) fn scalar_from_bytes(bytes: &[u8; 32]) -> Result<Scalar, ThresholdError> {
     Option::<Scalar>::from(Scalar::from_bytes(bytes)).ok_or(ThresholdError::MalformedPoint)
 }
 
 /// 从 64 字节宽随机数归约出标量。bls12_381 0.8 的 `Scalar` 没有 `random`，用宽归约。
-fn random_scalar<R: RngCore>(rng: &mut R) -> Scalar {
+pub(crate) fn random_scalar<R: RngCore>(rng: &mut R) -> Scalar {
     let mut wide = [0u8; 64];
     rng.fill_bytes(&mut wide);
     Scalar::from_bytes_wide(&wide)

@@ -14,5 +14,7 @@ wrp-seq = { path = "../wrp-seq" }
 wrp-world = { path = "../wrp-world" }
 wrp-root = { path = "../wrp-root" }
 wrp-threshold = { path = "../wrp-threshold" }
+# 仅用于 DKG 演示里的确定性随机数；与 wrp-threshold 同一版本，不引入新依赖树。
+rand_chacha = "0.3"
 wrp-region = { path = "../wrp-region" }
 wrp-net = { path = "../wrp-net" }

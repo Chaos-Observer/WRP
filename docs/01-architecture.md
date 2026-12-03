@@ -213,15 +213,36 @@
   这是 BLS 的聚合能力，ed25519 做不到。
 - **Decision**：用 `bls12_381`（纯 Rust，无需 C 工具链，Windows 构建已验证）实现
   m-of-n 门限：公钥与份额公钥在 G1、签名在 G2；份额 x 从 **1** 开始（x=0 会泄漏常数项）；
-  `DST` 做域分隔。密钥生成采用**可信分发**：一个 dealer 生成多项式与份额，
-  分发后销毁。门限证明以独立的 `ThresholdAttestation` 表达，挂在对 `checkpoint.hash()` 的承诺上。
+  `DST` 做域分隔。密钥生成最初采用**可信分发**（一个 dealer 生成多项式与份额），
+  该部分已由 **ADR-021** 替换为 DKG。门限证明以独立的 `ThresholdAttestation` 表达，
+  挂在对 `checkpoint.hash()` 的承诺上。
 - **Alternatives**：① `blst`（C 依赖，Windows 需 clang）；② `arkworks`（纯 Rust，但
   `hash_to_curve` 需要类型体操）；③ 继续单签（多运营者不成立）。
 - **Consequences**：任意 m 份聚合出的签名**逐字节相同**，验证方只需一个 48 字节公钥；
-  代价是 ① DKG 未实装（生成阶段存在短暂可信第三方），② 未并入 `Checkpoint`
-  （`signers` 是 `[u8; 32]`，容不下 48 字节 BLS 公钥），③ 未与租约/候选集打通。
+  代价是 ① 密钥生成另需 DKG（已由 ADR-021 补上），② 未并入 `Checkpoint`
+  （`signers` 是 `[u8; 32]`，容不下 48 字节 BLS 公钥），③ 已与租约/候选集打通。
 - **状态**：Accepted，已实装签名/聚合/验证/证明（14 项测试 + T-22），
-  并已与租约打通为 `RootCluster`（T-23）；DKG 与并入检查点为下一轮。
+  并已与租约打通为 `RootCluster`（T-23）。密钥生成已由 ADR-021 替换为 DKG；
+  「并入 `Checkpoint`」仍未做。
+
+### ADR-021 密钥生成用 Feldman VSS DKG，去掉 dealer
+
+- **Context**：ADR-020 的密钥生成是**可信分发**——一个 dealer 生成多项式与全部份额。
+  「分发后销毁」无法被验证：dealer 只要留一份拷贝就能单独签名，门限名存实亡。
+  这不是可用性问题，是**安全性缺口**。
+- **Decision**：实现三轮 Feldman VSS DKG。① 各自随机多项式并广播系数承诺
+  `C_{i,k} = g1·a_{i,k}`；② 点对点发 `f_i(j)`；③ 接收方校验
+  `g1·f_i(j) == Σ_k C_{i,k}·j^k`，不符即投诉。最终 `s_j = Σ_{i∈Q} f_i(j)`，
+  `PK = Σ_{i∈Q} C_{i,0}`。没有任何一方知道主秘密，也没有任何一方持有全量份额。
+- **Alternatives**：① 继续可信分发（安全性靠信任，不可验收）；② 用现成 DKG 库
+  （无成熟纯 Rust 实现）；③ 中心化 KMS（与去中心化前提冲突）。
+- **Consequences**：**合格集合 Q 必须由链下共识决定**——两人用不同的 Q 会算出
+  **不同的联合公钥**（测试 `different_qualified_sets_diverge` 锁住）。本模块只做本地
+  检测与证据，不做投诉广播与集合共识。另外：传输未认证、无份额刷新（proactive
+  resharing）、无成员增减的 resharing。**`RootCluster::from_dkg` 不假设「索引 1 =
+  默认持有者」**——候选集按公钥排序，DKG 的身份是声明的，两者不一定重合；
+  要出块必须从 `state().current_holder()` 取真正的持有者。
+- **状态**：Accepted，已实装（`wrp_threshold::dkg`，13 项测试 + T-25）。
 
 
 ## 2. 组件职责矩阵
@@ -240,7 +261,7 @@
 | `wrp-seq` | EventBatch | 执行 tick、检查点 | 队列满、并发写冲突 | 冲突只报告不仲裁 | 已实装（单 PC，无网络） |
 | `wrp-world` | join/leave/move | 区域分配、迁移、归档 | 迁移非原子 | 有人即活跃、无人即归档 | 已实装（最小调度） |
 | `wrp-root` | 检查点、候选集 | 租约、接管、双签证据 | 双签、失联 | 接管 ≤ 租约超时 + 一个挑战窗口 | 已实装（世界级根） |
-| `wrp-threshold` | 公钥集、消息 | 部分签名、聚合签名、门限证明 | 份额不足、坏份额 | 任意 m 份恢复同一签名 | 已实装（可信分发） |
+| `wrp-threshold` | 公钥集、消息 | 部分签名、聚合签名、门限证明、**DKG 份额** | 份额不足、坏份额、承诺不符 | 任意 m 份恢复同一签名；无单点持有主秘密 | 已实装（DKG + 签名） |
 | `wrp-verify` | 检查点、事件前缀 | 挑战结果 | 观察节点沉默 | 挑战窗口内可裁决 | 未实装 |
 | `wrp-settle` | 检查点、资产转移 | 锚定收据 | 外部链不可用 | 默认 no-op，不阻塞 | 未实装 |
 | `wrp-obs` | 全组件事件 | 指标/追踪/告警 | 指标丢失 | 分叉与冗余率必须告警 | 未实装 |

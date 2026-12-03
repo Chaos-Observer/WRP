@@ -664,3 +664,23 @@ fn t24_threshold_signing_across_processes() {
     assert!(text.contains("PARTICIPANTS=2"), "{}", text);
     assert!(text.contains("NODE_OK"), "{}", text);
 }
+
+// ---------------------------------------------------------------- T-25
+
+#[test]
+fn t25_dkg_produces_a_joint_key_without_a_dealer() {
+    let text = run_ok("dkg");
+
+    // 三方各自算出的联合公钥一致 —— 没有 dealer 也能对齐，这是 DKG 的核心
+    assert_eq!(require(&text, "JOINT_KEY_AGREEMENT="), "true", "{}", text);
+    // 每人只持有一份，且互不相同：没有任何一方掌握全量
+    assert_eq!(require(&text, "SHARE_UNIQUE="), "true", "{}", text);
+    // 任意两份聚合可验证；单份不够
+    assert_eq!(require(&text, "SUBSET_SIGN_OK="), "true", "{}", text);
+    assert_eq!(require(&text, "SOLO_REJECTED="), "true", "{}", text);
+    // 承诺与份额不一致的发送方被接收方当场发现
+    assert_eq!(require(&text, "CHEAT_DETECTED="), "true", "{}", text);
+    // DKG 派生的密钥能直接驱动根集群出块
+    assert_eq!(require(&text, "CLUSTER_FROM_DKG_SIGNED="), "true", "{}", text);
+    assert!(text.contains("DKG_OK"), "{}", text);
+}

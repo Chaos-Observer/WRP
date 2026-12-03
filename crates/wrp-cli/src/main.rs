@@ -903,6 +903,161 @@ fn cluster() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// 去中心化密钥生成：没有任何一方知道主秘密。
+fn dkg() -> ExitCode {
+    use wrp_crypto::InputSigner;
+    use wrp_root::RootCluster;
+    use wrp_threshold::dkg::{simulate, DkgConfig, DkgParticipant, DkgShare};
+    use wrp_threshold::{aggregate, partial_sign, verify};
+
+    use rand_chacha::rand_core::SeedableRng;
+
+    const SEEDS: [[u8; 32]; 3] = [[1; 32], [2; 32], [3; 32]];
+    const SUBJECT: &[u8] = b"dkg-checkpoint";
+
+    let config = match DkgConfig::new(2, 3) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("DKG_CONFIG_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("DKG={}-of-{}", config.threshold, config.total);
+
+    let outputs = match simulate(config, [0x31; 32]) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("DKG_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+
+    // 1. 三方各自算出的联合公钥必须一致——这是「没有 dealer」的核心证据
+    let agreement = outputs.iter().all(|o| o.public_key == outputs[0].public_key);
+    println!("JOINT_KEY_AGREEMENT={}", agreement);
+
+    // 2. 每人只持有一份，且互不相同
+    let distinct: BTreeSet<[u8; 32]> = outputs.iter().map(|o| o.secret).collect();
+    println!("SHARE_UNIQUE={}", distinct.len() == outputs.len());
+
+    // 3. 任意两份都能聚合出可验证签名；单份不行
+    let mut subset_ok = true;
+    for pair in [[0usize, 1], [1, 2], [0, 2]] {
+        let partials: Vec<_> = pair
+            .iter()
+            .map(|&i| partial_sign(&outputs[i].into_share(), SUBJECT).expect("partial"))
+            .collect();
+        let sig = aggregate(&partials, config.threshold).expect("aggregate");
+        subset_ok &= verify(&outputs[0].public_key, SUBJECT, &sig);
+    }
+    println!("SUBSET_SIGN_OK={}", subset_ok);
+
+    let solo = vec![partial_sign(&outputs[0].into_share(), SUBJECT).expect("partial")];
+    let solo_rejected = aggregate(&solo, config.threshold).is_err();
+    println!("SOLO_REJECTED={}", solo_rejected);
+
+    // 4. 作弊：承诺用 f、份额用别的值——接收方必须当场发现
+    let mut rng_a = rand_chacha::ChaCha20Rng::from_seed([0x51; 32]);
+    let mut rng_b = rand_chacha::ChaCha20Rng::from_seed([0x52; 32]);
+    let alice = match DkgParticipant::new(config, 1, &mut rng_a) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("DKG_PARTICIPANT_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut bob = match DkgParticipant::new(config, 2, &mut rng_b) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("DKG_PARTICIPANT_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(e) = bob.accept_commitment(&alice.commitment()) {
+        eprintln!("DKG_COMMIT_FAIL: {}", e);
+        return ExitCode::FAILURE;
+    }
+    let mut lie: DkgShare = match alice
+        .deal_shares()
+        .ok()
+        .and_then(|s| s.into_iter().find(|s| s.to == 2))
+    {
+        Some(s) => s,
+        None => {
+            // alice 还没收到 bob 的承诺时不会给他发份额，这里手动构造
+            DkgShare { from: 1, to: 2, secret: [0u8; 32] }
+        }
+    };
+    lie.secret[0] ^= 0xff;
+    let cheat_detected = bob.accept_share(&lie).is_err();
+    println!("CHEAT_DETECTED={}", cheat_detected);
+
+    // 5. 用 DKG 产物装配根集群，并真的出一个检查点
+    let identities: Vec<_> = SEEDS
+        .iter()
+        .map(|s| InputSigner::from_seed(*s, [0u8; 32]).public_key())
+        .collect();
+    let assignments: Vec<_> = identities
+        .iter()
+        .copied()
+        .zip(outputs.iter().cloned())
+        .collect();
+    let cluster = match RootCluster::from_dkg(&assignments, config.threshold, 0, 100) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("DKG_CLUSTER_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let checkpoint = Checkpoint {
+        version: Checkpoint::VERSION,
+        height: 9,
+        genesis_id: [0x77; 32],
+        region_id: 0,
+        state_root: [0x3c; 32],
+        event_root: [0x10; 32],
+        region_directory_root: [0u8; 32],
+        prev_checkpoint: [0u8; 32],
+        signers: Vec::new(),
+        aggregate_sig: Vec::new(),
+    };
+    // 持有者是「最小公钥」，不一定是索引 1——DKG 的身份是声明的，不能假设两者重合。
+    let holder = match cluster.state().current_holder() {
+        Some(h) => h,
+        None => {
+            eprintln!("DKG_CLUSTER_FAIL: no holder");
+            return ExitCode::FAILURE;
+        }
+    };
+    let peer = (1..=3)
+        .map(|i| cluster.identity_of(i).expect("identity"))
+        .find(|pk| *pk != holder)
+        .expect("a cosigner");
+    let partials = vec![
+        cluster.partial_for(&holder, &checkpoint).expect("partial"),
+        cluster.partial_for(&peer, &checkpoint).expect("partial"),
+    ];
+    let signed = cluster
+        .assemble(&checkpoint, &partials, 9)
+        .map(|a| cluster.verify_attestation(&checkpoint, &a))
+        .unwrap_or(false);
+    println!("CLUSTER_FROM_DKG_SIGNED={}", signed);
+
+    if !agreement
+        || distinct.len() != outputs.len()
+        || !subset_ok
+        || !solo_rejected
+        || !cheat_detected
+        || !signed
+    {
+        eprintln!("DKG_CHECK_FAILED");
+        return ExitCode::FAILURE;
+    }
+    println!("DKG_OK");
+    ExitCode::SUCCESS
+}
+
 /// 十六进制解码。行协议里传输固定长度字节用。
 fn from_hex(text: &str) -> Option<Vec<u8>> {
     let text = text.trim();
@@ -1179,10 +1334,11 @@ fn main() -> ExitCode {
         Some("root") => root(),
         Some("threshold") => threshold(),
         Some("cluster") => cluster(),
+        Some("dkg") => dkg(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|bench>"
             );
             ExitCode::FAILURE
         }

@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 use wrp_crypto::{verify_checkpoint_signature, CheckpointVerifyError, InputSigner};
 use wrp_spec::{Checkpoint, GenesisSpec, PubKey, RegionId};
 use wrp_threshold::{
-    aggregate, partial_sign, setup, PartialSignature, ThresholdAttestation, ThresholdError,
-    ThresholdSetup,
+    aggregate, dkg::DkgOutput, partial_sign, setup, PartialSignature, Share,
+    ThresholdAttestation, ThresholdError, ThresholdPublicKey, ThresholdSetup,
 };
 
 /// 租约：某个持有者在 `[start_tick, end_tick)` 内可以代表该区域出块。
@@ -443,6 +443,10 @@ pub enum ClusterError {
     MissingHolder { holder: PubKey },
     /// 当前没有有效租约，任何人都不能签。
     NoActiveLease,
+    /// DKG 各参与者算出的联合公钥不一致——说明合格集合没有达成共识。
+    DkgKeyMismatch,
+    /// DKG 产物数量或索引与身份列表不匹配。
+    DkgLayout { identities: usize, outputs: usize },
 }
 
 impl std::fmt::Display for ClusterError {
@@ -457,6 +461,10 @@ impl std::fmt::Display for ClusterError {
                 write!(f, "lease holder {} did not co-sign", short(holder))
             }
             Self::NoActiveLease => write!(f, "no active lease"),
+            Self::DkgKeyMismatch => write!(f, "dkg participants disagree on the joint key"),
+            Self::DkgLayout { identities, outputs } => {
+                write!(f, "dkg layout mismatch: {} identities, {} outputs", identities, outputs)
+            }
         }
     }
 }
@@ -498,6 +506,86 @@ impl RootCluster {
             .collect();
         let index_of: BTreeMap<PubKey, u16> =
             holder_of.iter().map(|(index, pk)| (*pk, *index)).collect();
+
+        let candidates = CandidateSet::new(identities);
+        let state =
+            RootState::bootstrap(candidates, now, lease_ticks).map_err(ClusterError::Root)?;
+
+        Ok(Self { setup: keys, state, holder_of, index_of })
+    }
+
+    /// 用 **DKG 产物**装配集群，而不是 dealer 生成的份额。
+    ///
+    /// 与 [`Self::bootstrap`] 的唯一区别是密钥来源：这里没有任何一方知道主秘密。
+    ///
+    /// 身份与份额的绑定是**声明**的（`assignments` 里的配对），
+    /// 不是从位置推导的——密码学上无法从一份份额得知「它属于谁」，
+    /// 任何按顺序推断的写法都会在身份列表被打乱时静默错位。
+    ///
+    /// 会强制检查所有参与者算出的联合公钥一致。不一致说明合格集合没有达成共识，
+    /// 此时拒绝启动，而不是挑一个用。
+    pub fn from_dkg(
+        assignments: &[(PubKey, DkgOutput)],
+        threshold: u16,
+        now: u64,
+        lease_ticks: u64,
+    ) -> Result<Self, ClusterError> {
+        if assignments.is_empty() {
+            return Err(ClusterError::EmptyCluster);
+        }
+
+        let total = assignments.len() as u16;
+        let public_key: ThresholdPublicKey = assignments[0].1.public_key;
+
+        let mut holder_of: BTreeMap<u16, PubKey> = BTreeMap::new();
+        let mut index_of: BTreeMap<PubKey, u16> = BTreeMap::new();
+        let mut shares = Vec::with_capacity(assignments.len());
+
+        for (identity, output) in assignments {
+            if output.public_key != public_key {
+                return Err(ClusterError::DkgKeyMismatch);
+            }
+            if holder_of.contains_key(&output.index) {
+                return Err(ClusterError::DkgLayout {
+                    identities: assignments.len(),
+                    outputs: output.index as usize,
+                });
+            }
+            holder_of.insert(output.index, *identity);
+            if index_of.insert(*identity, output.index).is_some() {
+                return Err(ClusterError::DuplicateIdentity);
+            }
+            shares.push(Share {
+                index: output.index,
+                secret: output.secret,
+            });
+        }
+
+        // 索引必须恰好是 1..=n：集群按索引找份额，缺号会在签名时才发现。
+        if holder_of.len() != total as usize
+            || holder_of.keys().copied().ne(1..=total)
+        {
+            return Err(ClusterError::DkgLayout {
+                identities: assignments.len(),
+                outputs: holder_of.len(),
+            });
+        }
+        shares.sort_by_key(|s| s.index);
+
+        let keys = ThresholdSetup {
+            public_key,
+            shares,
+            threshold,
+            total,
+        };
+
+        // 候选集内部按公钥排序（`CandidateSet::new`），因此**默认持有者是最小公钥**，
+        // 不一定是份额索引 1 的持有者。这与 `bootstrap` 不同：那里先排序再编号，
+        // 两者恰好重合。这里不做重编号——份额值绑定在 x 上，重新编号等于伪造份额。
+        // 调用方要出块，必须从 `state().current_holder()` 取真正的持有者。
+        let identities: Vec<PubKey> = (1..=total)
+            .map(|index| holder_of[&index])
+            .collect();
 
         let candidates = CandidateSet::new(identities);
         let state =
@@ -1064,6 +1152,144 @@ mod tests {
         assert!(matches!(
             RootCluster::bootstrap(&[SEED_A, SEED_A], 1, [1u8; 32], 0, 10),
             Err(ClusterError::DuplicateIdentity)
+        ));
+    }
+
+    // ------------------------------------------------------ DKG 装配
+
+    fn dkg_identities(seeds: &[[u8; 32]]) -> Vec<PubKey> {
+        seeds
+            .iter()
+            .map(|s| InputSigner::from_seed(*s, [0u8; 32]).public_key())
+            .collect()
+    }
+
+    #[test]
+    fn cluster_built_from_dkg_can_produce_a_checkpoint() {
+        use wrp_threshold::dkg::{simulate, DkgConfig};
+
+        let seeds = [SEED_A, SEED_B, SEED_C];
+        let outputs = simulate(DkgConfig::new(2, 3).unwrap(), [0x2a; 32]).unwrap();
+        let identities = dkg_identities(&seeds);
+        let assignments: Vec<(PubKey, DkgOutput)> = identities
+            .iter()
+            .copied()
+            .zip(outputs.iter().cloned())
+            .collect();
+
+        let c = RootCluster::from_dkg(&assignments, 2, 0, 100).expect("cluster");
+        let cp = bare_checkpoint(7, 0x5a);
+
+        let holder = c.identity_of(1).unwrap();
+        let cosigner = c.identity_of(2).unwrap();
+        let partials = vec![
+            c.partial_for(&holder, &cp).unwrap(),
+            c.partial_for(&cosigner, &cp).unwrap(),
+        ];
+        let attestation = c.assemble(&cp, &partials, 7).expect("assemble");
+        assert!(c.verify_attestation(&cp, &attestation), "DKG 派生的密钥必须能验证");
+        assert_eq!(attestation.participants.len(), 2);
+    }
+
+    #[test]
+    fn dkg_assignments_bind_identity_to_share_explicitly() {
+        use wrp_threshold::dkg::{simulate, DkgConfig};
+
+        let seeds = [SEED_A, SEED_B, SEED_C];
+        let outputs = simulate(DkgConfig::new(2, 3).unwrap(), [0x2b; 32]).unwrap();
+        let mut identities = dkg_identities(&seeds);
+        // 打乱身份顺序：绑定是声明的，顺序无关，结果必须照样可用
+        identities.swap(0, 1);
+        let assignments: Vec<(PubKey, DkgOutput)> = identities
+            .iter()
+            .copied()
+            .zip(outputs.iter().cloned())
+            .collect();
+
+        let c = RootCluster::from_dkg(&assignments, 2, 0, 100).expect("cluster");
+        let cp = bare_checkpoint(3, 0x11);
+        let partials: Vec<_> = (1..=2)
+            .map(|i| c.partial_for(&c.identity_of(i).unwrap(), &cp).unwrap())
+            .collect();
+        let attestation = c.assemble(&cp, &partials, 3).expect("assemble");
+        assert!(c.verify_attestation(&cp, &attestation));
+    }
+
+    #[test]
+    fn duplicate_share_index_in_assignments_is_rejected() {
+        use wrp_threshold::dkg::{simulate, DkgConfig};
+
+        let seeds = [SEED_A, SEED_B, SEED_C];
+        let outputs = simulate(DkgConfig::new(2, 3).unwrap(), [0x2e; 32]).unwrap();
+        let identities = dkg_identities(&seeds);
+
+        // 同一个份额索引被声明给两个身份
+        let assignments = vec![
+            (identities[0], outputs[0].clone()),
+            (identities[1], outputs[0].clone()),
+            (identities[2], outputs[2].clone()),
+        ];
+        assert!(matches!(
+            RootCluster::from_dkg(&assignments, 2, 0, 100),
+            Err(ClusterError::DkgLayout { .. })
+        ));
+    }
+
+    #[test]
+    fn dkg_holder_is_the_smallest_key_not_index_one() {
+        use wrp_threshold::dkg::{simulate, DkgConfig};
+
+        let seeds = [SEED_A, SEED_B, SEED_C];
+        let outputs = simulate(DkgConfig::new(2, 3).unwrap(), [0x2f; 32]).unwrap();
+        let mut identities = dkg_identities(&seeds);
+        // 逆向声明：最小公钥拿到最后一份份额，于是「索引 1」不是默认持有者
+        identities.sort_unstable();
+        identities.reverse();
+        let assignments: Vec<(PubKey, DkgOutput)> = identities
+            .iter()
+            .copied()
+            .zip(outputs.iter().cloned())
+            .collect();
+
+        let c = RootCluster::from_dkg(&assignments, 2, 0, 100).expect("cluster");
+        let holder = c.state().current_holder().expect("holder");
+        assert_eq!(holder, *identities.last().unwrap(), "持有者是最小公钥");
+        assert_ne!(
+            c.index_of(&holder),
+            Some(1),
+            "本用例的前提：持有者不是索引 1"
+        );
+
+        // 若实现里假设「索引 1 = 持有者」，这里会 MissingHolder
+        let peer = c
+            .identity_of(1)
+            .filter(|pk| *pk != holder)
+            .expect("cosigner");
+        let cp = bare_checkpoint(4, 0x21);
+        let partials = vec![
+            c.partial_for(&holder, &cp).unwrap(),
+            c.partial_for(&peer, &cp).unwrap(),
+        ];
+        let attestation = c.assemble(&cp, &partials, 4).expect("assemble");
+        assert!(c.verify_attestation(&cp, &attestation));
+    }
+
+    #[test]
+    fn dkg_outputs_from_different_runs_are_rejected() {
+        use wrp_threshold::dkg::{simulate, DkgConfig};
+
+        let seeds = [SEED_A, SEED_B, SEED_C];
+        let identities = dkg_identities(&seeds);
+        let mut a = simulate(DkgConfig::new(2, 3).unwrap(), [0x2c; 32]).unwrap();
+        let b = simulate(DkgConfig::new(2, 3).unwrap(), [0x2d; 32]).unwrap();
+        // 混入另一轮 DKG 的产物：联合公钥不一致，必须拒绝
+        a[1] = b[1].clone();
+        let assignments: Vec<(PubKey, DkgOutput)> =
+            identities.iter().copied().zip(a).collect();
+
+        assert!(matches!(
+            RootCluster::from_dkg(&assignments, 2, 0, 100),
+            Err(ClusterError::DkgKeyMismatch)
         ));
     }
 }

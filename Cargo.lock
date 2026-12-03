@@ -1984,6 +1984,7 @@ dependencies = [
 name = "wrp-cli"
 version = "0.1.0"
 dependencies = [
+ "rand_chacha",
  "wrp-crypto",
  "wrp-kernel",
  "wrp-log",
