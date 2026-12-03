@@ -10,7 +10,8 @@
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use wrp_kernel::{InputPayload, SignedInput};
 use wrp_spec::{
-    domain_hash, Canon, Checkpoint, GenesisId, GenesisSpec, PubKey, Reader, RegionId, SeqNo,
+    domain_hash, Canon, Checkpoint, CheckpointProof, GenesisId, GenesisSpec, PubKey, Reader,
+    RegionId, SeqNo,
 };
 
 /// 输入签名域分隔。
@@ -217,6 +218,13 @@ pub enum CheckpointVerifyError {
     BadSignature,
     /// 区域检查点携带了非零的世界目录根。世界级承诺必须用 `WorldCheckpoint`。
     WorldRootOnRegion,
+    /// BLS 检查点，但创世没有锚定门限公钥。
+    NoThresholdKey,
+    /// 检查点里的门限公钥与创世锚定的那个不一致。
+    ThresholdKeyMismatch,
+    /// 参与者索引重复、为零或越界。
+    MalformedThresholdProof,
+    InsufficientParticipants { got: usize, need: u16 },
 }
 
 impl std::fmt::Display for CheckpointVerifyError {
@@ -232,6 +240,14 @@ impl std::fmt::Display for CheckpointVerifyError {
             Self::BadSignature => write!(f, "checkpoint signature verification failed"),
             Self::WorldRootOnRegion => {
                 write!(f, "region checkpoint carries a world directory root")
+            }
+            Self::NoThresholdKey => write!(f, "genesis has no threshold public key"),
+            Self::ThresholdKeyMismatch => {
+                write!(f, "checkpoint threshold key does not match genesis")
+            }
+            Self::MalformedThresholdProof => write!(f, "malformed threshold proof"),
+            Self::InsufficientParticipants { got, need } => {
+                write!(f, "threshold proof has {} participants, need {}", got, need)
             }
         }
     }
@@ -265,20 +281,25 @@ impl RootSigner {
         self.genesis_id
     }
 
-    /// 就地对检查点签名：填充 `signers` 与 `aggregate_sig`。
+    /// 就地对检查点签名：写入 `CheckpointProof::Ed25519`。
     /// 签名对象是 `Checkpoint::signing_payload()`，只覆盖体，不覆盖签名字段。
     pub fn sign_checkpoint(&self, cp: &mut Checkpoint) {
         let msg = cp.signing_payload();
         let sig = self.key.sign(&msg);
-        cp.signers = vec![self.public_key()];
-        cp.aggregate_sig = sig.to_bytes().to_vec();
+        cp.proof = CheckpointProof::Ed25519 {
+            signers: vec![self.public_key()],
+            signature: sig.to_bytes().to_vec(),
+        };
     }
 }
 
-/// 验证检查点签名。
+/// 验证检查点签名。按 `proof` 的标签分派，**两种方案互斥**。
 ///
-/// 只接受**恰好一个**签名者：ed25519 没有聚合能力，接受多个就等于假装门限已成立。
-/// 门限语义必须等 BLS 实装后由新函数承担。
+/// - `Unsigned`：直接拒绝。未签名不代表「暂时没有」，而代表没有任何确认语义。
+/// - `Ed25519`：只接受恰好一个签名者且在创世 root set 内。ed25519 不能聚合，
+///   接受多签等于假装门限成立（ADR-014）。
+/// - `Bls`：公钥必须**逐字节等于创世锚定的门限公钥**，参与者数达到阈值。
+///   否则攻击者可以自带公钥与配套签名，验证方无从判断那是谁。
 pub fn verify_checkpoint_signature(
     cp: &Checkpoint,
     spec: &GenesisSpec,
@@ -290,27 +311,83 @@ pub fn verify_checkpoint_signature(
     if cp.has_world_root() {
         return Err(CheckpointVerifyError::WorldRootOnRegion);
     }
-    if cp.signers.is_empty() {
+
+    match &cp.proof {
+        CheckpointProof::Unsigned => Err(CheckpointVerifyError::NoSigners),
+        CheckpointProof::Ed25519 { signers, signature } => {
+            verify_ed25519_proof(signers, signature, cp, spec)
+        }
+        CheckpointProof::Bls { public_key, participants, signature } => {
+            verify_bls_proof(public_key, participants, signature, cp, spec)
+        }
+    }
+}
+
+fn verify_ed25519_proof(
+    signers: &[PubKey],
+    signature: &[u8],
+    cp: &Checkpoint,
+    spec: &GenesisSpec,
+) -> Result<(), CheckpointVerifyError> {
+    if signers.is_empty() {
         return Err(CheckpointVerifyError::NoSigners);
     }
-    if cp.signers.len() != 1 {
-        return Err(CheckpointVerifyError::UnsupportedAggregation { signers: cp.signers.len() });
+    if signers.len() != 1 {
+        return Err(CheckpointVerifyError::UnsupportedAggregation { signers: signers.len() });
     }
-    for (index, signer) in cp.signers.iter().enumerate() {
+    for (index, signer) in signers.iter().enumerate() {
         if !spec.initial_root_set.contains(signer) {
             return Err(CheckpointVerifyError::UnknownSigner { index });
         }
     }
-    let sig_bytes: [u8; 64] = cp
-        .aggregate_sig
-        .as_slice()
+    let sig_bytes: [u8; 64] = signature
         .try_into()
         .map_err(|_| CheckpointVerifyError::MalformedSignature)?;
-    let vk = VerifyingKey::from_bytes(&cp.signers[0])
+    let vk = VerifyingKey::from_bytes(&signers[0])
         .map_err(|_| CheckpointVerifyError::MalformedSignature)?;
     let sig = Signature::from_bytes(&sig_bytes);
     vk.verify(&cp.signing_payload(), &sig)
         .map_err(|_| CheckpointVerifyError::BadSignature)?;
+    Ok(())
+}
+
+fn verify_bls_proof(
+    public_key: &[u8; 48],
+    participants: &[u16],
+    signature: &[u8; 96],
+    cp: &Checkpoint,
+    spec: &GenesisSpec,
+) -> Result<(), CheckpointVerifyError> {
+    let anchored = spec
+        .threshold_public_key
+        .ok_or(CheckpointVerifyError::NoThresholdKey)?;
+    if anchored != *public_key {
+        return Err(CheckpointVerifyError::ThresholdKeyMismatch);
+    }
+
+    // 参与者索引必须唯一、非零、不越界。索引是审计信息，
+    // 但一份「索引重复/为零」的证明说明聚合方本身有问题，不能放过。
+    let mut seen = std::collections::BTreeSet::new();
+    for index in participants {
+        if *index == 0 || *index > spec.threshold_n || !seen.insert(*index) {
+            return Err(CheckpointVerifyError::MalformedThresholdProof);
+        }
+    }
+    if participants.len() < spec.threshold_m as usize {
+        return Err(CheckpointVerifyError::InsufficientParticipants {
+            got: participants.len(),
+            need: spec.threshold_m,
+        });
+    }
+
+    let ok = wrp_threshold::verify(
+        &wrp_threshold::ThresholdPublicKey(*public_key),
+        &cp.signing_payload(),
+        &wrp_threshold::AggregateSignature(*signature),
+    );
+    if !ok {
+        return Err(CheckpointVerifyError::BadSignature);
+    }
     Ok(())
 }
 
@@ -468,8 +545,7 @@ mod tests {
             event_root: [0x22; 32],
             region_directory_root: [0; 32],
             prev_checkpoint: [0; 32],
-            signers: Vec::new(),
-            aggregate_sig: Vec::new(),
+            proof: CheckpointProof::Unsigned,
         }
     }
 
@@ -485,8 +561,8 @@ mod tests {
 
         let hash_before = cp.hash();
         signer.sign_checkpoint(&mut cp);
-        assert_eq!(cp.signers.len(), 1);
-        assert_eq!(cp.aggregate_sig.len(), 64);
+        assert_eq!(cp.signers().len(), 1);
+        assert!(cp.proof.canonical_bytes().len() > 64);
         assert_eq!(verify_checkpoint_signature(&cp, &spec), Ok(()));
         assert_ne!(cp.hash(), hash_before, "签名必须改变检查点哈希");
     }
@@ -533,7 +609,10 @@ mod tests {
         signer.sign_checkpoint(&mut cp);
 
         // 塞入两个签名者：ed25519 无法聚合，必须显式拒绝而不是「看起来过了」。
-        cp.signers = vec![signer.public_key(), signer.public_key()];
+        cp.proof = CheckpointProof::Ed25519 {
+            signers: vec![signer.public_key(), signer.public_key()],
+            signature: vec![0u8; 64],
+        };
         assert_eq!(
             verify_checkpoint_signature(&cp, &spec),
             Err(CheckpointVerifyError::UnsupportedAggregation { signers: 2 })
@@ -552,5 +631,150 @@ mod tests {
             verify_checkpoint_signature(&cp, &other),
             Err(CheckpointVerifyError::GenesisMismatch)
         );
+    }
+
+    // ------------------------------------------------ BLS 门限检查点
+
+    /// 2-of-3 世界：创世锚定联合公钥。
+    fn bls_world() -> (GenesisSpec, wrp_threshold::ThresholdSetup) {
+        let setup = wrp_threshold::setup(2, 3, [9u8; 32]).expect("setup");
+        let mut spec = GenesisSpec::demo();
+        spec.threshold_m = 2;
+        spec.threshold_n = 3;
+        spec.threshold_public_key = Some(setup.public_key.0);
+        (spec, setup)
+    }
+
+    fn sign_bls(
+        cp: &mut Checkpoint,
+        setup: &wrp_threshold::ThresholdSetup,
+        indices: &[u16],
+    ) -> wrp_threshold::AggregateSignature {
+        let payload = cp.signing_payload();
+        let partials: Vec<_> = indices
+            .iter()
+            .map(|i| wrp_threshold::partial_sign(setup.share(*i).unwrap(), &payload).unwrap())
+            .collect();
+        let sig = wrp_threshold::aggregate(&partials, setup.threshold).unwrap();
+        cp.proof = CheckpointProof::Bls {
+            public_key: setup.public_key.0,
+            participants: indices.to_vec(),
+            signature: sig.0,
+        };
+        sig
+    }
+
+    #[test]
+    fn bls_checkpoint_verifies_against_the_genesis_anchor() {
+        let (spec, setup) = bls_world();
+        let mut cp = sample_checkpoint(spec.id());
+        sign_bls(&mut cp, &setup, &[1, 3]);
+
+        // 验证方只有创世与这一个检查点，没有旁挂证明结构
+        assert_eq!(verify_checkpoint_signature(&cp, &spec), Ok(()));
+        assert!(cp.is_signed());
+        assert!(cp.signers().is_empty(), "BLS 的签名者不是 ed25519 公钥");
+    }
+
+    #[test]
+    fn bls_proof_without_a_genesis_anchor_is_rejected() {
+        let (mut spec, setup) = bls_world();
+        spec.threshold_public_key = None;
+        let mut cp = sample_checkpoint(spec.id());
+        sign_bls(&mut cp, &setup, &[1, 2]);
+        assert_eq!(
+            verify_checkpoint_signature(&cp, &spec),
+            Err(CheckpointVerifyError::NoThresholdKey)
+        );
+    }
+
+    #[test]
+    fn bls_proof_with_a_foreign_key_is_rejected() {
+        // 攻击者自带一套密钥并签了这条消息：公钥对不上创世锚点
+        let (spec, _) = bls_world();
+        let attacker = wrp_threshold::setup(2, 3, [0x5a; 32]).unwrap();
+        let mut cp = sample_checkpoint(spec.id());
+        sign_bls(&mut cp, &attacker, &[1, 2]);
+        assert_eq!(
+            verify_checkpoint_signature(&cp, &spec),
+            Err(CheckpointVerifyError::ThresholdKeyMismatch)
+        );
+    }
+
+    #[test]
+    fn bls_proof_below_threshold_is_rejected() {
+        let (spec, setup) = bls_world();
+        let mut cp = sample_checkpoint(spec.id());
+        let payload = cp.signing_payload();
+        let one = wrp_threshold::partial_sign(setup.share(1).unwrap(), &payload).unwrap();
+        cp.proof = CheckpointProof::Bls {
+            public_key: setup.public_key.0,
+            participants: vec![1],
+            signature: one.bytes,
+        };
+        assert_eq!(
+            verify_checkpoint_signature(&cp, &spec),
+            Err(CheckpointVerifyError::InsufficientParticipants { got: 1, need: 2 })
+        );
+    }
+
+    #[test]
+    fn bls_proof_with_duplicate_participants_is_rejected() {
+        let (spec, setup) = bls_world();
+        let mut cp = sample_checkpoint(spec.id());
+        sign_bls(&mut cp, &setup, &[1, 2]);
+        // 名单里塞重复索引：聚合本身没变，但声明的参与者不成立
+        if let CheckpointProof::Bls { participants, .. } = &mut cp.proof {
+            *participants = vec![1, 1];
+        }
+        assert_eq!(
+            verify_checkpoint_signature(&cp, &spec),
+            Err(CheckpointVerifyError::MalformedThresholdProof)
+        );
+    }
+
+    #[test]
+    fn bls_proof_over_a_different_body_is_rejected() {
+        let (spec, setup) = bls_world();
+        let mut cp = sample_checkpoint(spec.id());
+        sign_bls(&mut cp, &setup, &[1, 2]);
+        assert_eq!(verify_checkpoint_signature(&cp, &spec), Ok(()));
+
+        // 改状态根：签名对象变了，签名必须失效
+        cp.state_root = [0x99; 32];
+        assert_eq!(
+            verify_checkpoint_signature(&cp, &spec),
+            Err(CheckpointVerifyError::BadSignature)
+        );
+    }
+
+    #[test]
+    fn checkpoint_proof_roundtrips_for_every_scheme() {
+        let (spec, setup) = bls_world();
+        let mut bls = sample_checkpoint(spec.id());
+        sign_bls(&mut bls, &setup, &[2, 3]);
+        let decoded = Checkpoint::from_bytes(&bls.canonical_bytes()).expect("decode");
+        assert_eq!(bls, decoded);
+
+        let unsigned = sample_checkpoint(spec.id());
+        let decoded = Checkpoint::from_bytes(&unsigned.canonical_bytes()).expect("decode");
+        assert_eq!(unsigned, decoded);
+
+        let (ed_spec, ed_signer) = spec_with_signer([7u8; 32]);
+        let mut ed = sample_checkpoint(ed_spec.id());
+        ed_signer.sign_checkpoint(&mut ed);
+        let decoded = Checkpoint::from_bytes(&ed.canonical_bytes()).expect("decode");
+        assert_eq!(ed, decoded);
+    }
+
+    #[test]
+    fn checkpoint_decoder_rejects_an_unknown_proof_tag() {
+        let (spec, _) = bls_world();
+        let cp = sample_checkpoint(spec.id());
+        let mut bytes = cp.canonical_bytes();
+        // 未签名检查点的 proof 段是 [长度=1][tag=0]；把 tag 换成 9
+        bytes.pop();
+        bytes.push(9);
+        assert!(Checkpoint::from_bytes(&bytes).is_none());
     }
 }

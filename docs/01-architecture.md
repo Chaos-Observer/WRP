@@ -219,11 +219,11 @@
 - **Alternatives**：① `blst`（C 依赖，Windows 需 clang）；② `arkworks`（纯 Rust，但
   `hash_to_curve` 需要类型体操）；③ 继续单签（多运营者不成立）。
 - **Consequences**：任意 m 份聚合出的签名**逐字节相同**，验证方只需一个 48 字节公钥；
-  代价是 ① 密钥生成另需 DKG（已由 ADR-021 补上），② 未并入 `Checkpoint`
-  （`signers` 是 `[u8; 32]`，容不下 48 字节 BLS 公钥），③ 已与租约/候选集打通。
+  代价是 ① 密钥生成另需 DKG（已由 ADR-021 补上），② 与检查点的结合方式另行定义
+  （已由 ADR-024 完成：检查点内嵌 `CheckpointProof::Bls`），③ 已与租约/候选集打通。
 - **状态**：Accepted，已实装签名/聚合/验证/证明（14 项测试 + T-22），
-  并已与租约打通为 `RootCluster`（T-23）。密钥生成已由 ADR-021 替换为 DKG；
-  「并入 `Checkpoint`」仍未做。
+  并已与租约打通为 `RootCluster`（T-23）。密钥生成由 ADR-021 替换为 DKG，
+  证明的承载方式由 ADR-024 并入检查点。
 
 ### ADR-021 密钥生成用 Feldman VSS DKG，去掉 dealer
 
@@ -282,6 +282,32 @@
   真正的抗女巫需要身份成本（押金/信誉），不在本层解决。
   另外配额绑定在**已验签的 actor 字段**上，所以不能靠伪造身份绕过验签边界。
 - **状态**：Accepted，已实装（`wrp-seq`，3 项测试）。
+
+### ADR-024 检查点内嵌带标签的证明，门限公钥由创世锚定
+
+- **Context**：检查点原本有两个平行字段 `signers: Vec<[u8;32]>` + `aggregate_sig: Vec<u8>`，
+  门限证明只能作为独立的 `ThresholdAttestation` 旁挂。后果有两个：
+  ① 一份检查点**自身无法回答「我算不算已确认」**，要靠外部是否携带证明来判断；
+  ② 32 字节的槽位装不下 48 字节 BLS 公钥，于是「支持门限」只能停留在旁挂结构上。
+  更根本的问题是：BLS 公钥如果没有被任何东西锚定，验证方就无法区分
+  「世界真实的门限公钥」与「攻击者自带的公钥 + 配套签名」。
+- **Decision**：
+  ① 用 `CheckpointProof` 枚举取代两个平行字段：`Unsigned` / `Ed25519{signers,signature}` /
+  `Bls{public_key,participants,signature}`。标签进 canonical 编码，非法组合在解码期被拒。
+  ② `GenesisSpec` 增加 `threshold_public_key: Option<[u8;48]>`（创世 v3）；BLS 证明里的公钥
+  必须**逐字节等于**创世锚点，否则 `ThresholdKeyMismatch`。
+  ③ 全系统统一签名对象为 `Checkpoint::signing_subject()`（域分隔后的**体**哈希，不含 proof 段）。
+  ed25519 与 BLS 份额签同一个值，`ThresholdAttestation.subject` 也用它。
+- **Alternatives**：① 保留平行字段 + 加 `scheme` 枚举开关（非法组合仍可表示）；
+  ② 门限公钥从 ed25519 root set 派生（密码学上做不到）；
+  ③ 让每个根角色用 ed25519 给自己的 BLS 份额公钥签绑定（需要额外的注册轮，
+  且创世仍要锚定某个根，绕不开）。
+- **Consequences**：任何持有「检查点 + 创世」的人都能独立验证门限，不再需要旁挂结构；
+  `region_directory_root` 那类「字段与语义不符」的问题在签名段被同批清掉。
+  代价：**编码破坏性变更**——`Checkpoint` 升 v3、`GenesisSpec` 升 v3，
+  `SPEC_ID` / `GENESIS_ID` / `EVENT_ROOT` 全部变化（`FINAL_STATE` 不变，说明状态层未被触动）。
+  Phase 0 无部署数据，选择直接升版本而不是写兼容迁移。
+- **状态**：Accepted，已实装（8 项 crypto 测试 + 4 项 root 测试 + T-27）。
 
 
 ## 2. 组件职责矩阵

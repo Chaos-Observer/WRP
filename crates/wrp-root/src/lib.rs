@@ -11,9 +11,9 @@
 
 use std::collections::BTreeMap;
 use wrp_crypto::{verify_checkpoint_signature, CheckpointVerifyError, InputSigner};
-use wrp_spec::{Checkpoint, GenesisSpec, Hash32, PubKey, RegionId};
+use wrp_spec::{Checkpoint, CheckpointProof, GenesisSpec, Hash32, PubKey, RegionId};
 use wrp_threshold::{
-    aggregate, dkg::DkgOutput, partial_sign, setup, PartialSignature, Share,
+    aggregate, dkg::DkgOutput, partial_sign, setup, verify_partial, PartialSignature, Share,
     ThresholdAttestation, ThresholdError, ThresholdPublicKey, ThresholdSetup,
 };
 
@@ -367,7 +367,7 @@ impl RootState {
     pub fn authorize(&self, checkpoint: &Checkpoint, now: u64) -> Result<(), RootError> {
         match self.role {
             RootRole::Active(lease) if lease.covers(now) => {
-                if checkpoint.signers.first() == Some(&lease.holder) {
+                if checkpoint.signers().first() == Some(&lease.holder) {
                     Ok(())
                 } else {
                     Err(RootError::UnauthorizedSigner)
@@ -447,6 +447,8 @@ pub enum ClusterError {
     DkgKeyMismatch,
     /// DKG 产物数量或索引与身份列表不匹配。
     DkgLayout { identities: usize, outputs: usize },
+    /// 部分签名不是对当前检查点签的（用错主体）。
+    PartialMismatch { index: u16 },
 }
 
 impl std::fmt::Display for ClusterError {
@@ -464,6 +466,9 @@ impl std::fmt::Display for ClusterError {
             Self::DkgKeyMismatch => write!(f, "dkg participants disagree on the joint key"),
             Self::DkgLayout { identities, outputs } => {
                 write!(f, "dkg layout mismatch: {} identities, {} outputs", identities, outputs)
+            }
+            Self::PartialMismatch { index } => {
+                write!(f, "partial signature {} does not match this checkpoint", index)
             }
         }
     }
@@ -602,8 +607,8 @@ impl RootCluster {
         checkpoint: &Checkpoint,
     ) -> Result<PartialSignature, ClusterError> {
         // 签名对象与 `ThresholdAttestation.subject` 必须**是同一个值**，
-        // 否则聚合签名永远验不过。这里统一用检查点哈希。
-        self.partial_for_subject(identity, &checkpoint.hash())
+        // 否则聚合签名永远验不过。全系统统一用 `signing_subject()`（只覆盖体）。
+        self.partial_for_subject(identity, &checkpoint.signing_subject())
     }
 
     /// 对任意 32 字节主体出部分签名。
@@ -637,19 +642,57 @@ impl RootCluster {
         partials: &[PartialSignature],
         now: u64,
     ) -> Result<ThresholdAttestation, ClusterError> {
-        self.assemble_subject(checkpoint.hash(), partials, now)
+        self.assemble_subject(checkpoint.signing_subject(), partials, now)
     }
 
-    /// 对任意主体聚合出证明。`partial_for_subject` 的对偶。
+    /// 把门限证明**写进检查点本身**，不再旁挂。
     ///
-    /// 校验逻辑与 [`Self::assemble`] 完全一致（租约有效 + 持有者必须参与），
-    /// 差别只在主体来源。世界检查点走这里。
-    pub fn assemble_subject(
+    /// 与 [`Self::assemble_subject`] 的区别：这里产出的是 `CheckpointProof::Bls`，
+    /// 任何持有该检查点与创世的人都可独立验证，不需要额外携带证明结构。
+    ///
+    /// 签名前逐份校验部分签名：它们必须是对**这个检查点**的 `signing_payload()` 签的。
+    /// 少了这一步，用错主体的部分签名也能聚合出一个「看起来正常」的检查点，
+    /// 直到验证方才发现——而那时已经落盘了。
+    pub fn sign_checkpoint(
         &self,
-        subject: Hash32,
+        checkpoint: &mut Checkpoint,
         partials: &[PartialSignature],
         now: u64,
-    ) -> Result<ThresholdAttestation, ClusterError> {
+    ) -> Result<(), ClusterError> {
+        self.ensure_authority(partials, now)?;
+
+        let payload = checkpoint.signing_payload();
+        for partial in partials {
+            let share = self
+                .setup
+                .share(partial.index)
+                .ok_or(ClusterError::UnknownIdentity { who: [0u8; 32] })?;
+            let share_key = share.public_key().map_err(ClusterError::Threshold)?;
+            if !verify_partial(&share_key, &payload, partial) {
+                return Err(ClusterError::PartialMismatch { index: partial.index });
+            }
+        }
+
+        let signature = aggregate(partials, self.setup.threshold).map_err(ClusterError::Threshold)?;
+        checkpoint.proof = CheckpointProof::Bls {
+            public_key: self.setup.public_key.0,
+            participants: partials.iter().map(|p| p.index).collect(),
+            signature: signature.0,
+        };
+        Ok(())
+    }
+
+    /// 门限公钥。创世必须锚定它，否则 BLS 检查点无法被第三方验证。
+    pub fn threshold_public_key(&self) -> ThresholdPublicKey {
+        self.setup.public_key
+    }
+
+    /// 租约有效且持有者参与合签。所有签名路径共用的唯一判据。
+    fn ensure_authority(
+        &self,
+        partials: &[PartialSignature],
+        now: u64,
+    ) -> Result<(), ClusterError> {
         if !self.state.role().accepts_checkpoint(now) {
             return Err(ClusterError::NoActiveLease);
         }
@@ -664,7 +707,20 @@ impl RootCluster {
         if !partials.iter().any(|p| p.index == holder_index) {
             return Err(ClusterError::MissingHolder { holder });
         }
+        Ok(())
+    }
 
+    /// 对任意主体聚合出证明。`partial_for_subject` 的对偶。
+    ///
+    /// 校验逻辑与 [`Self::assemble`] 完全一致（租约有效 + 持有者必须参与），
+    /// 差别只在主体来源。世界检查点走这里。
+    pub fn assemble_subject(
+        &self,
+        subject: Hash32,
+        partials: &[PartialSignature],
+        now: u64,
+    ) -> Result<ThresholdAttestation, ClusterError> {
+        self.ensure_authority(partials, now)?;
         let signature = aggregate(partials, self.setup.threshold).map_err(ClusterError::Threshold)?;
         Ok(ThresholdAttestation {
             subject,
@@ -680,7 +736,7 @@ impl RootCluster {
         checkpoint: &Checkpoint,
         attestation: &ThresholdAttestation,
     ) -> bool {
-        attestation.subject == checkpoint.hash()
+        attestation.subject == checkpoint.signing_subject()
             && attestation.meets(self.setup.threshold)
             && attestation.verify()
     }
@@ -768,8 +824,7 @@ mod tests {
             event_root: [0x10; 32],
             region_directory_root: [0; 32],
             prev_checkpoint: [0; 32],
-            signers: Vec::new(),
-            aggregate_sig: Vec::new(),
+            proof: wrp_spec::CheckpointProof::Unsigned,
         }
     }
 
@@ -1014,8 +1069,7 @@ mod tests {
             event_root: [0x10; 32],
             region_directory_root: [0; 32],
             prev_checkpoint: [0; 32],
-            signers: Vec::new(),
-            aggregate_sig: Vec::new(),
+            proof: wrp_spec::CheckpointProof::Unsigned,
         }
     }
 
@@ -1316,5 +1370,103 @@ mod tests {
             RootCluster::from_dkg(&assignments, 2, 0, 100),
             Err(ClusterError::DkgKeyMismatch)
         ));
+    }
+
+    // ------------------------------------------------ 检查点内嵌门限证明
+
+    /// 造一个创世已锚定门限公钥的世界，返回 (spec, cluster)。
+    fn anchored_world(lease_ticks: u64) -> (GenesisSpec, RootCluster) {
+        let cluster = cluster(2, &[SEED_A, SEED_B, SEED_C], lease_ticks);
+        let mut spec = spec_with(&[SEED_A, SEED_B, SEED_C]);
+        spec.threshold_m = 2;
+        spec.threshold_n = 3;
+        spec.threshold_public_key = Some(cluster.threshold_public_key().0);
+        (spec, cluster)
+    }
+
+    fn cosigned_partials(
+        c: &RootCluster,
+        cp: &Checkpoint,
+    ) -> Vec<PartialSignature> {
+        let holder = c.state().current_holder().unwrap();
+        let peer = (1..=3)
+            .map(|i| c.identity_of(i).unwrap())
+            .find(|pk| *pk != holder)
+            .unwrap();
+        vec![
+            c.partial_for(&holder, cp).unwrap(),
+            c.partial_for(&peer, cp).unwrap(),
+        ]
+    }
+
+    #[test]
+    fn checkpoint_carries_a_threshold_proof_verifiable_from_genesis_alone() {
+        let (spec, c) = anchored_world(100);
+        let mut cp = bare_checkpoint(11, 0x3a);
+        cp.genesis_id = spec.id();
+
+        let partials = cosigned_partials(&c, &cp);
+        c.sign_checkpoint(&mut cp, &partials, 11).expect("sign");
+
+        // 没有任何旁挂结构：只有检查点 + 创世
+        assert!(matches!(cp.proof, CheckpointProof::Bls { .. }));
+        assert_eq!(
+            wrp_crypto::verify_checkpoint_signature(&cp, &spec),
+            Ok(()),
+            "内嵌门限证明必须能被独立验证"
+        );
+
+        // 落盘再读回仍然有效
+        let decoded = Checkpoint::from_bytes(&cp.canonical_bytes()).expect("decode");
+        assert_eq!(decoded, cp);
+        assert_eq!(wrp_crypto::verify_checkpoint_signature(&decoded, &spec), Ok(()));
+    }
+
+    #[test]
+    fn threshold_proof_over_a_different_body_is_rejected() {
+        let (spec, c) = anchored_world(100);
+        let mut cp = bare_checkpoint(12, 0x3b);
+        cp.genesis_id = spec.id();
+        let partials = cosigned_partials(&c, &cp);
+
+        // 用 A 的部分签名去签被改过的 B：必须在签名前就被拒，
+        // 而不是写进检查点后等验证方发现。
+        let mut other = cp.clone();
+        other.state_root = [0x77; 32];
+        assert_eq!(
+            c.sign_checkpoint(&mut other, &partials, 12),
+            Err(ClusterError::PartialMismatch { index: 1 })
+        );
+    }
+
+    #[test]
+    fn signing_without_the_holder_is_rejected() {
+        let (_, c) = anchored_world(100);
+        let mut cp = bare_checkpoint(13, 0x3c);
+        let holder = c.state().current_holder().unwrap();
+        let others: Vec<_> = (1..=3)
+            .map(|i| c.identity_of(i).unwrap())
+            .filter(|pk| *pk != holder)
+            .collect();
+        let partials: Vec<_> = others
+            .iter()
+            .take(2)
+            .map(|pk| c.partial_for(pk, &cp).unwrap())
+            .collect();
+        assert!(matches!(
+            c.sign_checkpoint(&mut cp, &partials, 13),
+            Err(ClusterError::MissingHolder { .. })
+        ));
+    }
+
+    #[test]
+    fn expired_lease_cannot_sign_a_checkpoint() {
+        let (_, c) = anchored_world(10);
+        let mut cp = bare_checkpoint(99, 0x3d);
+        let partials = cosigned_partials(&c, &cp);
+        assert_eq!(
+            c.sign_checkpoint(&mut cp, &partials, 99),
+            Err(ClusterError::NoActiveLease)
+        );
     }
 }

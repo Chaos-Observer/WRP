@@ -239,12 +239,19 @@ pub struct GenesisSpec {
     pub initial_root_set: Vec<PubKey>,
     pub threshold_m: u16,
     pub threshold_n: u16,
+    /// 门限公钥（BLS12-381 G1 压缩点）。
+    ///
+    /// **必须由创世锚定**，不能只放在检查点里：否则攻击者可以自带一个公钥
+    /// 和配套的「门限签名」，验证方无从判断那是谁。`None` 表示这个世界的
+    /// 检查点只用 ed25519。
+    pub threshold_public_key: Option<[u8; 48]>,
     pub challenge_window_ticks: u64,
 }
 
 impl GenesisSpec {
     /// 当前编码版本。v1 → v2：事件改链式、状态改 Merkle 树、检查点加 region 维度。
-    pub const VERSION: u16 = 2;
+    /// v2 → v3：创世增加门限公钥锚点（`threshold_public_key`）。
+    pub const VERSION: u16 = 3;
 
     pub fn canonical_bytes(&self) -> Vec<u8> {
         let mut c = Canon::new();
@@ -261,6 +268,14 @@ impl GenesisSpec {
         c.u16(self.threshold_m)
             .u16(self.threshold_n)
             .u64(self.challenge_window_ticks);
+        match &self.threshold_public_key {
+            None => {
+                c.u8(0);
+            }
+            Some(key) => {
+                c.u8(1).blob(key);
+            }
+        }
         c.finish()
     }
 
@@ -283,6 +298,15 @@ impl GenesisSpec {
         let threshold_m = r.u16()?;
         let threshold_n = r.u16()?;
         let challenge_window_ticks = r.u64()?;
+        let threshold_public_key = match r.u8()? {
+            0 => None,
+            1 => {
+                let raw = r.blob(48)?;
+                let key: [u8; 48] = raw.try_into().ok()?;
+                Some(key)
+            }
+            _ => return None,
+        };
         r.finish()?;
 
         // 结构性约束在解码期就拒绝，避免非法配置流入运行时。
@@ -302,6 +326,7 @@ impl GenesisSpec {
             initial_root_set,
             threshold_m,
             threshold_n,
+            threshold_public_key,
             challenge_window_ticks,
         })
     }
@@ -322,6 +347,7 @@ impl GenesisSpec {
             initial_root_set: vec![[0x33; 32], [0x44; 32], [0x55; 32]],
             threshold_m: 2,
             threshold_n: 3,
+            threshold_public_key: None,
             challenge_window_ticks: 600,
         }
     }
@@ -425,6 +451,105 @@ impl Event {
 
 // ---------------------------------------------------------------- 检查点
 
+/// 检查点的签名方式。**带标签的联合体**，不是「平行数组 + 布尔开关」。
+///
+/// 为什么必须是一个枚举：以前是 `signers: Vec<[u8;32]>` + `aggregate_sig: Vec<u8>`，
+/// 于是「这份检查点到底算不算已确认」要靠调用方猜——签名字段非空不代表门限成立，
+/// 而 32 字节的槽位根本放不下 48 字节的 BLS 公钥。把方案写进类型，
+/// 验证方只需读标签，非法组合（比如 BLS 标签 + ed25519 签名长度）在解码期就被拒。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CheckpointProof {
+    /// 未签名。结构内部锚点或草稿，**不具备任何确认语义**。
+    Unsigned,
+    /// ed25519 单签。多签名者一律拒绝——ed25519 不能聚合，
+    /// 接受多签等于假装门限成立（ADR-014）。
+    Ed25519 {
+        signers: Vec<PubKey>,
+        signature: Vec<u8>,
+    },
+    /// BLS12-381 门限签名。验证只需创世里锚定的 `threshold_public_key`。
+    ///
+    /// `participants` 是聚合方**声明**的参与者索引，用于审计「谁参与了」；
+    /// 密码学保证只有「至少 m 份份额签了这条消息」，不保证名单里每个人都真的签了。
+    Bls {
+        public_key: [u8; 48],
+        participants: Vec<u16>,
+        signature: [u8; 96],
+    },
+}
+
+impl CheckpointProof {
+    pub fn tag(&self) -> u8 {
+        match self {
+            Self::Unsigned => 0,
+            Self::Ed25519 { .. } => 1,
+            Self::Bls { .. } => 2,
+        }
+    }
+
+    pub fn is_signed(&self) -> bool {
+        !matches!(self, Self::Unsigned)
+    }
+
+    pub fn canonical_bytes(&self) -> Vec<u8> {
+        let mut c = Canon::new();
+        c.u8(self.tag());
+        match self {
+            Self::Unsigned => {}
+            Self::Ed25519 { signers, signature } => {
+                c.u32(signers.len() as u32);
+                for s in signers {
+                    c.hash(s);
+                }
+                c.blob(signature);
+            }
+            Self::Bls { public_key, participants, signature } => {
+                c.blob(public_key);
+                c.u32(participants.len() as u32);
+                for p in participants {
+                    c.u16(*p);
+                }
+                c.blob(signature);
+            }
+        }
+        c.finish()
+    }
+
+    pub fn from_reader(r: &mut Reader) -> Option<Self> {
+        match r.u8()? {
+            0 => Some(Self::Unsigned),
+            1 => {
+                let n = r.u32()? as usize;
+                if n > MAX_KEY_SET {
+                    return None;
+                }
+                let mut signers = Vec::with_capacity(n);
+                for _ in 0..n {
+                    signers.push(r.hash()?);
+                }
+                let signature = r.blob(1024)?.to_vec();
+                Some(Self::Ed25519 { signers, signature })
+            }
+            2 => {
+                let raw = r.blob(48)?;
+                let public_key: [u8; 48] = raw.try_into().ok()?;
+                let n = r.u32()? as usize;
+                if n > MAX_KEY_SET {
+                    return None;
+                }
+                let mut participants = Vec::with_capacity(n);
+                for _ in 0..n {
+                    participants.push(r.u16()?);
+                }
+                let raw_sig = r.blob(96)?;
+                let signature: [u8; 96] = raw_sig.try_into().ok()?;
+                Some(Self::Bls { public_key, participants, signature })
+            }
+            _ => None,
+        }
+    }
+}
+
 /// 检查点：某个 tick 之后的权威承诺，由根角色门限签名。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Checkpoint {
@@ -440,12 +565,26 @@ pub struct Checkpoint {
     /// 校验入口会拒绝非零值（见 `has_world_root`），防止把世界根塞进区域检查点。
     pub region_directory_root: Hash32,
     pub prev_checkpoint: Hash32,
-    pub signers: Vec<PubKey>,
-    pub aggregate_sig: Vec<u8>,
+    pub proof: CheckpointProof,
 }
 
 impl Checkpoint {
-    pub const VERSION: u16 = 2;
+    /// v2 → v3：签名段由「平行数组」改为 [`CheckpointProof`] 联合体。
+    /// 旧编码不再接受（Phase 0 无部署数据，选择直接升版本而不是写兼容迁移）。
+    pub const VERSION: u16 = 3;
+
+    /// ed25519 签名者。BLS 检查点返回空切片——BLS 的「签名者」是索引而不是公钥。
+    pub fn signers(&self) -> &[PubKey] {
+        match &self.proof {
+            CheckpointProof::Ed25519 { signers, .. } => signers,
+            _ => &[],
+        }
+    }
+
+    /// 是否带任何形式的签名。**不代表门限成立**，那要看 `proof` 的标签与创世参数。
+    pub fn is_signed(&self) -> bool {
+        self.proof.is_signed()
+    }
 
     /// 区域检查点是否携带了世界目录根。
     ///
@@ -471,9 +610,18 @@ impl Checkpoint {
         c.finish()
     }
 
-    /// 门限签名的签名对象。
+    /// 签名对象（32 字节）。**只覆盖体，不覆盖 proof 段**。
+    ///
+    /// 这是全系统唯一的「检查点签名对象」定义：ed25519 签它，BLS 份额也签它。
+    /// 以前两条路各算一次（一条用 `hash()`、一条用 `signing_payload()`），
+    /// 聚合签名因此永远验不过——这类错误不会被编译器发现，只能靠逐份校验。
+    pub fn signing_subject(&self) -> Hash32 {
+        domain_hash(CHECKPOINT_SIGN_DOMAIN, &self.body_bytes())
+    }
+
+    /// 门限签名的签名对象（字节形式，供 `partial_sign` 使用）。
     pub fn signing_payload(&self) -> Vec<u8> {
-        domain_hash(CHECKPOINT_SIGN_DOMAIN, &self.body_bytes()).to_vec()
+        self.signing_subject().to_vec()
     }
 
     /// 检查点自身哈希（`prev_checkpoint` 链的链接值）。
@@ -482,12 +630,7 @@ impl Checkpoint {
         let mut h = Hasher::new();
         h.update(&[CHECKPOINT_DOMAIN]);
         h.update(&self.body_bytes());
-        h.update(&(self.signers.len() as u32).to_le_bytes());
-        for s in &self.signers {
-            h.update(s);
-        }
-        h.update(&(self.aggregate_sig.len() as u32).to_le_bytes());
-        h.update(&self.aggregate_sig);
+        h.update(&self.proof.canonical_bytes());
         *h.finalize().as_bytes()
     }
 
@@ -500,12 +643,8 @@ impl Checkpoint {
             .hash(&self.state_root)
             .hash(&self.event_root)
             .hash(&self.region_directory_root)
-            .hash(&self.prev_checkpoint);
-        c.u32(self.signers.len() as u32);
-        for s in &self.signers {
-            c.hash(s);
-        }
-        c.blob(&self.aggregate_sig);
+            .hash(&self.prev_checkpoint)
+            .blob(&self.proof.canonical_bytes());
         c.finish()
     }
 
@@ -519,15 +658,10 @@ impl Checkpoint {
         let event_root = r.hash()?;
         let region_directory_root = r.hash()?;
         let prev_checkpoint = r.hash()?;
-        let n = r.u32()? as usize;
-        if n > MAX_KEY_SET {
-            return None;
-        }
-        let mut signers = Vec::with_capacity(n);
-        for _ in 0..n {
-            signers.push(r.hash()?);
-        }
-        let aggregate_sig = r.blob(4096)?.to_vec();
+        let proof_bytes = r.blob(8192)?;
+        let mut pr = Reader::new(proof_bytes);
+        let proof = CheckpointProof::from_reader(&mut pr)?;
+        pr.finish()?;
         r.finish()?;
         Some(Self {
             version,
@@ -538,8 +672,7 @@ impl Checkpoint {
             event_root,
             region_directory_root,
             prev_checkpoint,
-            signers,
-            aggregate_sig,
+            proof,
         })
     }
 }
@@ -626,15 +759,20 @@ mod tests {
             event_root: [2; 32],
             region_directory_root: [0; 32],
             prev_checkpoint: [0; 32],
-            signers: vec![[3; 32], [4; 32]],
-            aggregate_sig: vec![0xab; 64],
+            proof: CheckpointProof::Ed25519 {
+                signers: vec![[3; 32], [4; 32]],
+                signature: vec![0xab; 64],
+            },
         };
         let decoded = Checkpoint::from_bytes(&cp.canonical_bytes()).expect("decode");
         assert_eq!(cp, decoded);
 
         // 签名对象只覆盖体：改签名者不改变签名对象。
         let mut other = cp.clone();
-        other.signers = vec![[9; 32]];
+        other.proof = CheckpointProof::Ed25519 {
+            signers: vec![[9; 32]],
+            signature: vec![0xab; 64],
+        };
         assert_eq!(cp.signing_payload(), other.signing_payload());
         // 但检查点哈希必须不同（签名段参与哈希）。
         assert_ne!(cp.hash(), other.hash());

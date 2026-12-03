@@ -2004,6 +2004,7 @@ dependencies = [
  "ed25519-dalek",
  "wrp-kernel",
  "wrp-spec",
+ "wrp-threshold",
 ]
 
 [[package]]

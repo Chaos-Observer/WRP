@@ -90,8 +90,14 @@ pub struct Checkpoint {
     pub state_root: Hash32,
     pub region_directory_root: Hash32, // 保留位，必须为零
     pub prev_checkpoint: Hash32,
-    pub signers: Vec<PubKey>,         // 长度与阈值必须可验证
-    pub aggregate_sig: Signature,
+    pub proof: CheckpointProof,        // 带标签：Unsigned / Ed25519 / Bls
+}
+
+// 签名方案写进类型，非法组合（如 BLS 标签 + 64 字节签名）在解码期被拒
+pub enum CheckpointProof {
+    Unsigned,
+    Ed25519 { signers: Vec<PubKey>, signature: Vec<u8> },
+    Bls { public_key: [u8; 48], participants: Vec<u16>, signature: [u8; 96] },
 }
 
 // 世界级承诺是独立结构，不是区域检查点的字段
@@ -403,16 +409,17 @@ on_tick:
 | T-24 | 跨进程门限签名 | 两个独立进程各自持份额，经 TCP 交换部分签名后聚合验证通过 | `node` |
 | T-25 | DKG | 三方联合公钥一致、份额互异、任意两份可聚合、单份被拒、作弊份额当场发现、DKG 密钥可直接驱动根集群出块 | `dkg` |
 | T-26 | 世界根与区域成员证明 | 一个世界根覆盖全部区域、每区可出证明、改区域号失效、世界链成链、旧证明在新根下失效、世界检查点可门限合签 | `worldroot` |
+| T-27 | 检查点内嵌门限证明 | 出块前 Unsigned、合签后标签为 BLS、参与者数达标、只凭检查点+创世验证通过、篡改体/自带密钥/份额不足全部被拒、编解码往返仍有效 | `thresholdcp` |
 
 **未实装（保留编号，不得删除）**
 
 | ID | 测试 | 断言 | 阻塞原因 |
 |---|---|---|---|
-| T-27 | 双签罚没执行 | 证据提交后实际扣减押金 | 证据可生成与验证；执行需要结算层或治理合约 |
-| T-28 | 挑战回滚 | 注入恶意检查点 → 观察节点发现并回滚 | 缺 `wrp-verify` |
-| T-29 | DA 缺失 | 删除一份副本仍可重建 | 缺副本复制 |
-| T-30 | 冗余风暴 | 恶意 PRUNE 不导致 panic | 缺真实 Gossipsub 接入 |
-| T-31 | 外部接入 | 不改框架代码接入新世界并通过 T-01/T-02 | 缺 SDK |
+| T-28 | 双签罚没执行 | 证据提交后实际扣减押金 | 证据可生成与验证；执行需要结算层或治理合约 |
+| T-29 | 挑战回滚 | 注入恶意检查点 → 观察节点发现并回滚 | 缺 `wrp-verify` |
+| T-30 | DA 缺失 | 删除一份副本仍可重建 | 缺副本复制 |
+| T-31 | 冗余风暴 | 恶意 PRUNE 不导致 panic | 缺真实 Gossipsub 接入 |
+| T-32 | 外部接入 | 不改框架代码接入新世界并通过 T-01/T-02 | 缺 SDK |
 
 ## 9. Phase 0 完成情况与偏差
 
@@ -429,9 +436,10 @@ on_tick:
 | P0.8 `wrp-root` | 租约、候选集、接管、双签证据、门限根集群、**DKG 装配**、**任意主体合签** | 完成 | 29 项测试，T-21/T-23 |
 | P0.9 `wrp-threshold` | BLS12-381 m-of-n 签名、聚合、证明、**Feldman VSS DKG** | 完成 | 27 项测试，T-22/T-25 |
 | P0.10 `wrp-spec` 世界目录 | 区域目录、区域成员证明、世界检查点 | 完成 | 13 项测试，T-26 |
-| P0.11 验收 CLI | 18 个子命令 | 完成 | 26 项验收测试 |
+| P0.11 检查点内嵌门限证明 | `CheckpointProof` 联合体、创世锚定门限公钥、统一签名主体 | 完成 | crypto 21 + root 33 项测试，T-27 |
+| P0.12 验收 CLI | 19 个子命令 | 完成 | 27 项验收测试 |
 
-合计 **216 项测试，0 失败**。
+合计 **229 项测试，0 失败**。
 
 ### 9.1 实装偏差记录（必须显式，不许淡化）
 
@@ -472,8 +480,9 @@ on_tick:
     `from_dkg` 用 Feldman VSS 的产物——后者没有任何一方知道主秘密。
     DKG 自身的边界：**合格集合 Q 必须链下共识**（不同 Q 会得到不同联合公钥）、
     传输未认证、无份额刷新与成员增减的 resharing。
-    另外 `Checkpoint.signers` 是 `[u8; 32]`，装不下 48 字节 BLS 公钥，
-    所以门限证明仍是独立的 `ThresholdAttestation`，挂在对 `checkpoint.hash()` 的承诺上。
+    门限证明**已并入检查点**（`CheckpointProof::Bls`），验证方只需检查点 + 创世
+    （创世 v3 锚定 `threshold_public_key`）。`ThresholdAttestation` 保留给任意主体，
+    例如世界检查点的哈希。
 13. **跨进程只用本地 TCP 模拟，不是真实 P2P**。`wrp-cli node` 用行协议交换部分签名，
     验证了「份额可分散持有」这条，但两边仍在同一台机器、用同一个种子在本地重建份额。
     真部署需要安全的份额分发（DKG 已可用）与真实传输层（libp2p 未接）。
@@ -490,6 +499,14 @@ on_tick:
     世界链头进快照（`WRPSNAP v2`），否则恢复后 `prev` 会断。
     快照格式因此从 v1 升到 v2，**旧快照不可读**（`WRPSNAP\x00\x01` 会被拒绝）——
     Phase 0 无部署数据，选择直接升版本而不是写兼容迁移。
+16. **检查点编码升 v3，创世升 v3，固定向量已重固化**（ADR-024）。
+    `Checkpoint.signers/aggregate_sig` 被 `CheckpointProof` 联合体取代；
+    `GenesisSpec` 增加 `threshold_public_key` 锚点（BLS 检查点必须能对上一个
+    创世里声明的公钥，否则「自带公钥 + 配套签名」无法被识别为伪造）。
+    影响：`SPEC_ID` / `GENESIS_ID` / `EVENT_ROOT` 变化，`FINAL_STATE` 不变
+    （状态层未触动）。**旧检查点字节不可读**，`Checkpoint::from_bytes` 不认 v2。
+    另外全系统统一签名主体为 `signing_subject()`：此前 `partial_for` 签 `hash()`、
+    内嵌证明签 `signing_payload()`，两处各算一遍必然验不过——现在由逐份校验兜住。
 
 ### 9.2 下一阶段入口条件
 

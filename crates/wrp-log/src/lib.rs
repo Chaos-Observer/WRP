@@ -236,8 +236,7 @@ impl EventLog {
             event_root: self.event_root_until(height),
             region_directory_root: [0u8; 32],
             prev_checkpoint,
-            signers: Vec::new(),
-            aggregate_sig: Vec::new(),
+            proof: wrp_spec::CheckpointProof::Unsigned,
         }
     }
 

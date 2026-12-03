@@ -82,10 +82,13 @@ fn t03_canonical_vectors_are_pinned() {
     // 2026-12-01 架构升级（链式事件 + Merkle 状态树 + 域分隔）后重新固化。
     // 同日追加 Despawn 规则：只有 RULES_HASH 变化，SPEC_ID/FINAL_STATE/EVENT_ROOT
     // 逐字节不变 —— 这证明新增规则类型没有破坏既有编码兼容性。
+    // 2026-12-03 创世编码升 v3（新增 threshold_public_key 锚点）：
+    //   SPEC_ID / GENESIS_ID / EVENT_ROOT 变化（事件 ID 含 genesis，属预期），
+    //   FINAL_STATE 逐字节不变 —— 状态根与创世无关，说明只动了签名/创世层。
     // 任何编码变更都必须显式更新这里，并重审历史兼容性。
-    const SPEC_ID: &str = "cf53eea7d533012760fafbf6149e7152c77ccf3af3d277fd24dd182c2acf9513";
+    const SPEC_ID: &str = "de33875fca6f2f2db77e84345d10f74522feaea8544b5f78e7ce9abb8605ea74";
     const FINAL_STATE: &str = "6a61a21e11d5174c3a65af71cd8cdeebba97e70bdfa72771f00c65fc149b8709";
-    const EVENT_ROOT: &str = "f1379c3807a99ed7d1685b0624ba4241ae8b3e4d08dd5a638c1bce9021c16275";
+    const EVENT_ROOT: &str = "4957484d85b8543272c7552a8b3d93d1ca78b9f391160bd6b6cd014cc678a1ef";
     const RULES_HASH: &str = "9ebefacd0ec01efe0f063a6fd0c71e6ba42d03e0e780bf12ce82e8a68fd7c21a";
 
     let text = run_ok("vector");
@@ -712,4 +715,36 @@ fn t26_world_root_covers_every_region_and_proves_membership() {
     assert_eq!(require(&text, "WORLD_CHAINED="), "true", "{}", text);
     assert_eq!(require(&text, "ROLLBACK_REJECTED="), "true", "{}", text);
     assert!(text.contains("WORLDROOT_OK"), "{}", text);
+}
+
+// ---------------------------------------------------------------- T-27
+
+#[test]
+fn t27_checkpoint_embeds_a_threshold_proof() {
+    let text = run_ok("thresholdcp");
+
+    // 创世锚定门限公钥：这是「第三方能验证」的前提
+    assert_eq!(
+        require(&text, "GENESIS_ANCHORS_THRESHOLD_KEY="),
+        "true",
+        "{}",
+        text
+    );
+    // 出块前是未签名，合签后标签变成 BLS(2)
+    assert_eq!(require(&text, "CHECKPOINT_TAG="), "0", "{}", text);
+    assert_eq!(require(&text, "UNSIGNED_BEFORE="), "true", "{}", text);
+    assert_eq!(require(&text, "CHECKPOINT_TAG_AFTER="), "2", "{}", text);
+    assert_eq!(require(&text, "PROOF_PARTICIPANTS="), "2", "{}", text);
+
+    // 只凭「检查点 + 创世」验证，不需要旁挂证明结构
+    assert_eq!(require(&text, "STANDALONE_VERIFY="), "true", "{}", text);
+
+    // 三条必须失败的路径：篡改体、自带密钥、份额不足
+    assert_eq!(require(&text, "TAMPERED_BODY_REJECTED="), "true", "{}", text);
+    assert_eq!(require(&text, "FOREIGN_KEY_REJECTED="), "true", "{}", text);
+    assert_eq!(require(&text, "SUBFLOOR_REJECTED="), "true", "{}", text);
+
+    // 编解码往返后仍然可验证
+    assert_eq!(require(&text, "ROUNDTRIP_OK="), "true", "{}", text);
+    assert!(text.contains("THRESHOLDCP_OK"), "{}", text);
 }

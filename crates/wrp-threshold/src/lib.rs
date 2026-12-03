@@ -14,9 +14,10 @@
 //!
 //! ## 其他边界
 //!
-//! - **不接入 `Checkpoint`**：`Checkpoint.signers` 是 `[u8; 32]`，装不下 48 字节的 BLS 公钥。
-//!   门限证明以独立的 `ThresholdAttestation` 表达，挂在对检查点哈希的承诺上。
-//!   把门限签名塞进 `Checkpoint` 需要改 canonical 编码、重固化全部向量。
+//! - **已接入 `Checkpoint`**：检查点的 `proof` 字段是带标签的联合体，
+//!   `CheckpointProof::Bls` 直接承载门限证明，验证方只需检查点 + 创世
+//!   （创世锚定 `threshold_public_key`）。不再需要旁挂的 `ThresholdAttestation`。
+//!   `ThresholdAttestation` 保留给**任意主体**（例如世界检查点的哈希）。
 //!
 //! ## 密码学约定
 //!

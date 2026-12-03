@@ -460,7 +460,7 @@ mod tests {
         let cp = seq.make_checkpoint();
         assert_eq!(cp.height, 3);
         assert_eq!(cp.state_root, seq.state().root());
-        assert_eq!(cp.signers.len(), 1, "单签阶段必须恰好一个签名者");
+        assert_eq!(cp.signers().len(), 1, "单签阶段必须恰好一个签名者");
         assert_eq!(verify_checkpoint_signature(&cp, &spec), Ok(()));
 
         // 篡改必须失败

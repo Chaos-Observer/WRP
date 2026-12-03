@@ -2,25 +2,26 @@
 
 > 目标：在没有 VR/体感的前提下，验证并实装一套「弱服务器权威、确定可重建、区域按需激活」的持久世界后端框架。
 >
-> 当前状态：**Phase 0 已完成并有可外部复核的实装证据**（11 个 crate / 216 项测试全绿 / clippy 零警告）。
+> 当前状态：**Phase 0 已完成并有可外部复核的实装证据**（11 个 crate / 229 项测试全绿 / clippy 零警告）。
 > release 基准：200 实体 step 95µs、5000 实体 3.24ms（预算 5ms）；WASM 与原生差距 1.1×。
 > 已实装：确定性编解码与域分隔、Merkle 状态树与包含证明、ed25519 验签边界、链式事件日志、
-> 检查点生成/序列化/续跑/**单签**、WASM 规则内核（fuel 计量 + **执行单元池化**）与原生参考内核的 A/B 一致性、
+> 检查点生成/序列化/续跑/**内嵌门限证明**、WASM 规则内核（fuel 计量 + **执行单元池化**）与原生参考内核的 A/B 一致性、
 > 区域空间网格/AOI/分裂合并、region-topic 覆盖网格与带宽预算模型、**单 PC 定序器**、
 > **多区域世界运行时**（会话、分区、**两阶段迁移**、归档、**快照与崩溃恢复**）、
 > **根租约/候选集/接管/双签证据**、**BLS12-381 门限签名**、**门限根集群**（持有者必须合签）、
 > **跨进程门限签名**（份额分散在两个独立进程）、**Feldman VSS DKG**（无 dealer，无单点持有主秘密）、
 > **世界检查点与区域成员证明**（一个 32 字节世界根覆盖全部区域）、**按身份队列配额**（防单点饥饿）。
+> 检查点的 `proof` 是带标签的联合体（未签名 / ed25519 / BLS 门限），**只凭检查点 + 创世即可验证**，
+> 创世锚定门限公钥——不再需要旁挂的证明结构。
 >
-> **未实装**：真实 libp2p 传输、**门限签名并入 `Checkpoint`**（`signers` 是 32 字节，容不下 48 字节 BLS 公钥）、
-> **跨区域根委派**、挑战/欺诈证明协议、**双签罚没执行**、DA 与结算适配器、
+> **未实装**：真实 libp2p 传输、**跨区域根委派**、挑战/欺诈证明协议、**双签罚没执行**、DA 与结算适配器、
 > 区域 warmup/draining/splitting 调度、迁移恢复的**自动判定**、**份额刷新与成员变更的 resharing**。
 > 诚实边界见 `docs/03-implementation.md` §9。
 
 ## 快速验证
 
 ```bash
-cargo test --workspace                  # 216 项：26 验收 + 190 单元
+cargo test --workspace                  # 229 项：27 验收 + 202 单元
 cargo run -q -p wrp-cli -- vector       # 固定向量，跨机器 diff 此输出
 cargo run -q -p wrp-cli -- replay       # 删光状态后从事件重建
 cargo run -q -p wrp-cli -- tamper       # 篡改必须报 tick=2
@@ -37,19 +38,20 @@ cargo run -q -p wrp-cli -- threshold    # 2-of-3 任意两组恢复同一签名�
 cargo run -q -p wrp-cli -- cluster      # 租约持有者必须合签，绕过被拒（CLUSTER_OK）
 cargo run -q -p wrp-cli -- dkg          # 三轮 DKG → 联合公钥一致 → 装配根集群出块（DKG_OK）
 cargo run -q -p wrp-cli -- worldroot    # 世界根覆盖全部区域 + 区域成员证明 + 门限合签（WORLDROOT_OK）
+cargo run -q -p wrp-cli -- thresholdcp  # 检查点内嵌 2-of-3 证明，只凭创世验证（THRESHOLDCP_OK）
 # 跨进程门限签名（份额分散在两个独立进程，本地 TCP）
 #   wrp-cli node leader --threshold 2 --total 3 --seed <64位hex>
 #   wrp-cli node worker --port <上一步输出> --index 2 --threshold 2 --total 3 --seed <同 seed>
 cargo run --release -p wrp-cli -- bench # 延迟基准，必须用 release
 ```
 
-固定向量（2026-12-01 架构升级后重新固化；改编码必须显式重审并更新 `t03`）：
+固定向量（2026-12-03 创世编码升 v3 后重新固化；改编码必须显式重审并更新 `t03`）：
 
 ```
-SPEC_ID    = cf53eea7d533012760fafbf6149e7152c77ccf3af3d277fd24dd182c2acf9513
+SPEC_ID    = de33875fca6f2f2db77e84345d10f74522feaea8544b5f78e7ce9abb8605ea74
 FINAL_STATE= 6a61a21e11d5174c3a65af71cd8cdeebba97e70bdfa72771f00c65fc149b8709
-EVENT_ROOT = f1379c3807a99ed7d1685b0624ba4241ae8b3e4d08dd5a638c1bce9021c16275
-RULES_HASH = ab1099808eb99631596c967d8539fe657985cd51ff16ef0885d5c19f50f80f32
+EVENT_ROOT = 4957484d85b8543272c7552a8b3d93d1ca78b9f391160bd6b6cd014cc678a1ef
+RULES_HASH = 9ebefacd0ec01efe0f063a6fd0c71e6ba42d03e0e780bf12ce82e8a68fd7c21a
 ```
 
 `GENESIS_ID` 必须等于 `SPEC_ID`——创世 ID 由 `GenesisSpec` 内容派生，这是「世界身份不可篡改」的最小证据。
@@ -99,6 +101,9 @@ RULES_HASH = ab1099808eb99631596c967d8539fe657985cd51ff16ef0885d5c19f50f80f32
 | 26 | 区域检查点的 `region_directory_root` 是保留位，必须为零 | 一个字段两个语义，迟早会被塞进错的东西 |
 | 27 | 世界根覆盖归档区域 | 「睡着」不等于「不存在」，否则历史区域无法被证明 |
 | 28 | 队列准入按身份配额，不只设全局上限 | 全局上限可被单个客户端占满，正常玩家全被拒 |
+| 29 | 检查点的签名是带标签的联合体，不是一个槽位 | 「签名字段非空」不等于「门限成立」，32 字节也装不下 48 字节公钥 |
+| 30 | 门限公钥由创世锚定，不能只放检查点里 | 否则攻击者自带公钥和配套签名，验证方无从判断那是谁 |
+| 31 | 检查点与 BLS 份额统一签 `signing_subject()` | 两条路各算一次主体，聚合签名永远验不过 |
 
 ## 未决问题
 

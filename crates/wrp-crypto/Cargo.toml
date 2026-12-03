@@ -8,4 +8,7 @@ rust-version.workspace = true
 [dependencies]
 wrp-spec = { path = "../wrp-spec" }
 wrp-kernel = { path = "../wrp-kernel" }
+# 检查点现在可以携带 BLS 门限证明，验签必须能验证它。
+# 方向是 crypto → threshold，threshold 不依赖 crypto，不会成环。
+wrp-threshold = { path = "../wrp-threshold" }
 ed25519-dalek = { workspace = true }

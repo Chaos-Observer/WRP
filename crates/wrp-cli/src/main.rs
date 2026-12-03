@@ -16,7 +16,7 @@ use wrp_kernel::{Entity, InputPayload, ReferenceKernel, RuleKernel, State};
 use wrp_log::{EventLog, ReplayError};
 use wrp_net::{plan_topics, BandwidthModel, TopicLevel};
 use wrp_region::{merge_states, plan_split, split_states};
-use wrp_spec::{hex, Checkpoint, Fixed64, GenesisSpec, RegionId};
+use wrp_spec::{hex, Checkpoint, CheckpointProof, Fixed64, GenesisSpec, RegionId};
 
 fn vector() {
     let (log, state, _kernel) = EventLog::demo_scenario();
@@ -324,7 +324,7 @@ fn seq() -> ExitCode {
     println!("SEQ_STATE_ROOT={}", hex(&region_a.state().root()));
     println!("CHECKPOINT_HEIGHT={}", cp.height);
     println!("CHECKPOINT_HASH={}", hex(&cp.hash()));
-    println!("CHECKPOINT_SIGNERS={}", cp.signers.len());
+    println!("CHECKPOINT_SIGNERS={}", cp.signers().len());
 
     match verify_checkpoint_signature(&cp, &spec) {
         Ok(()) => println!("SIGNATURE_OK=true"),
@@ -684,8 +684,7 @@ fn root() -> ExitCode {
         event_root: [0x10; 32],
         region_directory_root: [0u8; 32],
         prev_checkpoint: [0u8; 32],
-        signers: Vec::new(),
-        aggregate_sig: Vec::new(),
+        proof: CheckpointProof::Unsigned,
     };
 
     // 旧持有者签的检查点必须被拒
@@ -812,8 +811,7 @@ fn cluster() -> ExitCode {
         event_root: [0x10; 32],
         region_directory_root: [0u8; 32],
         prev_checkpoint: [0u8; 32],
-        signers: Vec::new(),
-        aggregate_sig: Vec::new(),
+        proof: CheckpointProof::Unsigned,
     };
 
     let pick_other = |c: &RootCluster, exclude: wrp_spec::PubKey| -> wrp_spec::PubKey {
@@ -1019,8 +1017,7 @@ fn dkg() -> ExitCode {
         event_root: [0x10; 32],
         region_directory_root: [0u8; 32],
         prev_checkpoint: [0u8; 32],
-        signers: Vec::new(),
-        aggregate_sig: Vec::new(),
+        proof: CheckpointProof::Unsigned,
     };
     // 持有者是「最小公钥」，不一定是索引 1——DKG 的身份是声明的，不能假设两者重合。
     let holder = match cluster.state().current_holder() {
@@ -1182,6 +1179,144 @@ fn worldroot() -> ExitCode {
     println!("WORLDROOT_OK");
     ExitCode::SUCCESS
 }
+
+/// 检查点内嵌门限证明：只凭「检查点 + 创世」即可验证，无旁挂结构。
+fn thresholdcp() -> ExitCode {
+    use wrp_crypto::{verify_checkpoint_signature, InputSigner, InputVerifier};
+    use wrp_root::RootCluster;
+    use wrp_seq::{Sequencer, SequencerConfig};
+
+    const CLUSTER_SEEDS: [[u8; 32]; 3] = [[1; 32], [2; 32], [3; 32]];
+
+    // 1. 集群先有密钥，创世再锚定它的公钥（顺序反了就没法锚定）
+    let cluster = match RootCluster::bootstrap(&CLUSTER_SEEDS, 2, [7; 32], 0, 1000) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("CLUSTER_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut spec = GenesisSpec::demo();
+    spec.threshold_m = 2;
+    spec.threshold_n = 3;
+    spec.threshold_public_key = Some(cluster.threshold_public_key().0);
+    let genesis = spec.id();
+    println!("GENESIS_ANCHORS_THRESHOLD_KEY=true");
+
+    // 2. 真实的区域检查点：区域自己不出签，交由根集群合签
+    let mut region = Sequencer::new(
+        SequencerConfig { buffer_ticks: 0, checkpoint_every: 1, ..Default::default() },
+        genesis,
+        7,
+        std::sync::Arc::new(ReferenceKernel::new(genesis, 50_000_000)),
+        None,
+    );
+    let alice = InputSigner::from_passphrase("alice", genesis);
+    let verifier = InputVerifier::new(genesis);
+    let spawn = verifier
+        .verify(&alice.sign(
+            7,
+            1,
+            1,
+            InputPayload::Spawn { entity_id: 1, x: Fixed64::ZERO, y: Fixed64::ZERO, hp: 100 },
+        ))
+        .expect("verify");
+    if let Err(e) = region.submit(spawn, 0) {
+        eprintln!("SUBMIT_FAIL: {:?}", e);
+        return ExitCode::FAILURE;
+    }
+    if let Err(e) = region.advance_to(1) {
+        eprintln!("ADVANCE_FAIL: {:?}", e);
+        return ExitCode::FAILURE;
+    }
+    let mut cp = region.make_checkpoint();
+    println!("CHECKPOINT_TAG={}", cp.proof.tag());
+    println!("UNSIGNED_BEFORE={}", !cp.is_signed());
+
+    // 3. 持有者 + 一个候选合签，证明直接写进检查点
+    let holder = match cluster.state().current_holder() {
+        Some(h) => h,
+        None => {
+            eprintln!("NO_HOLDER");
+            return ExitCode::FAILURE;
+        }
+    };
+    let peer = (1..=3)
+        .map(|i| cluster.identity_of(i).expect("identity"))
+        .find(|pk| *pk != holder)
+        .expect("cosigner");
+    let partials = vec![
+        cluster.partial_for(&holder, &cp).expect("holder partial"),
+        cluster.partial_for(&peer, &cp).expect("peer partial"),
+    ];
+    if let Err(e) = cluster.sign_checkpoint(&mut cp, &partials, 1) {
+        eprintln!("SIGN_FAIL: {}", e);
+        return ExitCode::FAILURE;
+    }
+    println!("CHECKPOINT_TAG_AFTER={}", cp.proof.tag());
+    println!("PROOF_PARTICIPANTS={}", match &cp.proof {
+        CheckpointProof::Bls { participants, .. } => participants.len(),
+        _ => 0,
+    });
+
+    // 4. 只凭检查点与创世验证
+    let standalone = verify_checkpoint_signature(&cp, &spec).is_ok();
+    println!("STANDALONE_VERIFY={}", standalone);
+
+    // 5. 篡改体：证明必须失效
+    let mut tampered = cp.clone();
+    tampered.state_root = [0x99; 32];
+    let tampered_rejected = verify_checkpoint_signature(&tampered, &spec).is_err();
+    println!("TAMPERED_BODY_REJECTED={}", tampered_rejected);
+
+    // 6. 换一套密钥签同一个体：公钥对不上创世锚点
+    let foreign = RootCluster::bootstrap(&[SEED_A_FOREIGN, [0x12; 32], [0x13; 32]], 2, [8; 32], 0, 1000)
+        .expect("foreign cluster");
+    let foreign_holder = foreign.state().current_holder().expect("holder");
+    let foreign_peer = (1..=3)
+        .map(|i| foreign.identity_of(i).expect("identity"))
+        .find(|pk| *pk != foreign_holder)
+        .expect("cosigner");
+    let foreign_partials = vec![
+        foreign.partial_for(&foreign_holder, &cp).expect("partial"),
+        foreign.partial_for(&foreign_peer, &cp).expect("partial"),
+    ];
+    let mut forged = cp.clone();
+    let foreign_sign_ok =
+        foreign.sign_checkpoint(&mut forged, &foreign_partials, 1).is_ok();
+    let foreign_rejected =
+        foreign_sign_ok && verify_checkpoint_signature(&forged, &spec).is_err();
+    println!("FOREIGN_KEY_REJECTED={}", foreign_rejected);
+
+    // 7. 只有一份份额：聚合本身就该失败
+    let solo = vec![cluster.partial_for(&holder, &cp).expect("partial")];
+    let mut under = cp.clone();
+    under.proof = CheckpointProof::Unsigned;
+    let subfloor_rejected = cluster.sign_checkpoint(&mut under, &solo, 1).is_err();
+    println!("SUBFLOOR_REJECTED={}", subfloor_rejected);
+
+    // 8. 落盘往返后仍可验证
+    let decoded = Checkpoint::from_bytes(&cp.canonical_bytes());
+    let roundtrip = decoded
+        .as_ref()
+        .map(|d| verify_checkpoint_signature(d, &spec).is_ok())
+        .unwrap_or(false);
+    println!("ROUNDTRIP_OK={}", roundtrip);
+
+    if !standalone
+        || !tampered_rejected
+        || !foreign_rejected
+        || !subfloor_rejected
+        || !roundtrip
+    {
+        eprintln!("THRESHOLDCP_CHECK_FAILED");
+        return ExitCode::FAILURE;
+    }
+    println!("THRESHOLDCP_OK");
+    ExitCode::SUCCESS
+}
+
+const SEED_A_FOREIGN: [u8; 32] = [0x11; 32];
 
 /// 十六进制解码。行协议里传输固定长度字节用。
 fn from_hex(text: &str) -> Option<Vec<u8>> {
@@ -1461,10 +1596,11 @@ fn main() -> ExitCode {
         Some("cluster") => cluster(),
         Some("dkg") => dkg(),
         Some("worldroot") => worldroot(),
+        Some("thresholdcp") => thresholdcp(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|bench>"
             );
             ExitCode::FAILURE
         }
