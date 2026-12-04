@@ -35,6 +35,7 @@ P0 的验收只有一条：删光本地状态后，从 `GenesisSpec + 检查点 
 | `wrp-root` | spec, crypto | 根租约、候选集、接管、双签证据 | 已实装（单区域世界级根） |
 | `wrp-threshold` | spec, bls12_381 | BLS12-381 m-of-n 签名、聚合、证明、**Feldman VSS DKG** | 已实装（DKG 取代可信分发） |
 | `wrp-verify` | spec, kernel, log | 检查点审计、欺诈证据、回滚点选择 | 已实装（证据自包含，无传播层） |
+| `wrp-sdk` | spec, kernel, crypto, log, seq | 世界定义、创世构造、定序接线、检查点/恢复、一致性判据 | 已实装（输入字母表固定） |
 | `wrp-p2p` | spec, verify, libp2p | 检查点与挑战的跨节点广播（TCP+Noise+Yamux+Gossipsub） | 已实装（单机环回；无 DHT/relay/NAT） |
 | `wrp-observer` | spec, kernel, log, verify | 入站检查点审计、证据构造、回滚点、幂等判定 | 已实装（需本地日志） |
 | `wrp-da` | spec, kernel, log | 自包含 bundle、多副本写入、可用性判定、重建 | 已实装（同机多目录） |
@@ -362,6 +363,45 @@ on_tick:
             mode = FrozenReadOnly                 // 不是"死亡"，但绝不自称存活
 ```
 
+### 5.9 接入一个新世界（SDK）
+
+外部开发者接入的最小路径，全部经由 `wrp-sdk`，**不改框架代码**：
+
+```
+1. 定义世界（数据，不是代码路径）
+   WorldDefinition::new("settlement", RulesIdentity::Native { name, version })
+       .with_seed(..).with_constants(..).with_roots(.., m, n)
+   → genesis() / genesis_id()
+
+2. 实现规则
+   impl RuleKernel for MyKernel { fn step(&self, state, inputs, tick) -> (State, StepReceipt) }
+
+3. 起世界
+   World::start(definition, Arc::new(kernel), SequencerConfig::default())
+   // start 会核对 kernel.genesis_id() == definition.genesis_id()，
+   // 拿错内核在这里就炸，而不是等到状态根对不上
+
+4. 跑脚本
+   world.submit(&signer, seq_no, payload)?;   // arrival = 当前 tick
+   world.pump()?;                             // 推进到 buffer_ticks + 1 之后
+
+5. 自检（对应 T-01/T-02）
+   conformance(&definition, factory, config, &script)?
+   → 两实例状态根/事件根一致、日志重放一致、检查点恢复一致
+```
+
+**为什么规则身份必须进创世**：否则两个种子相同、规则不同的世界会算出同一个 `GenesisId`，
+检查点、欺诈证据、世界根全部可以互相冒充。原生内核的规则身份是**声明**
+（`hash("native" + name + version)`），改代码不改版本号时 SDK 发现不了；
+要密码学绑定就用 `RulesIdentity::Wasm { module_hash }`。
+
+**输入字母表固定**：`Spawn/Move/Damage/Despawn` 是传输与冲突检测的公共面，
+SDK v1 不允许新增输入类型。新世界靠「对这些输入定义不同规则」接入。
+新增输入类型会改动 canonical 编码与全部历史向量，那种改动只能由框架统一做。
+
+参考实现：`examples/settlement`（只依赖 `wrp-sdk`，自带生长与实体间竞争规则，
+`cargo run -q -p wrp-example-settlement` 输出可逐字节 diff 的固定向量）。
+
 ## 6. 错误语义与 fail-safe
 
 | 错误 | 触发 | 行为 | 是否告警 |
@@ -432,13 +472,13 @@ on_tick:
 | T-34 | 观察者闭环 | 先建立可信基线，再抓伪造检查点：判定 fraud、回滚到基线高度、证据经网络广播、接收方独立复核为欺诈、可信高度未被假检查点推进 | `watch` |
 | T-31 | 数据可用性 | 3 份副本丢 1 份仍可读；坏副本被识别并跳过；健康份数低于法定值时明确拒绝服务；从幸存副本重建的状态根与检查点及实时状态一致 | `da` |
 | T-32 | 入站配额 | 40 条突发单窗口只放行配额值 4 条；超限逐条上报 Flood；单次突发只丢不断连；持续刷屏才断连；刷屏后新接入的正常节点照常送达 | `flood` |
+| T-33 | 外部接入 | 独立 crate 只依赖 `wrp-sdk` 即可接入新世界；两个进程输出逐字节一致；两实例状态根与事件根一致；日志重放与检查点恢复一致；示例世界的规则确实在改状态（非空转）；改规则常量即换创世 | `settlement` |
 
 **未实装（保留编号，不得删除）**
 
 | ID | 测试 | 断言 | 阻塞原因 |
 |---|---|---|---|
 | T-29 | 双签罚没执行 | 证据提交后实际扣减押金 | 证据可生成与验证；执行需要结算层或治理合约 |
-| T-33 | 外部接入 | 不改框架代码接入新世界并通过 T-01/T-02 | 缺 SDK |
 
 ## 9. Phase 0 完成情况与偏差
 
@@ -461,9 +501,11 @@ on_tick:
 | P0.14 `wrp-observer` | 观察者判定、幂等与回滚、证据广播 | 完成 | 6 项测试，T-34 |
 | P0.15 `wrp-da` | 自包含 bundle、多副本、法定份数、重建 | 完成 | 12 项测试，T-31 |
 | P0.16 `wrp-p2p` 入站配额 | 对端/全局两级窗口、三级裁决、断连升级 | 完成 | 9 项单元 + 3 项真实 TCP，T-32 |
-| P0.17 验收 CLI | 24 个子命令 | 完成 | 32 项验收测试 |
+| P0.17 `wrp-sdk` | 世界定义、World 接线、conformance 判据 | 完成 | 7 项测试 |
+| P0.18 外部示例世界 | `examples/settlement`，只依赖 SDK | 完成 | 4 项测试，T-33 |
+| P0.19 验收 CLI | 24 个子命令 | 完成 | 32 项验收测试 |
 
-合计 **290 项测试，0 失败**。
+合计 **301 项测试，0 失败**（含外部示例世界）。
 
 ### 9.1 实装偏差记录（必须显式，不许淡化）
 
@@ -560,6 +602,14 @@ on_tick:
     peer score 仍用默认值，本层是接收侧硬上限，不影响转发决策。
     断连不做黑名单（对端可立即重连）；单条消息上限 1 MiB，
     挑战携带整段日志，历史一长就会撞到这个天花板。
+
+21. **SDK 的规则身份对原生内核只是「声明」**（ADR-031）。`RulesIdentity::Native` 把
+    `name + version` 哈希进创世，因此改名或升版本会换世界；但**改了内核代码却不改版本号，
+    `GenesisId` 不变**，SDK 无从发现。要密码学绑定只能用 `RulesIdentity::Wasm`（模块哈希）。
+    另外 `conformance()` 只证明「两次运行一致」，不证明内核是纯的：
+    读时钟但每次返回同值的内核会通过。
+    输入字母表（`Spawn/Move/Damage/Despawn`）在 SDK v1 内固定，新增类型必须由框架统一做——
+    它会改动 canonical 编码与全部历史向量。
 
 ### 9.2 下一阶段入口条件
 

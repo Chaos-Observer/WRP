@@ -14,7 +14,9 @@ members = [
     "crates/wrp-da",
     "crates/wrp-region",
     "crates/wrp-net",
+    "crates/wrp-sdk",
     "crates/wrp-cli",
+    "examples/settlement",
 ]
 resolver = "2"
 

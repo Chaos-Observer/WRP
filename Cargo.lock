@@ -4735,6 +4735,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wrp-example-settlement"
+version = "0.1.0"
+dependencies = [
+ "wrp-sdk",
+]
+
+[[package]]
 name = "wrp-kernel"
 version = "0.1.0"
 dependencies = [
@@ -4796,6 +4803,17 @@ dependencies = [
  "wrp-crypto",
  "wrp-spec",
  "wrp-threshold",
+]
+
+[[package]]
+name = "wrp-sdk"
+version = "0.1.0"
+dependencies = [
+ "wrp-crypto",
+ "wrp-kernel",
+ "wrp-log",
+ "wrp-seq",
+ "wrp-spec",
 ]
 
 [[package]]

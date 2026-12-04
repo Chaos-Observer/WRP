@@ -1,0 +1,16 @@
+[package]
+name = "wrp-example-settlement"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "示例世界：只依赖 wrp-sdk 接入的聚落世界（T-33 外部接入证据）"
+
+[[bin]]
+name = "settlement"
+path = "src/main.rs"
+
+[dependencies]
+# 刻意只有一个依赖。若这里出现 wrp-kernel / wrp-seq / wrp-log，
+# 就说明「接入新世界」又需要碰框架内部了，T-33 的结论也就不成立。
+wrp-sdk = { path = "../../crates/wrp-sdk" }
