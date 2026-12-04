@@ -923,3 +923,61 @@ fn t31_data_survives_replica_loss_and_refuses_below_quorum() {
 
     assert!(text.contains("DA_OK"), "{}", text);
 }
+
+// ---------------------------------------------------------------- T-32
+
+#[test]
+fn t32_a_flood_is_capped_but_never_takes_out_honest_peers() {
+    let text = run_ok("flood");
+
+    // 40 条狂发，单窗口内只放行配额值 4 条
+    assert_eq!(require(&text, "FLOOD_PUBLISHED="), "40", "{}", text);
+    assert_eq!(
+        require(&text, "VICTIM_DELIVERED="),
+        "4",
+        "单窗口放行数必须等于配额，多一条都算没限住：{}",
+        text
+    );
+
+    // 超配额的部分必须被显式上报，而不是静默吞掉。
+    // 注意：这里**不能**断言确切条数——第二阶段一旦断连，剩余消息不再到达，
+    // 计数随时序在 32~34 之间浮动。写死数字等于给自己埋一条偶发失败。
+    let flooded: usize = require(&text, "VICTIM_FLOODED=").parse().expect("number");
+    assert!(flooded >= 10, "必须产生足量 Flood 事件，否则等于没有观测点：{}", text);
+    let dropped: usize = require(&text, "VICTIM_DROPPED_TOTAL=").parse().expect("number");
+    assert!(
+        dropped >= flooded,
+        "累计丢弃数不能少于收到的 Flood 事件数：{} 丢弃 vs {} 事件\n{}",
+        dropped,
+        flooded,
+        text
+    );
+
+    // 单次突发只丢不断连：惩罚的是持续速率，不是瞬时总量
+    assert_eq!(
+        require(&text, "VICTIM_DISCONNECTED_IN_BURST="),
+        "false",
+        "一次合法突发的后果只能是丢包，不能是断连：{}",
+        text
+    );
+
+    // 持续超限才升级为断连
+    assert_eq!(
+        require(&text, "VICTIM_DISCONNECTED_UNDER_SUSTAINED="),
+        "true",
+        "持续刷屏必须被断连，否则只能一直消耗：{}",
+        text
+    );
+
+    // 最容易被写错的一条：限流把正常人也挡了
+    assert_eq!(
+        require(&text, "HONEST_DELIVERED_AFTER_FLOOD="),
+        "true",
+        "刷屏之后新接入的正常节点必须照常送达：{}",
+        text
+    );
+
+    assert_eq!(require(&text, "CAP_ENFORCED="), "true", "{}", text);
+    assert_eq!(require(&text, "FLOOD_REPORTED="), "true", "{}", text);
+    assert!(text.contains("FLOOD_OK"), "{}", text);
+}

@@ -4,25 +4,35 @@
 //!
 //! - 传输：TCP + Noise（加密与对端认证）+ Yamux
 //! - 传播：Gossipsub，两条 topic —— 区域检查点、世界挑战
-//! - 不做：DHT、relay、NAT 打洞、peer discovery、连接管理策略、限流
+//! - 接收侧：解码前两级配额（对端 / 全局），超限丢弃并上报
+//! - 不做：DHT、relay、NAT 打洞、peer discovery、连接管理策略、持久黑名单
 //!
 //! 这些不是「忘了」，是**故意留在外面**：先证明「检查点与证据能跨进程到达对端」，
 //! 再谈发现与穿透。把 NAT 和 DHT 一起塞进来，出问题时无法判断是传播错了还是路由错了。
 //!
 //! ## 入站校验
 //!
-//! 网络输入一律不可信，收到后先做三件事，任一不符即丢弃并报告原因：
+//! 网络输入一律不可信，收到后按顺序做四件事，任一不符即丢弃并报告原因：
 //!
-//! 1. 线上信封解码（magic/version/kind/长度）
-//! 2. 创世必须与本地一致（防止跨世界注入）
-//! 3. 检查点的区域必须与 topic 声明的区域一致
+//! 1. 配额判定（**先于解码**，见下节）
+//! 2. 线上信封解码（magic/version/kind/长度）
+//! 3. 创世必须与本地一致（防止跨世界注入）
+//! 4. 检查点的区域必须与 topic 声明的区域一致
+//!
+//! ## 入站配额（T-32）
+//!
+//! 解码之前先按对端与全局两级计数（见 [`limit`]）。刷屏的成本几乎全在解码与审计，
+//! 先解码再判配额等于让攻击者免费消耗一次 CPU。超限丢弃并上报，连续超限才断连。
 //!
 //! ## 诚实边界
 //!
 //! - 单机环回已验证；**跨 NAT / 跨公网未验证**，也没做地址发现。
-//! - Gossipsub 的 peer score 用默认值；恶意节点刷消息的防护未做（T-32）。
+//! - 配额是**固定窗口**，窗口边界处最多放过 2 倍瞬时量；不是令牌桶。
+//! - Gossipsub 的 peer score 仍用默认值（未配置 topic 权重）。
+//!   本层配额是应用级硬上限，与 peer score 互补：score 影响转发，配额影响接收。
 //! - 消息只做传输，不做持久化；对端离线就收不到。
 
+pub mod limit;
 pub mod wire;
 
 use std::time::Duration;
@@ -36,6 +46,7 @@ use libp2p::{
 pub use libp2p::Multiaddr;
 use wrp_spec::{GenesisId, RegionId};
 
+pub use limit::{DropReason, FloodGuard, RateLimits, Verdict};
 pub use wire::{Message, WireError};
 
 #[derive(Clone, Copy, Debug)]
@@ -44,15 +55,38 @@ pub struct Config {
     pub region_id: RegionId,
     /// Gossipsub 心跳。测试里调到 100ms，生产默认 1s。
     pub heartbeat: Duration,
+    /// 单条线上消息的上限。显式设置，不用库的隐式默认值。
+    ///
+    /// 挑战携带整段日志，尺寸随高度线性增长，**这里是硬天花板**：
+    /// 超过它的挑战发不出去，也收不进来。真实部署换「切片 + DA 引用」后才谈得上大历史。
+    pub max_transmit_size: usize,
+    /// 入站配额。
+    pub limits: RateLimits,
 }
 
 impl Config {
     pub fn new(genesis_id: GenesisId, region_id: RegionId) -> Self {
-        Self { genesis_id, region_id, heartbeat: Duration::from_secs(1) }
+        Self {
+            genesis_id,
+            region_id,
+            heartbeat: Duration::from_secs(1),
+            max_transmit_size: 1024 * 1024,
+            limits: RateLimits::default(),
+        }
     }
 
     pub fn with_heartbeat(mut self, heartbeat: Duration) -> Self {
         self.heartbeat = heartbeat;
+        self
+    }
+
+    pub fn with_limits(mut self, limits: RateLimits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    pub fn with_max_transmit_size(mut self, bytes: usize) -> Self {
+        self.max_transmit_size = bytes;
         self
     }
 }
@@ -89,6 +123,16 @@ pub enum NodeEvent {
     Message(Box<Message>),
     /// 入站消息被拒。**不中断连接**——一条坏消息不该打断整个节点。
     Rejected(String),
+    /// 入站消息超配额，已丢弃。
+    ///
+    /// 这是**安全信号**，不是噪声：调用方据此可以记日志、告警或把对端加入黑名单。
+    /// 它和 `Rejected` 分开，因为原因不同——`Rejected` 是内容不对，`Flood` 是速率不对。
+    Flood {
+        peer: PeerId,
+        reason: DropReason,
+        /// 本条之后是否已断连。
+        disconnected: bool,
+    },
 }
 
 #[derive(NetworkBehaviour)]
@@ -113,6 +157,7 @@ pub struct Node {
     config: Config,
     region_topic: gossipsub::IdentTopic,
     challenge_topic: gossipsub::IdentTopic,
+    guard: FloodGuard,
 }
 
 impl Node {
@@ -129,6 +174,7 @@ impl Node {
         let gs_config = gossipsub::ConfigBuilder::default()
             .heartbeat_interval(config.heartbeat)
             .validation_mode(gossipsub::ValidationMode::Strict)
+            .max_transmit_size(config.max_transmit_size)
             .build()
             .map_err(|e| P2pError::Build(e.to_string()))?;
 
@@ -150,7 +196,13 @@ impl Node {
             .map_err(|e| P2pError::Build(e.to_string()))?
             .build();
 
-        Ok(Self { swarm, config, region_topic, challenge_topic })
+        Ok(Self {
+            swarm,
+            config,
+            region_topic,
+            challenge_topic,
+            guard: FloodGuard::new(config.limits),
+        })
     }
 
     /// 用确定性种子生成节点身份。同一 seed 在网络里 PeerId 稳定。
@@ -166,6 +218,11 @@ impl Node {
 
     pub fn genesis_id(&self) -> GenesisId {
         self.config.genesis_id
+    }
+
+    /// 累计因超配额丢弃的入站条数。观测用，不参与判定。
+    pub fn dropped_total(&self) -> u64 {
+        self.guard.dropped_total()
     }
 
     /// 开始监听，返回实际地址（用 `/tcp/0` 时由系统分配端口）。
@@ -239,13 +296,34 @@ impl Node {
                 SwarmEvent::Behaviour(BehaviourEvent::Gossipsub(gossipsub::Event::Message {
                     message,
                     ..
-                })) => match wire::decode(&message.data) {
-                    Err(e) => return Some(NodeEvent::Rejected(e.to_string())),
-                    Ok(msg) => match self.validate(&msg) {
-                        Ok(()) => return Some(NodeEvent::Message(Box::new(msg))),
+                })) => {
+                    // 配额判定必须在解码**之前**：解码与审计是攻击者想让我们付的成本。
+                    let Some(peer) = message.source else {
+                        return Some(NodeEvent::Rejected("unsigned message".into()));
+                    };
+                    match self.guard.record(peer, message.data.len(), std::time::Instant::now()) {
+                        Verdict::Allow => {}
+                        verdict => {
+                            let reason = match verdict {
+                                Verdict::Drop(r) | Verdict::DropAndDisconnect(r) => r,
+                                Verdict::Allow => unreachable!("handled above"),
+                            };
+                            let mut disconnected = false;
+                            if matches!(verdict, Verdict::DropAndDisconnect(_)) {
+                                // 断连失败不算错误：对端可能已经自行断开。
+                                disconnected = self.swarm.disconnect_peer_id(peer).is_ok();
+                            }
+                            return Some(NodeEvent::Flood { peer, reason, disconnected });
+                        }
+                    }
+                    match wire::decode(&message.data) {
                         Err(e) => return Some(NodeEvent::Rejected(e.to_string())),
-                    },
-                },
+                        Ok(msg) => match self.validate(&msg) {
+                            Ok(()) => return Some(NodeEvent::Message(Box::new(msg))),
+                            Err(e) => return Some(NodeEvent::Rejected(e.to_string())),
+                        },
+                    }
+                }
                 _ => continue,
             }
         }
@@ -484,6 +562,186 @@ mod tests {
             received.contains(&want),
             "欺诈证据必须能跨节点传播，实际收到 {:?}",
             received
+        );
+    }
+
+    // ------------------------------------------------------------ 配额（T-32）
+
+    /// 造一堆**内容互不相同**的检查点。gossipsub 按内容哈希去重，
+    /// 用同一个对象刷屏会在传播层就被合并，测不到本层配额。
+    fn distinct_checkpoints(log: &EventLog, count: u64) -> Vec<Message> {
+        let last = log.last_tick().unwrap_or(0);
+        (0..count)
+            .map(|k| {
+                Message::Checkpoint(Checkpoint {
+                    version: Checkpoint::VERSION,
+                    height: 1_000 + k,
+                    genesis_id: log.genesis_id,
+                    region_id: log.region_id,
+                    state_root: [0x5a; 32],
+                    event_root: log.event_root_until(last),
+                    region_directory_root: [0u8; 32],
+                    prev_checkpoint: [0u8; 32],
+                    proof: CheckpointProof::Unsigned,
+                })
+            })
+            .collect()
+    }
+
+    async fn limited_pair(limits: RateLimits) -> (Node, Node, EventLog) {
+        let (log, _, _) = EventLog::demo_scenario();
+        let cfg = config(log.genesis_id, log.region_id).with_limits(limits);
+        let mut victim = Node::from_seed([0x51; 32], cfg).expect("victim");
+        let mut attacker = Node::from_seed([0x52; 32], cfg).expect("attacker");
+        victim.subscribe().expect("subscribe");
+        attacker.subscribe().expect("subscribe");
+        let addr = victim.listen(loopback(0)).await.expect("listen");
+        attacker
+            .dial(with_peer(addr, victim.peer_id()))
+            .await
+            .expect("dial");
+        let _ = pump(&mut attacker, &mut victim, Duration::from_millis(400)).await;
+        (victim, attacker, log)
+    }
+
+    struct Tally {
+        delivered: usize,
+        flooded: usize,
+        disconnected: bool,
+    }
+
+    fn tally(events: Vec<NodeEvent>) -> Tally {
+        let mut t = Tally { delivered: 0, flooded: 0, disconnected: false };
+        for e in events {
+            match e {
+                NodeEvent::Message(_) => t.delivered += 1,
+                NodeEvent::Flood { disconnected, .. } => {
+                    t.flooded += 1;
+                    t.disconnected |= disconnected;
+                }
+                _ => {}
+            }
+        }
+        t
+    }
+
+    #[tokio::test]
+    async fn a_flood_is_capped_hard_within_one_window() {
+        // 窗口设得远大于测试时长，保证 40 条全落在同一个窗口里，
+        // 这样「上限」才是可以被断言的确切数字，而不是一个随时序漂移的估计。
+        let limits = RateLimits {
+            window: Duration::from_secs(30),
+            max_messages_per_peer: 4,
+            max_bytes_per_peer: 1 << 20,
+            max_messages_total: 10_000,
+            max_bytes_total: 64 << 20,
+            strikes_before_disconnect: 1_000,
+        };
+        let (mut victim, mut attacker, log) = limited_pair(limits).await;
+        let flood = distinct_checkpoints(&log, 40);
+
+        let mut t = Tally { delivered: 0, flooded: 0, disconnected: false };
+        for chunk in flood.chunks(5) {
+            for m in chunk {
+                let _ = attacker.publish(m);
+            }
+            let (_, events) = tokio::join!(
+                attacker.drive_events_for(Duration::from_millis(80)),
+                victim.drive_events_for(Duration::from_millis(80))
+            );
+            let part = tally(events);
+            t.delivered += part.delivered;
+            t.flooded += part.flooded;
+            t.disconnected |= part.disconnected;
+        }
+        let _ = pump(&mut attacker, &mut victim, Duration::from_millis(300)).await;
+
+        assert!(t.delivered >= 1, "配额不该把合法流量也封死");
+        assert!(
+            t.delivered <= 4,
+            "单窗口内放行数必须不超过配额 4，实际 {}",
+            t.delivered
+        );
+        assert!(
+            t.flooded >= 30,
+            "超配额的部分必须被显式上报，实际只有 {} 条",
+            t.flooded
+        );
+        assert_eq!(victim.dropped_total() as usize, t.flooded, "丢弃计数必须与事件数一致");
+    }
+
+    #[tokio::test]
+    async fn traffic_resumes_after_the_window_rolls() {
+        // 这里要证明的是「配额是速率限制，不是永久封禁」。
+        let limits = RateLimits {
+            window: Duration::from_millis(200),
+            max_messages_per_peer: 2,
+            max_bytes_per_peer: 1 << 20,
+            max_messages_total: 10_000,
+            max_bytes_total: 64 << 20,
+            strikes_before_disconnect: 1_000,
+        };
+        let (mut victim, mut attacker, log) = limited_pair(limits).await;
+        let flood = distinct_checkpoints(&log, 20);
+
+        for m in &flood {
+            let _ = attacker.publish(m);
+        }
+        let burst = tally(
+            tokio::join!(
+                attacker.drive_events_for(Duration::from_millis(250)),
+                victim.drive_events_for(Duration::from_millis(250))
+            )
+            .1,
+        );
+        assert!(burst.flooded > 0, "这一轮必须触发配额，否则测试没有意义");
+
+        // 等窗口滚过，再发一条：必须能收到。
+        let _ = pump(&mut attacker, &mut victim, Duration::from_millis(300)).await;
+        let tail = flood.last().expect("non-empty").clone();
+        let mut received = false;
+        for _ in 0..20 {
+            let _ = attacker.publish(&tail);
+            let events = pump(&mut attacker, &mut victim, FAST).await;
+            if events.contains(&tail) {
+                received = true;
+                break;
+            }
+        }
+        assert!(received, "新窗口必须恢复放行，否则配额就变成永久封禁");
+    }
+
+    #[tokio::test]
+    async fn a_persistent_flooder_is_disconnected() {
+        let limits = RateLimits {
+            window: Duration::from_millis(120),
+            max_messages_per_peer: 2,
+            max_bytes_per_peer: 1 << 20,
+            max_messages_total: 10_000,
+            max_bytes_total: 64 << 20,
+            strikes_before_disconnect: 2,
+        };
+        let (mut victim, mut attacker, log) = limited_pair(limits).await;
+        let flood = distinct_checkpoints(&log, 60);
+
+        let mut disconnected = false;
+        for chunk in flood.chunks(6) {
+            for m in chunk {
+                let _ = attacker.publish(m);
+            }
+            let events = tokio::join!(
+                attacker.drive_events_for(Duration::from_millis(140)),
+                victim.drive_events_for(Duration::from_millis(140))
+            )
+            .1;
+            disconnected |= tally(events).disconnected;
+            if disconnected {
+                break;
+            }
+        }
+        assert!(
+            disconnected,
+            "连续多个窗口超限的对端必须被断连，不能留着持续消耗"
         );
     }
 }

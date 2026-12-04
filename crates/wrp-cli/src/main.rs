@@ -1626,6 +1626,207 @@ fn p2p(args: &[String]) -> ExitCode {
     }
 }
 
+/// 刷屏防护演示：一个节点狂发，受害节点限流并在持续超限后断连，
+/// 随后**新接入的正常节点**必须照常送达。
+///
+/// 为什么最后一句是关键：限流写错的典型后果不是「没防住」，而是「把正常人也挡了」。
+/// 只断言「刷屏被压住」等于只验证了一半。
+fn flood() -> ExitCode {
+    use std::time::Duration;
+    use wrp_p2p::{Config as P2pConfig, Message as P2pMessage, Node, RateLimits};
+
+    const PER_PEER: u32 = 4;
+    const BURST: u64 = 40;
+
+    let (log, _state, _kernel) = EventLog::demo_scenario();
+    let limits = RateLimits {
+        window: Duration::from_millis(250),
+        max_messages_per_peer: PER_PEER,
+        max_bytes_per_peer: 1 << 20,
+        max_messages_total: 10_000,
+        max_bytes_total: 64 << 20,
+        strikes_before_disconnect: 2,
+    };
+    let cfg = P2pConfig::new(log.genesis_id, log.region_id)
+        .with_heartbeat(Duration::from_millis(100))
+        .with_limits(limits);
+
+    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("RUNTIME_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+
+    runtime.block_on(async move {
+        let last = log.last_tick().unwrap_or(0);
+        let cp_at = |height: u64| Checkpoint {
+            version: Checkpoint::VERSION,
+            height,
+            genesis_id: log.genesis_id,
+            region_id: log.region_id,
+            state_root: [0x5a; 32],
+            event_root: log.event_root_until(last),
+            region_directory_root: [0u8; 32],
+            prev_checkpoint: [0u8; 32],
+            proof: CheckpointProof::Unsigned,
+        };
+
+        let mut victim = match Node::from_seed([0x61; 32], cfg) {
+            Ok(n) => n,
+            Err(e) => {
+                eprintln!("NODE_FAIL: {}", e);
+                return ExitCode::FAILURE;
+            }
+        };
+        let mut attacker = match Node::from_seed([0x62; 32], cfg) {
+            Ok(n) => n,
+            Err(e) => {
+                eprintln!("NODE_FAIL: {}", e);
+                return ExitCode::FAILURE;
+            }
+        };
+        if victim.subscribe().is_err() || attacker.subscribe().is_err() {
+            eprintln!("SUBSCRIBE_FAIL");
+            return ExitCode::FAILURE;
+        }
+        let addr = match victim.listen(wrp_p2p::loopback(0)).await {
+            Ok(a) => a,
+            Err(e) => {
+                eprintln!("LISTEN_FAIL: {}", e);
+                return ExitCode::FAILURE;
+            }
+        };
+        if let Err(e) = attacker
+            .dial(wrp_p2p::with_peer(addr.clone(), victim.peer_id()))
+            .await
+        {
+            eprintln!("DIAL_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+        let _ = tokio::join!(
+            attacker.drive_for(Duration::from_millis(600)),
+            victim.drive_for(Duration::from_millis(600))
+        );
+
+        // ---- 阶段 1：一次性突发 -------------------------------------------------
+        // 40 条互不相同的检查点（同内容会被 gossipsub 自己去重，测不到本层配额）
+        let burst: Vec<P2pMessage> = (0..BURST)
+            .map(|k| P2pMessage::Checkpoint(cp_at(1_000 + k)))
+            .collect();
+        println!("FLOOD_PUBLISHED={}", burst.len());
+
+        let (mut delivered, mut flooded, mut disconnected) = (0usize, 0usize, false);
+        // 一次全发出去，只在**一个** 150ms 的窗口内 pump：
+        // 这才是「单次突发」，用来证明突发只丢不断连。
+        for m in &burst {
+            let _ = attacker.publish(m);
+        }
+        {
+            let events = tokio::join!(
+                attacker.drive_events_for(Duration::from_millis(150)),
+                victim.drive_events_for(Duration::from_millis(150))
+            )
+            .1;
+            for e in events {
+                match e {
+                    wrp_p2p::NodeEvent::Message(_) => delivered += 1,
+                    wrp_p2p::NodeEvent::Flood { disconnected: d, .. } => {
+                        flooded += 1;
+                        disconnected |= d;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        println!("VICTIM_DELIVERED={}", delivered);
+        println!("VICTIM_FLOODED={}", flooded);
+        println!("VICTIM_DISCONNECTED_IN_BURST={}", disconnected);
+
+        // ---- 阶段 2：持续刷屏 → 连续两个窗口超限后断连 -------------------------
+        // 阶段 1 的突发只落在 1~2 个窗口里，按设计不该断连；要断连必须持续。
+        let mut disconnected = false;
+        for round in 0..8u64 {
+            for k in 0..8u64 {
+                let _ = attacker.publish(&P2pMessage::Checkpoint(cp_at(2_000 + round * 8 + k)));
+            }
+            let events = tokio::join!(
+                attacker.drive_events_for(Duration::from_millis(120)),
+                victim.drive_events_for(Duration::from_millis(120))
+            )
+            .1;
+            for e in events {
+                if let wrp_p2p::NodeEvent::Flood { disconnected: d, .. } = e {
+                    disconnected |= d;
+                }
+            }
+            if disconnected {
+                break;
+            }
+        }
+        println!("VICTIM_DISCONNECTED_UNDER_SUSTAINED={}", disconnected);
+
+        // ---- 阶段 3：新来的正常节点必须照常送达 --------------------------------
+        let mut honest = match Node::from_seed([0x63; 32], cfg) {
+            Ok(n) => n,
+            Err(e) => {
+                eprintln!("NODE_FAIL: {}", e);
+                return ExitCode::FAILURE;
+            }
+        };
+        if honest.subscribe().is_err() {
+            eprintln!("SUBSCRIBE_FAIL");
+            return ExitCode::FAILURE;
+        }
+        if let Err(e) = honest
+            .dial(wrp_p2p::with_peer(addr, victim.peer_id()))
+            .await
+        {
+            eprintln!("DIAL_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+        let _ = tokio::join!(
+            honest.drive_for(Duration::from_millis(600)),
+            victim.drive_for(Duration::from_millis(600))
+        );
+
+        let honest_cp = P2pMessage::Checkpoint(cp_at(7_777));
+        let mut honest_delivered = false;
+        for _ in 0..25 {
+            let _ = honest.publish(&honest_cp);
+            let events = tokio::join!(
+                honest.drive_events_for(Duration::from_millis(100)),
+                victim.drive_events_for(Duration::from_millis(100))
+            )
+            .1;
+            if events
+                .into_iter()
+                .any(|e| matches!(e, wrp_p2p::NodeEvent::Message(m) if *m == honest_cp))
+            {
+                honest_delivered = true;
+                break;
+            }
+        }
+        println!("HONEST_DELIVERED_AFTER_FLOOD={}", honest_delivered);
+        println!("VICTIM_DROPPED_TOTAL={}", victim.dropped_total());
+
+        // 判据：刷屏被压住（放行数远小于发布数）、确实上报了丢弃、
+        // 且正常节点没有被连坐。
+        let capped = delivered < BURST as usize;
+        let reported = flooded > 0;
+        println!("CAP_ENFORCED={}", capped);
+        println!("FLOOD_REPORTED={}", reported);
+
+        if !capped || !reported || !honest_delivered {
+            eprintln!("FLOOD_CHECK_FAILED");
+            return ExitCode::FAILURE;
+        }
+        println!("FLOOD_OK");
+        ExitCode::SUCCESS
+    })
+}
+
 /// 观察者闭环：收到假检查点 → 审计 → 广播证据 → 对方独立复核。
 fn watch() -> ExitCode {
     use std::time::Duration;
@@ -2309,10 +2510,11 @@ fn main() -> ExitCode {
         Some("p2p") => p2p(&args),
         Some("watch") => watch(),
         Some("da") => da(),
+        Some("flood") => flood(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|da|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|da|flood|bench>"
             );
             ExitCode::FAILURE
         }
