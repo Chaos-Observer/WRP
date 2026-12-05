@@ -1888,13 +1888,45 @@ fn slash() -> ExitCode {
 
     println!("TOTAL_SLASHED={}", settlement.ledger().total_slashed());
 
+    // ---- 7. 持久化：重启后账本与去重表都要还在 ----------------------------
+    let mut path = std::env::temp_dir();
+    path.push(format!("wrp-slash-{}.ledger", std::process::id()));
+    if let Err(e) = settlement.ledger().save(&path) {
+        eprintln!("LEDGER_SAVE_FAIL: {}", e);
+        return ExitCode::FAILURE;
+    }
+    let reloaded = match wrp_settle::Ledger::load(&path) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("LEDGER_LOAD_FAIL: {}", e);
+            let _ = std::fs::remove_file(&path);
+            return ExitCode::FAILURE;
+        }
+    };
+    let _ = std::fs::remove_file(&path);
+
+    println!("LEDGER_RELOADED_ROGUE={}", reloaded.balance(&rogue_signer.public_key()));
+    println!("LEDGER_RELOADED_HONEST={}", reloaded.balance(&honest_signer.public_key()));
+    println!("LEDGER_RELOADED_TOTAL={}", reloaded.total_slashed());
+    println!("LEDGER_RELOADED_SETTLED={}", reloaded.settled_count());
+    let mut reloaded = reloaded;
+    let replay_out = reloaded.apply(&r2);
+    let reloaded_double_rejected = matches!(replay_out, SlashOutcome::AlreadySettled { .. });
+    println!("RELOADED_DOUBLE_REJECTED={}", reloaded_double_rejected);
+    println!(
+        "RELOADED_ROGUE_AFTER_REPLAY={}",
+        reloaded.balance(&rogue_signer.public_key())
+    );
+
     let ok = r2.verdict.is_fraud()
         && taken == 500
         && ds_taken == 250
         && double_rejected
         && settlement.ledger().balance(&honest_signer.public_key()) == STAKE
         && matches!(o4, SlashOutcome::NothingToTake { .. })
-        && matches!(o5, SlashOutcome::NothingToTake { .. });
+        && matches!(o5, SlashOutcome::NothingToTake { .. })
+        && reloaded_double_rejected
+        && reloaded.balance(&rogue_signer.public_key()) == 250;
     if !ok {
         eprintln!("SLASH_CHECK_FAILED");
         return ExitCode::FAILURE;

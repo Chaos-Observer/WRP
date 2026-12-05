@@ -1022,3 +1022,25 @@ fn t35_slashing_punishes_the_liar_and_never_the_accuser() {
     assert_eq!(require(&text, "TOTAL_SLASHED="), "750", "{}", text);
     assert!(text.contains("SLASH_OK"), "{}", text);
 }
+
+// ---------------------------------------------------------------- T-36
+
+#[test]
+fn t36_ledger_survives_restart_and_still_rejects_duplicates() {
+    let text = run_ok("slash");
+
+    // 落盘再读回：余额、总额、已结算记录都必须一致
+    assert_eq!(require(&text, "LEDGER_RELOADED_ROGUE="), "250", "{}", text);
+    assert_eq!(require(&text, "LEDGER_RELOADED_HONEST="), "1000", "{}", text);
+    assert_eq!(require(&text, "LEDGER_RELOADED_TOTAL="), "750", "{}", text);
+    assert_eq!(
+        require(&text, "LEDGER_RELOADED_SETTLED="),
+        "2",
+        "两笔罪行（说谎 + 双签）都要落盘：{}",
+        text
+    );
+
+    // 关键：去重表必须跟着账本一起持久化，否则重启后同一份证据会再扣一次
+    assert_eq!(require(&text, "RELOADED_DOUBLE_REJECTED="), "true", "{}", text);
+    assert_eq!(require(&text, "RELOADED_ROGUE_AFTER_REPLAY="), "250", "{}", text);
+}

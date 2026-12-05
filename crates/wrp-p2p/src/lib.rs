@@ -35,6 +35,7 @@
 pub mod limit;
 pub mod wire;
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -155,7 +156,9 @@ impl From<gossipsub::Event> for BehaviourEvent {
 pub struct Node {
     swarm: Swarm<Behaviour>,
     config: Config,
-    region_topic: gossipsub::IdentTopic,
+    /// 已订阅的区域。入站校验按**订阅集合**判断，而不是只认 `config.region_id`：
+    /// 一个节点托管多个区域是常态，只认一个区域会让其余区域的检查点全被拒。
+    regions: BTreeSet<RegionId>,
     challenge_topic: gossipsub::IdentTopic,
     guard: FloodGuard,
 }
@@ -164,10 +167,6 @@ impl Node {
     pub fn new(key: Keypair, config: Config) -> Result<Self, P2pError> {
         // topic 名由 spec 统一给出：传输层与决策层（wrp-net）必须看到同一个名字，
         // 否则两边各自演化，最后「订阅的」和「发布的」不是同一件东西。
-        let region_topic = gossipsub::IdentTopic::new(wrp_spec::topic::region_checkpoint(
-            &config.genesis_id,
-            config.region_id,
-        ));
         let challenge_topic =
             gossipsub::IdentTopic::new(wrp_spec::topic::challenge(&config.genesis_id));
 
@@ -199,7 +198,7 @@ impl Node {
         Ok(Self {
             swarm,
             config,
-            region_topic,
+            regions: BTreeSet::new(),
             challenge_topic,
             guard: FloodGuard::new(config.limits),
         })
@@ -241,18 +240,38 @@ impl Node {
         }
     }
 
+    /// 订阅 `config.region_id` 与世界挑战 topic。
     pub fn subscribe(&mut self) -> Result<(), P2pError> {
-        self.swarm
-            .behaviour_mut()
-            .gossipsub
-            .subscribe(&self.region_topic)
-            .map_err(|e| P2pError::Publish(e.to_string()))?;
+        let region = self.config.region_id;
+        self.subscribe_region(region)?;
         self.swarm
             .behaviour_mut()
             .gossipsub
             .subscribe(&self.challenge_topic)
             .map_err(|e| P2pError::Publish(e.to_string()))?;
         Ok(())
+    }
+
+    /// 追加订阅一个区域。托管多区域的节点用它，而不是为每个区域起一个进程。
+    ///
+    /// 重复订阅是幂等的：gossipsub 自己会去重，这里也只在集合里记一次。
+    pub fn subscribe_region(&mut self, region: RegionId) -> Result<(), P2pError> {
+        let topic = gossipsub::IdentTopic::new(wrp_spec::topic::region_checkpoint(
+            &self.config.genesis_id,
+            region,
+        ));
+        self.swarm
+            .behaviour_mut()
+            .gossipsub
+            .subscribe(&topic)
+            .map_err(|e| P2pError::Publish(e.to_string()))?;
+        self.regions.insert(region);
+        Ok(())
+    }
+
+    /// 已订阅的区域（入站校验的依据）。
+    pub fn subscribed_regions(&self) -> Vec<RegionId> {
+        self.regions.iter().copied().collect()
     }
 
     pub async fn dial(&mut self, addr: Multiaddr) -> Result<(), P2pError> {
@@ -271,14 +290,22 @@ impl Node {
     }
 
     pub fn publish(&mut self, message: &Message) -> Result<(), P2pError> {
+        // topic 由**消息自己**决定，不由节点配置决定：
+        // 一个节点可能同时服务多个区域，用固定 topic 会把别的区域的检查点发错地方。
         let (topic, bytes) = match message {
-            Message::Checkpoint(cp) => (&self.region_topic, wire::encode_checkpoint(cp)),
-            Message::Challenge(ch) => (&self.challenge_topic, wire::encode_challenge(ch)),
+            Message::Checkpoint(cp) => (
+                gossipsub::IdentTopic::new(wrp_spec::topic::region_checkpoint(
+                    &self.config.genesis_id,
+                    cp.region_id,
+                )),
+                wire::encode_checkpoint(cp),
+            ),
+            Message::Challenge(ch) => (self.challenge_topic.clone(), wire::encode_challenge(ch)),
         };
         self.swarm
             .behaviour_mut()
             .gossipsub
-            .publish(topic.clone(), bytes)
+            .publish(topic, bytes)
             .map(|_| ())
             .map_err(|e| P2pError::Publish(e.to_string()))
     }
@@ -339,10 +366,10 @@ impl Node {
                 if cp.genesis_id != self.config.genesis_id {
                     return Err(P2pError::Rejected("checkpoint from another world".into()));
                 }
-                if cp.region_id != self.config.region_id {
+                if !self.regions.contains(&cp.region_id) {
                     return Err(P2pError::Rejected(format!(
-                        "checkpoint for region {}, expected {}",
-                        cp.region_id, self.config.region_id
+                        "checkpoint for unsubscribed region {}",
+                        cp.region_id
                     )));
                 }
                 Ok(())
@@ -743,5 +770,93 @@ mod tests {
             disconnected,
             "连续多个窗口超限的对端必须被断连，不能留着持续消耗"
         );
+    }
+
+    // ------------------------------------------------------------ 多区域
+
+    fn checkpoint_in(log: &EventLog, region: RegionId, root: [u8; 32]) -> Checkpoint {
+        let height = log.last_tick().unwrap_or(0);
+        Checkpoint {
+            version: Checkpoint::VERSION,
+            height,
+            genesis_id: log.genesis_id,
+            region_id: region,
+            state_root: root,
+            event_root: log.event_root_until(height),
+            region_directory_root: [0u8; 32],
+            prev_checkpoint: [0u8; 32],
+            proof: CheckpointProof::Unsigned,
+        }
+    }
+
+    #[tokio::test]
+    async fn one_node_serves_several_regions() {
+        let (log, _, _) = EventLog::demo_scenario();
+        let cfg = config(log.genesis_id, 1);
+
+        let mut a = Node::from_seed([0x71; 32], cfg).expect("a");
+        let mut b = Node::from_seed([0x72; 32], cfg).expect("b");
+        a.subscribe().expect("subscribe a");
+        a.subscribe_region(2).expect("a serves region 2");
+        b.subscribe().expect("subscribe b");
+        b.subscribe_region(2).expect("b publishes to region 2");
+
+        let addr = a.listen(loopback(0)).await.expect("listen");
+        b.dial(with_peer(addr, a.peer_id())).await.expect("dial");
+        let _ = pump(&mut a, &mut b, Duration::from_millis(400)).await;
+
+        assert_eq!(a.subscribed_regions(), vec![1, 2], "订阅集合必须包含两个区域");
+
+        let want1 = Message::Checkpoint(checkpoint_in(&log, 1, [0x01; 32]));
+        let want2 = Message::Checkpoint(checkpoint_in(&log, 2, [0x02; 32]));
+
+        let mut got1 = false;
+        let mut got2 = false;
+        for _ in 0..40 {
+            let _ = b.publish(&want1);
+            let _ = b.publish(&want2);
+            // 注意 `pump(publisher, receiver)` 返回的是**第二个**节点的消息。
+            for m in pump(&mut b, &mut a, FAST).await {
+                if m == want1 {
+                    got1 = true;
+                }
+                if m == want2 {
+                    got2 = true;
+                }
+            }
+            if got1 && got2 {
+                break;
+            }
+        }
+        assert!(got1, "1 号区域的检查点必须到达");
+        assert!(got2, "2 号区域的检查点也必须到达：单区域节点是部署硬限制");
+    }
+
+    #[tokio::test]
+    async fn a_region_the_node_did_not_subscribe_stays_out() {
+        let (log, _, _) = EventLog::demo_scenario();
+        let cfg = config(log.genesis_id, 1);
+
+        let mut a = Node::from_seed([0x73; 32], cfg).expect("a");
+        let mut b = Node::from_seed([0x74; 32], cfg).expect("b");
+        a.subscribe().expect("subscribe a");
+        b.subscribe().expect("subscribe b");
+        b.subscribe_region(9).expect("b also publishes region 9");
+
+        let addr = a.listen(loopback(0)).await.expect("listen");
+        b.dial(with_peer(addr, a.peer_id())).await.expect("dial");
+        let _ = pump(&mut a, &mut b, Duration::from_millis(400)).await;
+
+        let stray = Message::Checkpoint(checkpoint_in(&log, 9, [0x09; 32]));
+        let mut received = false;
+        for _ in 0..20 {
+            let _ = b.publish(&stray);
+            for m in pump(&mut b, &mut a, FAST).await {
+                if m == stray {
+                    received = true;
+                }
+            }
+        }
+        assert!(!received, "没订阅的区域不能收到，否则多区域托管就失去隔离");
     }
 }

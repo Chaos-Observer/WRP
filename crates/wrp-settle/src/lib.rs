@@ -24,12 +24,20 @@
 //! - 没有证据有效期：一份旧证据在任意时刻都能触发罚没（只要还没结算过）。
 
 use std::collections::BTreeMap;
+use std::fs;
+use std::io::Write;
+use std::path::Path;
 
 use wrp_crypto::verify_checkpoint_signature;
 use wrp_kernel::RuleKernel;
 use wrp_root::{DoubleSignInvalid, DoubleSignProof};
 use wrp_spec::{Checkpoint, CheckpointProof, GenesisSpec, Hash32, PubKey, RegionId};
 use wrp_verify::{Challenge, Verdict};
+
+/// 账本文件魔数。末字节是格式版本，改格式必须换版本。
+const LEDGER_MAGIC: &[u8; 9] = b"WRPSETL\0\x01";
+/// 单文件上限：账本是账户表，不该长到需要分片。
+pub const MAX_LEDGER_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SlashPolicy {
@@ -51,6 +59,9 @@ pub enum SettleError {
     /// 押金必须为正。
     BadAmount(i64),
     BalanceOverflow,
+    Io(String),
+    /// 账本文件损坏：magic / 长度 / 校验和不符。
+    Corrupt(&'static str),
 }
 
 impl std::fmt::Display for SettleError {
@@ -59,6 +70,8 @@ impl std::fmt::Display for SettleError {
             Self::BadPolicy(bps) => write!(f, "slash ratio must be in (0, 10000], got {}", bps),
             Self::BadAmount(a) => write!(f, "deposit must be positive, got {}", a),
             Self::BalanceOverflow => write!(f, "balance overflow"),
+            Self::Io(e) => write!(f, "ledger io: {}", e),
+            Self::Corrupt(why) => write!(f, "ledger corrupt: {}", why),
         }
     }
 }
@@ -325,6 +338,133 @@ impl Ledger {
         );
         self.total_slashed = self.total_slashed.saturating_add(taken_total);
         SlashOutcome::Applied { offence, taken: taken_total, per_target }
+    }
+
+    // ---------------------------------------------------------- 持久化
+
+    /// canonical 编码：magic + 长度 + body + 内容哈希。
+    ///
+    /// 带内容哈希不是为了防篡改（本地文件拦不住有权限的人），
+    /// 而是为了**区分「文件坏了」和「账本本来就是这样」**——
+    /// 截断的文件如果恰好解出一半账户，扣款会静默地少罚几个人。
+    pub fn encode(&self) -> Vec<u8> {
+        let mut c = wrp_spec::Canon::new();
+        c.u16(1) // 账本格式版本
+            .u16(self.policy.slash_bps)
+            .i64(self.total_slashed);
+        c.u32(self.stakes.len() as u32);
+        for (key, balance) in &self.stakes {
+            c.hash(key).i64(*balance);
+        }
+        c.u32(self.settled.len() as u32);
+        for (offence, record) in &self.settled {
+            c.hash(offence).i64(record.taken).u32(record.targets as u32);
+        }
+        let body = c.finish();
+
+        let mut out = Vec::with_capacity(LEDGER_MAGIC.len() + 4 + body.len() + 32);
+        out.extend_from_slice(LEDGER_MAGIC);
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&body);
+        out.extend_from_slice(&wrp_spec::hash_bytes(&body));
+        out
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, SettleError> {
+        if bytes.len() > MAX_LEDGER_BYTES {
+            return Err(SettleError::Corrupt("ledger too large"));
+        }
+        let header = LEDGER_MAGIC.len() + 4;
+        if bytes.len() < header + 32 {
+            return Err(SettleError::Corrupt("truncated"));
+        }
+        if &bytes[..LEDGER_MAGIC.len()] != LEDGER_MAGIC {
+            return Err(SettleError::Corrupt("bad magic"));
+        }
+        let len = u32::from_le_bytes([
+            bytes[LEDGER_MAGIC.len()],
+            bytes[LEDGER_MAGIC.len() + 1],
+            bytes[LEDGER_MAGIC.len() + 2],
+            bytes[LEDGER_MAGIC.len() + 3],
+        ]) as usize;
+        if bytes.len() != header + len + 32 {
+            return Err(SettleError::Corrupt("length mismatch"));
+        }
+        let body = &bytes[header..header + len];
+        let expected = &bytes[header + len..];
+        if wrp_spec::hash_bytes(body) != *expected {
+            return Err(SettleError::Corrupt("checksum mismatch"));
+        }
+
+        let mut r = wrp_spec::Reader::new(body);
+        let version = r.u16().ok_or(SettleError::Corrupt("bad version"))?;
+        if version != 1 {
+            return Err(SettleError::Corrupt("unsupported version"));
+        }
+        let slash_bps = r.u16().ok_or(SettleError::Corrupt("bad policy"))?;
+        if slash_bps == 0 || slash_bps > 10_000 {
+            return Err(SettleError::Corrupt("bad policy"));
+        }
+        let total_slashed = r.i64().ok_or(SettleError::Corrupt("bad total"))?;
+
+        let stake_count = r.u32().ok_or(SettleError::Corrupt("bad stake count"))? as usize;
+        let mut stakes = BTreeMap::new();
+        for _ in 0..stake_count {
+            let key = r.hash().ok_or(SettleError::Corrupt("bad key"))?;
+            let balance = r.i64().ok_or(SettleError::Corrupt("bad balance"))?;
+            if balance < 0 {
+                return Err(SettleError::Corrupt("negative balance"));
+            }
+            stakes.insert(key, balance);
+        }
+
+        let settled_count = r.u32().ok_or(SettleError::Corrupt("bad settled count"))? as usize;
+        let mut settled = BTreeMap::new();
+        for _ in 0..settled_count {
+            let offence = r.hash().ok_or(SettleError::Corrupt("bad offence"))?;
+            let taken = r.i64().ok_or(SettleError::Corrupt("bad taken"))?;
+            let targets = r.u32().ok_or(SettleError::Corrupt("bad targets"))? as usize;
+            settled.insert(offence, SlashRecord { taken, targets });
+        }
+        r.finish().ok_or(SettleError::Corrupt("trailing bytes"))?;
+
+        Ok(Self {
+            stakes,
+            settled,
+            policy: SlashPolicy { slash_bps },
+            total_slashed,
+        })
+    }
+
+    /// 原子落盘：临时文件 → fsync → rename。
+    ///
+    /// 直接写目标文件的话，崩溃会留半截账本；而半截账本**可能恰好解得出**
+    /// （截断点落在条目边界上），于是「文件存在」和「账本完整」不再等价。
+    pub fn save(&self, path: &Path) -> Result<(), SettleError> {
+        let bytes = self.encode();
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent).map_err(|e| SettleError::Io(e.to_string()))?;
+            }
+        }
+        let tmp = path.with_extension("tmp");
+        {
+            let mut file = fs::File::create(&tmp).map_err(|e| SettleError::Io(e.to_string()))?;
+            file.write_all(&bytes).map_err(|e| SettleError::Io(e.to_string()))?;
+            file.sync_all().map_err(|e| SettleError::Io(e.to_string()))?;
+        }
+        // Windows 上 rename 不能覆盖已存在目标，先删再改名。
+        // 这个窗口里读方会看到「文件不存在」，而不是半截账本——可以接受。
+        if path.exists() {
+            fs::remove_file(path).map_err(|e| SettleError::Io(e.to_string()))?;
+        }
+        fs::rename(&tmp, path).map_err(|e| SettleError::Io(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn load(path: &Path) -> Result<Self, SettleError> {
+        let bytes = fs::read(path).map_err(|e| SettleError::Io(e.to_string()))?;
+        Self::decode(&bytes)
     }
 }
 
@@ -860,5 +1000,101 @@ mod tests {
             adjudicate_double_sign(&proof, &fx.spec, &IdentityMap::new()).is_err(),
             "同一份检查点提交两次不是双签，必须被结构校验拒掉"
         );
+    }
+
+    // ------------------------------------------------------------ 持久化
+
+    fn temp_path(tag: &str) -> std::path::PathBuf {
+        let mut p = std::env::temp_dir();
+        p.push(format!("wrp-settle-test-{}-{}.ledger", std::process::id(), tag));
+        p
+    }
+
+    #[test]
+    fn a_saved_ledger_reloads_with_balances_and_settlements() {
+        let fx = fixture();
+        let mut cp = checkpoint_at(&fx, 3, [0xaa; 32]);
+        signed_by(&mut cp, ROGUE_SEED, fx.spec.id());
+        let ch = Challenge::new(&cp, &fx.log);
+
+        let mut l = ledger();
+        let ruling = adjudicate(&ch, &fx.spec, &*fx.kernel, &IdentityMap::new()).expect("adjudicate");
+        let _ = l.apply(&ruling);
+
+        let path = temp_path("roundtrip");
+        l.save(&path).expect("save");
+        let loaded = Ledger::load(&path).expect("load");
+        let _ = std::fs::remove_file(&path);
+
+        assert_eq!(loaded.balance(&rogue_key()), 500);
+        assert_eq!(loaded.balance(&honest_key()), 1_000);
+        assert_eq!(loaded.total_slashed(), 500);
+        assert_eq!(loaded.settled_count(), 1, "已结算记录必须一起落盘");
+        assert_eq!(loaded.policy(), l.policy());
+    }
+
+    #[test]
+    fn a_duplicate_evidence_is_still_rejected_after_a_restart() {
+        // 这条是持久化真正的目的：如果重启后去重表丢了，
+        // 同一份证据会被当成新案子再扣一次。
+        let fx = fixture();
+        let mut cp = checkpoint_at(&fx, 3, [0xaa; 32]);
+        signed_by(&mut cp, ROGUE_SEED, fx.spec.id());
+        let ch = Challenge::new(&cp, &fx.log);
+
+        let mut l = ledger();
+        let ruling = adjudicate(&ch, &fx.spec, &*fx.kernel, &IdentityMap::new()).expect("adjudicate");
+        let _ = l.apply(&ruling);
+
+        let path = temp_path("restart");
+        l.save(&path).expect("save");
+        let mut reloaded = Ledger::load(&path).expect("load");
+        let _ = std::fs::remove_file(&path);
+
+        let out = reloaded.apply(&ruling);
+        assert!(
+            matches!(out, SlashOutcome::AlreadySettled { .. }),
+            "重启后重复举证必须仍被拒绝：{:?}",
+            out
+        );
+        assert_eq!(reloaded.balance(&rogue_key()), 500);
+    }
+
+    #[test]
+    fn a_corrupted_ledger_is_rejected_rather_than_partially_loaded() {
+        let l = ledger();
+        let mut bytes = l.encode();
+
+        // 改一个字节：内容哈希必须拦住
+        let last = bytes.len() - 40;
+        bytes[last] ^= 0xff;
+        assert!(matches!(Ledger::decode(&bytes), Err(SettleError::Corrupt(_))));
+
+        // 截断：长度与哈希都不符
+        let truncated = &l.encode()[..l.encode().len() - 5];
+        assert!(matches!(Ledger::decode(truncated), Err(SettleError::Corrupt(_))));
+
+        // 尾随字节：strict 解码拒绝
+        let mut trailing = l.encode();
+        trailing.push(0);
+        assert!(matches!(Ledger::decode(&trailing), Err(SettleError::Corrupt(_))));
+    }
+
+    #[test]
+    fn a_negative_balance_in_a_forged_file_is_rejected() {
+        // 手工构造一份「余额为负」的账本：解码器必须拒绝，
+        // 而不是把它当成合法状态继续算罚没。
+        let mut c = wrp_spec::Canon::new();
+        c.u16(1).u16(5_000).i64(0);
+        c.u32(1);
+        c.hash(&rogue_key()).i64(-1);
+        c.u32(0);
+        let body = c.finish();
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(LEDGER_MAGIC);
+        bytes.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&body);
+        bytes.extend_from_slice(&wrp_spec::hash_bytes(&body));
+        assert!(matches!(Ledger::decode(&bytes), Err(SettleError::Corrupt(_))));
     }
 }
