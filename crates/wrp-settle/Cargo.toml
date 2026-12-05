@@ -1,0 +1,16 @@
+[package]
+name = "wrp-settle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+wrp-spec = { path = "../wrp-spec" }
+wrp-kernel = { path = "../wrp-kernel" }
+wrp-crypto = { path = "../wrp-crypto" }
+wrp-verify = { path = "../wrp-verify" }
+wrp-root = { path = "../wrp-root" }
+
+[dev-dependencies]
+wrp-log = { path = "../wrp-log" }

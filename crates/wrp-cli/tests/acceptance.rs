@@ -981,3 +981,44 @@ fn t32_a_flood_is_capped_but_never_takes_out_honest_peers() {
     assert_eq!(require(&text, "FLOOD_REPORTED="), "true", "{}", text);
     assert!(text.contains("FLOOD_OK"), "{}", text);
 }
+
+// ---------------------------------------------------------------- T-35
+
+#[test]
+fn t35_slashing_punishes_the_liar_and_never_the_accuser() {
+    let text = run_ok("slash");
+
+    // 诚实检查点：判定通过，谁都不罚
+    assert_eq!(require(&text, "HONEST_VERDICT="), "valid", "{}", text);
+    assert_eq!(require(&text, "HONEST_ATTRIBUTION="), "none", "{}", text);
+    assert_eq!(require(&text, "HONEST_BALANCE_AFTER="), "1000", "{}", text);
+
+    // 签名过的假检查点：罚签名者，不罚举报者
+    assert_eq!(require(&text, "ROGUE_VERDICT="), "checkpoint-lies", "{}", text);
+    assert_eq!(require(&text, "ROGUE_ATTRIBUTION_IS_FRAUD="), "true", "{}", text);
+    assert_eq!(require(&text, "ROGUE_SLASHED="), "500", "{}", text);
+    assert_eq!(require(&text, "ROGUE_BALANCE_AFTER="), "500", "{}", text);
+    assert_eq!(require(&text, "HONEST_BALANCE_UNTOUCHED="), "true", "{}", text);
+
+    // 同一份证据重复提交不能二次扣款
+    assert_eq!(require(&text, "DOUBLE_SUBMIT_REJECTED="), "true", "{}", text);
+    assert_eq!(require(&text, "ROGUE_BALANCE_AFTER_DOUBLE="), "500", "{}", text);
+
+    // 诬告：拿另一段历史举证，只能判证据不符，不能扣钱
+    assert_eq!(require(&text, "FRAMING_VERDICT="), "evidence-mismatch", "{}", text);
+    assert_eq!(require(&text, "FRAMING_NO_SLASH="), "true", "{}", text);
+    assert_eq!(require(&text, "HONEST_BALANCE_AFTER_FRAMING="), "1000", "{}", text);
+
+    // 未签名：没有责任人，不能罚
+    assert_eq!(require(&text, "UNSIGNED_ATTRIBUTION="), "true", "{}", text);
+    assert_eq!(require(&text, "UNSIGNED_NO_SLASH="), "true", "{}", text);
+
+    // 双签：同一人在同一高度签两个结果，可归责并扣款（第二笔独立罪行）
+    assert_eq!(require(&text, "DOUBLE_SIGN_ATTRIBUTION="), "fraud", "{}", text);
+    assert_eq!(require(&text, "DOUBLE_SIGN_SLASHED="), "250", "{}", text);
+    assert_eq!(require(&text, "ROGUE_BALANCE_AFTER_DOUBLE_SIGN="), "250", "{}", text);
+
+    // 总罚没额 = 500 + 250，重复提交没有计入
+    assert_eq!(require(&text, "TOTAL_SLASHED="), "750", "{}", text);
+    assert!(text.contains("SLASH_OK"), "{}", text);
+}

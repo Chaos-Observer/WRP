@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use wrp_kernel::{Entity, InputPayload, ReferenceKernel, RuleKernel, State};
 use wrp_log::{EventLog, ReplayError};
 use wrp_net::{plan_topics, BandwidthModel, TopicLevel};
-use wrp_region::{merge_states, plan_split, split_states};
+use wrp_region::{merge_states, plan_split, split_states, RegionPolicy};
 use wrp_spec::{hex, Checkpoint, CheckpointProof, Fixed64, GenesisSpec, RegionId};
 
 fn vector() {
@@ -431,6 +431,8 @@ fn world() -> ExitCode {
         grid: RegionGrid::new(Fixed64(100i64 << 32)),
         seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 2, ..Default::default() },
         spawn_hp: 100,
+        // 演示关注迁移与快照本身，不引入 drain 等待。
+        region_policy: RegionPolicy::immediate(),
     };
     let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(genesis, 50_000_000));
     let authority = InputSigner::from_passphrase("world-authority", genesis);
@@ -560,6 +562,8 @@ fn recover() -> ExitCode {
         grid: RegionGrid::new(Fixed64(100i64 << 32)),
         seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 2, ..Default::default() },
         spawn_hp: 100,
+        // 演示关注迁移与快照本身，不引入 drain 等待。
+        region_policy: RegionPolicy::immediate(),
     };
 
     let build = |g: wrp_spec::GenesisId| -> World {
@@ -1079,6 +1083,8 @@ fn worldroot() -> ExitCode {
         grid: RegionGrid::new(Fixed64(100i64 << 32)),
         seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 2, ..Default::default() },
         spawn_hp: 100,
+        // 演示关注迁移与快照本身，不引入 drain 等待。
+        region_policy: RegionPolicy::immediate(),
     };
     let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(genesis, 50_000_000));
     let authority = InputSigner::from_passphrase("world-authority", genesis);
@@ -1631,6 +1637,272 @@ fn p2p(args: &[String]) -> ExitCode {
 ///
 /// 为什么最后一句是关键：限流写错的典型后果不是「没防住」，而是「把正常人也挡了」。
 /// 只断言「刷屏被压住」等于只验证了一半。
+/// 罚没演示：抓假 → 扣钱 → 重复提交不重扣 → 诬告与未签名不扣。
+///
+/// 判据的重点不是「能罚」，而是**不会罚错**：罚错一次，这套机制就变成攻击工具。
+fn slash() -> ExitCode {
+    use wrp_crypto::RootSigner;
+    use wrp_root::DoubleSignProof;
+    use wrp_settle::{
+        Attribution, IdentityMap, SlashOutcome, SlashPolicy, Settlement, Unattributable,
+    };
+    use wrp_verify::Challenge;
+
+    const ROGUE: [u8; 32] = [0x91; 32];
+    const HONEST: [u8; 32] = [0x92; 32];
+    const STAKE: i64 = 1_000;
+
+    // 根集合必须是**真实公钥**：验签要过，否则罚没永远走不到归责那一步。
+    let mut spec = GenesisSpec::demo();
+    let rogue_signer = RootSigner::from_seed(ROGUE, spec.id());
+    let honest_signer = RootSigner::from_seed(HONEST, spec.id());
+    spec.initial_root_set = vec![rogue_signer.public_key(), honest_signer.public_key()];
+    spec.threshold_m = 1;
+    spec.threshold_n = 2;
+    let genesis = spec.id();
+
+    let kernel = ReferenceKernel::new(genesis, 10_000_000);
+    let mut log = EventLog::new(genesis, 1);
+    let mut state = State::empty();
+    for tick in 1..=3u64 {
+        let inputs = vec![wrp_kernel::SignedInput {
+            actor: [0x01; 32],
+            seq_no: tick,
+            payload: InputPayload::Spawn {
+                entity_id: tick,
+                x: Fixed64(0),
+                y: Fixed64(0),
+                hp: 10,
+            },
+        }];
+        state = match log.append_tick(&kernel, &state, &inputs, tick) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("APPEND_FAIL: {:?}", e);
+                return ExitCode::FAILURE;
+            }
+        };
+    }
+
+    let base = Checkpoint {
+        version: Checkpoint::VERSION,
+        height: 3,
+        genesis_id: genesis,
+        region_id: 1,
+        state_root: state.root(),
+        event_root: log.event_root_until(3),
+        region_directory_root: [0u8; 32],
+        prev_checkpoint: [0u8; 32],
+        proof: CheckpointProof::Unsigned,
+    };
+
+    // 诚实检查点（签名者 = honest）
+    let mut honest_cp = base.clone();
+    honest_signer.sign_checkpoint(&mut honest_cp);
+
+    // 假检查点（状态根伪造，签名者 = rogue）
+    let mut rogue_cp = base.clone();
+    rogue_cp.state_root = [0xaa; 32];
+    rogue_signer.sign_checkpoint(&mut rogue_cp);
+
+    // 未签名的假检查点
+    let mut unsigned_cp = base.clone();
+    unsigned_cp.state_root = [0xbb; 32];
+
+    let mut settlement = match Settlement::new(spec.clone(), IdentityMap::new(), SlashPolicy::default()) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("SETTLE_INIT_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    if settlement.deposit(rogue_signer.public_key(), STAKE).is_err()
+        || settlement.deposit(honest_signer.public_key(), STAKE).is_err()
+    {
+        eprintln!("DEPOSIT_FAIL");
+        return ExitCode::FAILURE;
+    }
+
+    // 裁决结果用紧凑名字输出：数组形式的 Debug 既不可读，也没法做稳定断言。
+    fn verdict_name(v: &wrp_verify::Verdict) -> &'static str {
+        match v {
+            wrp_verify::Verdict::Valid => "valid",
+            wrp_verify::Verdict::CheckpointLies { .. } => "checkpoint-lies",
+            wrp_verify::Verdict::LogUnsound { .. } => "log-unsound",
+            wrp_verify::Verdict::EvidenceMismatch { .. } => "evidence-mismatch",
+        }
+    }
+    fn attribution_name(a: &Attribution) -> &'static str {
+        match a {
+            Attribution::None => "none",
+            Attribution::Fraud { .. } => "fraud",
+            Attribution::Unattributable(Unattributable::Unsigned) => "unattributable-unsigned",
+            Attribution::Unattributable(Unattributable::BadSignature) => "unattributable-bad-signature",
+            Attribution::Unattributable(Unattributable::UnknownParticipants) => {
+                "unattributable-unknown-participants"
+            }
+            Attribution::Unattributable(Unattributable::NoCommonSigner) => {
+                "unattributable-no-common-signer"
+            }
+        }
+    }
+
+    println!("GENESIS_ID={}", hex(&genesis));
+    println!("ROGUE_KEY={}", hex(&rogue_signer.public_key()));
+    println!("HONEST_KEY={}", hex(&honest_signer.public_key()));
+    println!("STAKE_EACH={}", STAKE);
+    println!("SLASH_RATIO_BPS={}", settlement.ledger().policy().slash_bps);
+
+    // ---- 1. 诚实检查点：谁都不罚 ----------------------------------------
+    let (r1, _) = match settlement.handle(&Challenge::new(&honest_cp, &log), &kernel) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("ADJUDICATE_FAIL: {:?}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("HONEST_VERDICT={}", verdict_name(&r1.verdict));
+    println!("HONEST_ATTRIBUTION={}", attribution_name(&r1.attribution));
+    println!("HONEST_BALANCE_AFTER={}", settlement.ledger().balance(&honest_signer.public_key()));
+
+    // ---- 2. 签名过的假检查点：罚签名者 ----------------------------------
+    let rogue_challenge = Challenge::new(&rogue_cp, &log);
+    let (r2, o2) = match settlement.handle(&rogue_challenge, &kernel) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("ADJUDICATE_FAIL: {:?}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("ROGUE_VERDICT={}", verdict_name(&r2.verdict));
+    println!("ROGUE_ATTRIBUTION_IS_FRAUD={}", matches!(r2.attribution, Attribution::Fraud { .. }));
+    let taken = match o2 {
+        SlashOutcome::Applied { taken, .. } => taken,
+        other => {
+            eprintln!("EXPECTED_APPLIED: {:?}", other);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("ROGUE_SLASHED={}", taken);
+    println!("ROGUE_BALANCE_AFTER={}", settlement.ledger().balance(&rogue_signer.public_key()));
+    println!("HONEST_BALANCE_UNTOUCHED={}", settlement.ledger().balance(&honest_signer.public_key()) == STAKE);
+
+    // ---- 3. 重复提交同一份证据：不重扣 ----------------------------------
+    let (_, o3) = match settlement.handle(&rogue_challenge, &kernel) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("ADJUDICATE_FAIL: {:?}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let double_rejected = matches!(o3, SlashOutcome::AlreadySettled { .. });
+    println!("DOUBLE_SUBMIT_REJECTED={}", double_rejected);
+    println!(
+        "ROGUE_BALANCE_AFTER_DOUBLE={}",
+        settlement.ledger().balance(&rogue_signer.public_key())
+    );
+
+    // ---- 4. 诬告：拿另一段历史去举证 ------------------------------------
+    // 构造一段同创世、不同事件的日志；检查点本身诚实，但 event_root 对不上。
+    let mut alt = EventLog::new(genesis, 1);
+    let mut alt_state = State::empty();
+    for tick in 1..=3u64 {
+        let inputs = vec![wrp_kernel::SignedInput {
+            actor: [0x02; 32],
+            seq_no: tick,
+            payload: InputPayload::Spawn {
+                entity_id: 100 + tick,
+                x: Fixed64(1i64 << 32),
+                y: Fixed64(0),
+                hp: 5,
+            },
+        }];
+        alt_state = match alt.append_tick(&kernel, &alt_state, &inputs, tick) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("APPEND_FAIL: {:?}", e);
+                return ExitCode::FAILURE;
+            }
+        };
+    }
+    let framing = Challenge { checkpoint: honest_cp.clone(), log: alt.encode() };
+    let (r4, o4) = match settlement.handle(&framing, &kernel) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("ADJUDICATE_FAIL: {:?}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("FRAMING_VERDICT={}", verdict_name(&r4.verdict));
+    println!("FRAMING_NO_SLASH={}", matches!(o4, SlashOutcome::NothingToTake { .. }));
+    println!(
+        "HONEST_BALANCE_AFTER_FRAMING={}",
+        settlement.ledger().balance(&honest_signer.public_key())
+    );
+
+    // ---- 5. 未签名：没有责任人 ------------------------------------------
+    let (r5, o5) = match settlement.handle(&Challenge::new(&unsigned_cp, &log), &kernel) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("ADJUDICATE_FAIL: {:?}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!(
+        "UNSIGNED_ATTRIBUTION={}",
+        matches!(r5.attribution, Attribution::Unattributable(Unattributable::Unsigned))
+    );
+    println!("UNSIGNED_NO_SLASH={}", matches!(o5, SlashOutcome::NothingToTake { .. }));
+    // ---- 6. 双签：同一人在同一高度签了两个不同结果 ------------------------
+    let mut ds_first = base.clone();
+    ds_first.state_root = [0xcc; 32];
+    rogue_signer.sign_checkpoint(&mut ds_first);
+    let mut ds_second = base.clone();
+    ds_second.state_root = [0xdd; 32];
+    rogue_signer.sign_checkpoint(&mut ds_second);
+    let proof = DoubleSignProof { region: 1, height: 3, first: ds_first, second: ds_second };
+
+    let (ds_ruling, ds_outcome) = match settlement.handle_double_sign(&proof) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("DOUBLE_SIGN_INVALID: {:?}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!(
+        "DOUBLE_SIGN_ATTRIBUTION={}",
+        attribution_name(&ds_ruling.attribution)
+    );
+    let ds_taken = match ds_outcome {
+        SlashOutcome::Applied { taken, .. } => taken,
+        other => {
+            eprintln!("EXPECTED_DOUBLE_SIGN_APPLIED: {:?}", other);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("DOUBLE_SIGN_SLASHED={}", ds_taken);
+    println!(
+        "ROGUE_BALANCE_AFTER_DOUBLE_SIGN={}",
+        settlement.ledger().balance(&rogue_signer.public_key())
+    );
+
+    println!("TOTAL_SLASHED={}", settlement.ledger().total_slashed());
+
+    let ok = r2.verdict.is_fraud()
+        && taken == 500
+        && ds_taken == 250
+        && double_rejected
+        && settlement.ledger().balance(&honest_signer.public_key()) == STAKE
+        && matches!(o4, SlashOutcome::NothingToTake { .. })
+        && matches!(o5, SlashOutcome::NothingToTake { .. });
+    if !ok {
+        eprintln!("SLASH_CHECK_FAILED");
+        return ExitCode::FAILURE;
+    }
+    println!("SLASH_OK");
+    ExitCode::SUCCESS
+}
+
 fn flood() -> ExitCode {
     use std::time::Duration;
     use wrp_p2p::{Config as P2pConfig, Message as P2pMessage, Node, RateLimits};
@@ -2511,10 +2783,11 @@ fn main() -> ExitCode {
         Some("watch") => watch(),
         Some("da") => da(),
         Some("flood") => flood(),
+        Some("slash") => slash(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|da|flood|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|da|flood|slash|bench>"
             );
             ExitCode::FAILURE
         }

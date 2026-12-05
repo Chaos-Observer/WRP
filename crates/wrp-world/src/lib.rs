@@ -17,7 +17,7 @@ use std::sync::Arc;
 use wrp_crypto::{InputSigner, InputVerifier, RootSigner};
 use wrp_kernel::{InputPayload, RuleKernel, SignedInput, State};
 use wrp_log::{EventLog, ReplayError};
-use wrp_region::RegionGrid;
+use wrp_region::{RegionEvent, RegionGrid, RegionPhase, RegionPolicy, RegionRuntime};
 use wrp_seq::{SeqError, Sequencer, SequencerConfig, TickOutcome};
 use wrp_spec::{Checkpoint, Fixed64, GenesisId, Hash32, PubKey, RegionId};
 
@@ -27,6 +27,14 @@ pub struct WorldConfig {
     pub seq: SequencerConfig,
     /// 新进入世界的实体初始生命值。
     pub spawn_hp: i64,
+    /// 区域生命周期策略。
+    ///
+    /// `drain_ticks == 0` 表示不做等待，空区域在下一个 tick 就归档（旧语义）。
+    /// `> 0` 时区域要先进入 `Draining` 才允许归档——这是**防抖**：
+    /// 玩家掉线一个 tick 就归档再重建，会让会话抖动直接放大成检查点风暴。
+    /// 预热（`warmup_ticks`）当前不阻塞输入：区域状态是从检查点**同步**载入的，
+    /// 没有异步加载可等；等真做了异步载入再让它生效。
+    pub region_policy: RegionPolicy,
 }
 
 impl Default for WorldConfig {
@@ -35,6 +43,7 @@ impl Default for WorldConfig {
             grid: RegionGrid::default_grid(),
             seq: SequencerConfig::default(),
             spawn_hp: 100,
+            region_policy: RegionPolicy { warmup_ticks: 0, ..RegionPolicy::default() },
         }
     }
 }
@@ -158,6 +167,12 @@ pub struct WorldTick {
     pub regions: Vec<(RegionId, TickOutcome)>,
     /// 本 tick 归档的区域。
     pub archived: Vec<RegionId>,
+    /// 本 tick 请求分裂的区域。
+    ///
+    /// **只是请求**：真正的分裂要把状态按轴切开、两半各自出检查点、
+    /// 再把父区域停掉，这是一次跨区域事务，当前未实装（见 §9 偏差）。
+    /// 这里显式返回而不是静默忽略——静默忽略会让人以为分裂已经生效。
+    pub splits: Vec<RegionId>,
 }
 
 struct ArchivedRegion {
@@ -348,6 +363,8 @@ pub struct World {
     players: BTreeMap<PubKey, PlayerSession>,
     /// 已无人但还在等最后一个 tick 执行完的区域。
     pending_archive: BTreeSet<RegionId>,
+    /// 每个活跃区域的生命周期状态机。归档后移除（下次进入重新从 Dormant 开始）。
+    lifecycles: BTreeMap<RegionId, RegionRuntime>,
     /// 未完成的迁移。键是票号，不是玩家——同一玩家同时只允许一张。
     tickets: BTreeMap<u64, MigrationTicket>,
     next_ticket: u64,
@@ -377,6 +394,7 @@ impl World {
             latest_checkpoints: BTreeMap::new(),
             players: BTreeMap::new(),
             pending_archive: BTreeSet::new(),
+            lifecycles: BTreeMap::new(),
             tickets: BTreeMap::new(),
             next_ticket: 0,
             tick: 0,
@@ -644,21 +662,69 @@ impl World {
             outcomes.push((region, outcome));
         }
 
+        // 生命周期推进：只在这里判定，不散落在 join/leave 里。
+        // 一个区域「是否该消失」是随时间演化的判断，写在事件处理里必然会漏掉
+        // 「离开后没人再触发」的那条路径。
+        let mut splits: Vec<RegionId> = Vec::new();
+        let regions: Vec<RegionId> = self.active.keys().copied().collect();
+        for region in regions {
+            let players = self
+                .players
+                .values()
+                .filter(|s| s.region == region)
+                .count() as u32;
+            let policy = self.config.region_policy;
+            let life = self
+                .lifecycles
+                .entry(region)
+                .or_insert_with(|| RegionRuntime::new(region));
+            match life.tick(players, target, &policy) {
+                RegionEvent::DrainingStarted => {
+                    self.pending_archive.insert(region);
+                }
+                // 玩家在 drain 窗口内回流：取消归档，而不是先归档再重建。
+                RegionEvent::Resumed => {
+                    self.pending_archive.remove(&region);
+                }
+                RegionEvent::SplitRequested => splits.push(region),
+                _ => {}
+            }
+        }
+
+        // `drain_ticks == 0` 时不做等待，保留旧语义（空即归档）。
+        let wait_for_drain = self.config.region_policy.drain_ticks > 0;
         let to_archive: Vec<RegionId> = self
             .pending_archive
             .iter()
             .copied()
             .filter(|region| {
-                !self.players.values().any(|s| s.region == *region)
-                    && self.active.get(region).map(|s| s.pending() == 0).unwrap_or(true)
+                if self.players.values().any(|s| s.region == *region) {
+                    return false;
+                }
+                if self.active.get(region).map(|s| s.pending() != 0).unwrap_or(false) {
+                    return false;
+                }
+                if wait_for_drain {
+                    // 只有真正走完 drain 窗口才允许归档。
+                    let draining = self
+                        .lifecycles
+                        .get(region)
+                        .map(|l| l.phase == RegionPhase::Draining)
+                        .unwrap_or(false);
+                    if !draining {
+                        return false;
+                    }
+                }
+                true
             })
             .collect();
         for region in &to_archive {
             self.archive(*region);
             self.pending_archive.remove(region);
+            self.lifecycles.remove(region);
         }
 
-        Ok(WorldTick { tick: self.tick, regions: outcomes, archived: to_archive })
+        Ok(WorldTick { tick: self.tick, regions: outcomes, archived: to_archive, splits })
     }
 
     // ------------------------------------------------------------ 查询
@@ -988,6 +1054,8 @@ mod tests {
             grid: RegionGrid::new(Fixed64(100i64 << 32)),
             seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 5, ..Default::default() },
             spawn_hp: 100,
+            // 这些用例测归档机制本身，不需要 drain 等待，显式声明。
+            region_policy: RegionPolicy::immediate(),
         };
         let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(spec.id(), 10_000_000));
         let authority = InputSigner::from_passphrase("world-authority", spec.id());
@@ -998,6 +1066,22 @@ mod tests {
 
     fn pos(x: i64, y: i64) -> (Fixed64, Fixed64) {
         (Fixed64(x << 32), Fixed64(y << 32))
+    }
+
+    /// 带 drain 窗口的世界：用于验证「短暂掉线不触发归档再重建」。
+    fn world_with_policy(policy: RegionPolicy) -> (World, InputSigner) {
+        let (spec, signer) = spec_with_signer();
+        let config = WorldConfig {
+            grid: RegionGrid::new(Fixed64(100i64 << 32)),
+            seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 5, ..Default::default() },
+            spawn_hp: 100,
+            region_policy: policy,
+        };
+        let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(spec.id(), 10_000_000));
+        let authority = InputSigner::from_passphrase("world-authority", spec.id());
+        let world = World::new(spec.id(), config, kernel, authority, Some(signer));
+        let alice = InputSigner::from_passphrase("alice", spec.id());
+        (world, alice)
     }
 
     #[test]
@@ -1307,6 +1391,7 @@ mod tests {
             grid: RegionGrid::new(Fixed64(100i64 << 32)),
             seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 5, ..Default::default() },
             spawn_hp: 100,
+            region_policy: RegionPolicy::immediate(),
         }
     }
 
@@ -1543,6 +1628,92 @@ mod tests {
         assert!(
             !proof.verify(&second.directory_root),
             "旧证明不能在新世界根下成立，否则等于允许回滚"
+        );
+    }
+
+    // ------------------------------------------------------ 区域生命周期
+
+    #[test]
+    fn a_region_waits_for_the_drain_window_before_archiving() {
+        let policy = RegionPolicy {
+            warmup_ticks: 0,
+            drain_ticks: 3,
+            drain_below: 1,
+            split_at: 100,
+        };
+        let (mut world, alice) = world_with_policy(policy);
+        let r = world.join(alice.public_key(), pos(10, 10)).unwrap();
+        // 两次推进：Dormant → Activating → Active
+        world.advance().unwrap();
+        world.advance().unwrap();
+        world.leave(&alice.public_key()).unwrap();
+
+        // drain_ticks = 3：前两个 tick 必须还在（quiet_since 从离开后的第一个 tick 起算）
+        world.advance().unwrap();
+        world.advance().unwrap();
+        assert!(
+            world.archived_regions().is_empty(),
+            "drain 窗口内不能归档，否则掉线一个 tick 就重建一次区域"
+        );
+        assert!(world.active_regions().contains(&r.region));
+
+        // 走满窗口后归档：离开后的第 3 个 tick 才到 Draining（quiet_since 从第 1 个 tick 起算）
+        world.advance().unwrap();
+        world.advance().unwrap();
+        assert!(
+            world.archived_regions().contains(&r.region),
+            "drain 窗口结束后必须归档，否则空区域永远占着定序器"
+        );
+    }
+
+    #[test]
+    fn a_player_returning_inside_the_drain_window_cancels_the_archive() {
+        let policy = RegionPolicy {
+            warmup_ticks: 0,
+            drain_ticks: 3,
+            drain_below: 1,
+            split_at: 100,
+        };
+        let (mut world, alice) = world_with_policy(policy);
+        let r = world.join(alice.public_key(), pos(10, 10)).unwrap();
+        world.advance().unwrap();
+        world.advance().unwrap();
+        world.leave(&alice.public_key()).unwrap();
+        world.advance().unwrap();
+
+        // 窗口内回流
+        let back = world.join(alice.public_key(), pos(11, 11)).unwrap();
+        assert_eq!(back.region, r.region, "应回到同一个区域");
+        world.advance().unwrap();
+
+        assert!(
+            world.archived_regions().is_empty(),
+            "回流必须取消归档：先归档再重建等于把一次掉线放大成一次状态迁移"
+        );
+        assert!(world.active_regions().contains(&r.region));
+    }
+
+    #[test]
+    fn a_crowded_region_requests_a_split_but_does_not_silently_split() {
+        let policy = RegionPolicy {
+            warmup_ticks: 0,
+            drain_ticks: 0,
+            drain_below: 1,
+            split_at: 1,
+        };
+        let (mut world, alice) = world_with_policy(policy);
+        let r = world.join(alice.public_key(), pos(10, 10)).unwrap();
+        world.advance().unwrap(); // Dormant -> Activating
+        world.advance().unwrap(); // Activating -> Active
+        let tick = world.advance().unwrap(); // Active -> SplitRequested
+
+        assert!(
+            tick.splits.contains(&r.region),
+            "过载区域必须上报分裂请求，而不是静默忽略"
+        );
+        assert!(
+            world.active_regions().contains(&r.region),
+            "分裂未实装：请求之后区域仍应存在，不能假装已经切开"
         );
     }
 }

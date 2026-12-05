@@ -14,6 +14,7 @@ members = [
     "crates/wrp-da",
     "crates/wrp-region",
     "crates/wrp-net",
+    "crates/wrp-settle",
     "crates/wrp-sdk",
     "crates/wrp-cli",
     "examples/settlement",

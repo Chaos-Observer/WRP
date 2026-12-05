@@ -4709,6 +4709,7 @@ dependencies = [
  "wrp-region",
  "wrp-root",
  "wrp-seq",
+ "wrp-settle",
  "wrp-spec",
  "wrp-threshold",
  "wrp-verify",
@@ -4824,6 +4825,18 @@ dependencies = [
  "wrp-kernel",
  "wrp-log",
  "wrp-spec",
+]
+
+[[package]]
+name = "wrp-settle"
+version = "0.1.0"
+dependencies = [
+ "wrp-crypto",
+ "wrp-kernel",
+ "wrp-log",
+ "wrp-root",
+ "wrp-spec",
+ "wrp-verify",
 ]
 
 [[package]]

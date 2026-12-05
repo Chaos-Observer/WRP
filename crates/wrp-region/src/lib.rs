@@ -240,6 +240,13 @@ impl Default for RegionPolicy {
     }
 }
 
+impl RegionPolicy {
+    /// 不等待：空区域下一个 tick 就能归档。测试与「最小调度」用。
+    pub fn immediate() -> Self {
+        Self { drain_ticks: 0, warmup_ticks: 0, ..Self::default() }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RegionEvent {
     None,
@@ -280,7 +287,14 @@ impl RegionRuntime {
                 }
             }
             RegionPhase::Activating => {
-                if tick.saturating_sub(self.entered_tick) >= policy.warmup_ticks {
+                // 预热期间玩家走光：回到 Dormant，而不是「激活一个空区域」。
+                // 少了这一条，一个刚建就被放弃的区域会先变成 Active 再走 drain，
+                // 白白多活 `drain_ticks`，也让「活跃区域数」在观测上失真。
+                if players == 0 {
+                    self.phase = RegionPhase::Dormant;
+                    self.entered_tick = tick;
+                    RegionEvent::None
+                } else if tick.saturating_sub(self.entered_tick) >= policy.warmup_ticks {
                     self.phase = RegionPhase::Active;
                     RegionEvent::Activated
                 } else {
@@ -513,5 +527,35 @@ mod tests {
         assert!(!r.accepts_input());
         assert_eq!(r.tick(10, 1, &policy), RegionEvent::Frozen);
         assert_eq!(r.phase, RegionPhase::Frozen);
+    }
+
+    #[test]
+    fn a_region_abandoned_during_warmup_never_activates() {
+        // 真实缺陷回归：预热期间玩家走光，旧实现仍会在预热结束后进入 Active，
+        // 于是一个「刚建就没人」的区域白白活到 drain 结束，活跃区域数也被虚报。
+        let policy = RegionPolicy { warmup_ticks: 3, ..RegionPolicy::default() };
+        let mut r = RegionRuntime::new(1);
+        r.tick(1, 0, &policy); // Dormant -> Activating
+        assert_eq!(r.phase, RegionPhase::Activating);
+
+        r.tick(0, 1, &policy); // 人走光
+        assert_eq!(r.phase, RegionPhase::Dormant, "预热期走光必须回到 Dormant");
+
+        // 后续 tick 不再自己变 Active
+        for t in 2..6 {
+            r.tick(0, t, &policy);
+            assert_ne!(r.phase, RegionPhase::Active, "没有人的区域不能自己激活");
+        }
+    }
+
+    #[test]
+    fn immediate_policy_archives_without_waiting() {
+        let policy = RegionPolicy::immediate();
+        assert_eq!(policy.drain_ticks, 0);
+        let mut r = RegionRuntime::new(1);
+        r.tick(1, 0, &policy); // Dormant -> Activating
+        r.tick(1, 1, &policy); // -> Active
+        assert_eq!(r.phase, RegionPhase::Active);
+        assert_eq!(r.tick(0, 2, &policy), RegionEvent::DrainingStarted);
     }
 }
