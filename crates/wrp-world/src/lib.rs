@@ -17,9 +17,34 @@ use std::sync::Arc;
 use wrp_crypto::{InputSigner, InputVerifier, RootSigner};
 use wrp_kernel::{InputPayload, RuleKernel, SignedInput, State};
 use wrp_log::{EventLog, ReplayError};
-use wrp_region::{RegionEvent, RegionGrid, RegionPhase, RegionPolicy, RegionRuntime};
+use wrp_region::{
+    plan_split_disjoint, Axis, RegionEvent, RegionGrid, RegionPhase, RegionPolicy, RegionRuntime,
+};
 use wrp_seq::{SeqError, Sequencer, SequencerConfig, TickOutcome};
 use wrp_spec::{Checkpoint, Fixed64, GenesisId, Hash32, PubKey, RegionId};
+
+/// 分裂后的路由：父 cell 内的坐标按分界线落到两个子区域之一。
+///
+/// 只支持一级：子区域本身不再分裂。多级分裂需要把路由做成链，
+/// 且「父区域的父区域」在归档语义上会变得含糊——那是另一个决定。
+#[derive(Clone, Copy, Debug)]
+struct SplitRoute {
+    axis: Axis,
+    pivot: Fixed64,
+    low: RegionId,
+    high: RegionId,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SplitReceipt {
+    pub parent: RegionId,
+    pub low: RegionId,
+    pub high: RegionId,
+    /// 被改派到高半边的玩家数。
+    pub moved_players: usize,
+    /// 分裂生效的 tick。
+    pub tick: u64,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct WorldConfig {
@@ -69,6 +94,12 @@ pub enum WorldError {
     SnapshotCorrupt { detail: &'static str },
     /// 坐标落在世界边界之外（cell 坐标必须是 `0..65536`）。
     OutOfWorld { x: Fixed64, y: Fixed64 },
+    /// 要分裂的区域不在活跃集合里。
+    RegionNotActive { region: RegionId },
+    /// 该区域已经分裂过（当前只支持一级分裂）。
+    AlreadySplit { region: RegionId },
+    /// 状态不足以切分：实体太少，或全部挤在同一个坐标上。
+    CannotSplit { region: RegionId },
     /// 世界目录构造失败（同一区域出现两次，说明 active/archived 不再互斥）。
     Directory(wrp_spec::directory::DirectoryError),
     Seq(SeqError),
@@ -85,6 +116,11 @@ impl std::fmt::Display for WorldError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnknownPlayer { player } => write!(f, "unknown player {}", wrp_spec::hex(&player[..4])),
+            Self::RegionNotActive { region } => write!(f, "region {} is not active", region),
+            Self::AlreadySplit { region } => write!(f, "region {} is already split", region),
+            Self::CannotSplit { region } => {
+                write!(f, "region {} cannot be split (too few or coincident entities)", region)
+            }
             Self::OutOfWorld { x, y } => write!(
                 f,
                 "position outside world bounds: ({}, {})",
@@ -373,6 +409,10 @@ pub struct World {
     pending_archive: BTreeSet<RegionId>,
     /// 每个活跃区域的生命周期状态机。归档后移除（下次进入重新从 Dormant 开始）。
     lifecycles: BTreeMap<RegionId, RegionRuntime>,
+    /// 已分裂的 cell → 路由。键是**父 cell**，不是子区域。
+    splits: BTreeMap<RegionId, SplitRoute>,
+    /// 下一个子区域编号。单调递增，不复用：复用会让旧证据指认到新区域。
+    next_child: u32,
     /// 未完成的迁移。键是票号，不是玩家——同一玩家同时只允许一张。
     tickets: BTreeMap<u64, MigrationTicket>,
     next_ticket: u64,
@@ -403,6 +443,8 @@ impl World {
             players: BTreeMap::new(),
             pending_archive: BTreeSet::new(),
             lifecycles: BTreeMap::new(),
+            splits: BTreeMap::new(),
+            next_child: 0,
             tickets: BTreeMap::new(),
             next_ticket: 0,
             tick: 0,
@@ -647,6 +689,116 @@ impl World {
     }
 
     /// 推进世界一个 tick：所有活跃区域对齐到同一 tick。
+    /// 把一个过载区域一分为二。
+    ///
+    /// ## 为什么用事件而不是「状态交接」
+    ///
+    /// 子区域的历史必须**自包含**：审计是从空状态重放日志、再比对状态根。
+    /// 如果子区域直接继承父区域的内存状态，它的日志里没有任何事件能重建这个状态，
+    /// 于是它自己的诚实检查点会被判成造假——把整条信任链挖掉一块。
+    ///
+    /// 所以迁移走普通事件：父区域 `Despawn`、子区域 `Spawn`，两条日志各自可重放。
+    /// 代价是**每个被迁移的实体两条事件**，一个上万实体的区域会产生两万条事件；
+    /// 这条成本是真实的，不该被「分裂很快」这种说法盖过去。
+    ///
+    /// ## 前置条件
+    ///
+    /// 区域必须活跃、未分裂过、且状态能切开（实体 ≥ 2 且不全在同一坐标）。
+    /// 分裂占用一个 tick；期间若有输入正好作用于被迁移的实体，内核会报错而不是
+    /// 悄悄分叉——**失败要响亮**。
+    pub fn split_region(
+        &mut self,
+        parent: RegionId,
+        axis: Axis,
+    ) -> Result<SplitReceipt, WorldError> {
+        // 先判存在性：对一个从未激活的区域说「已经分裂过」会把人带偏。
+        if !self.active.contains_key(&parent) {
+            return Err(WorldError::RegionNotActive { region: parent });
+        }
+        if self.splits.contains_key(&parent) || parent.is_child() {
+            return Err(WorldError::AlreadySplit { region: parent });
+        }
+
+        let state = self
+            .active
+            .get(&parent)
+            .expect("checked above")
+            .state()
+            .clone();
+        let plan = plan_split_disjoint(&state, axis)
+            .ok_or(WorldError::CannotSplit { region: parent })?;
+
+        // 分裂占用一个 tick：迁移事件必须在同一次推进里执行完，
+        // 否则会出现「路由已改、实体还没搬」的窗口。
+        self.tick += 1;
+        let target = self.tick;
+        let child = RegionId::child(self.next_child);
+        self.next_child = self.next_child.saturating_add(1);
+
+        // 子区域从空日志起跑：它的历史从这一刻开始，且完全由事件构成。
+        self.ensure_active(child)?;
+
+        // `arrival + buffer == target`，与 buffer 配置无关。
+        let arrival = target.saturating_sub(self.config.seq.buffer_ticks);
+        for id in &plan.high_ids {
+            let Some(entity) = state.entities.get(id).cloned() else {
+                return Err(WorldError::CannotSplit { region: parent });
+            };
+            self.submit_system_at(parent, InputPayload::Despawn { entity_id: *id }, arrival)?;
+            self.submit_system_at(
+                child,
+                InputPayload::Spawn {
+                    entity_id: *id,
+                    x: entity.x,
+                    y: entity.y,
+                    hp: entity.hp,
+                },
+                arrival,
+            )?;
+        }
+
+        for region in [parent, child] {
+            let outcome = {
+                let seq = self
+                    .active
+                    .get_mut(&region)
+                    .expect("both regions are active");
+                seq.advance_to(target)?
+            };
+            if let Some(cp) = outcome.checkpoint {
+                self.latest_checkpoints.insert(region, cp);
+            }
+        }
+
+        // 路由与玩家改派必须在事件落地**之后**：否则玩家会被指到一个还没有实体的区域。
+        self.splits.insert(
+            parent,
+            SplitRoute { axis, pivot: plan.pivot, low: parent, high: child },
+        );
+        let mut moved_players = 0usize;
+        for session in self.players.values_mut() {
+            if session.region != parent {
+                continue;
+            }
+            let key = match axis {
+                Axis::X => session.position.0,
+                Axis::Y => session.position.1,
+            };
+            if key >= plan.pivot {
+                session.region = child;
+                moved_players += 1;
+            }
+        }
+
+        Ok(SplitReceipt {
+            parent,
+            low: parent,
+            high: child,
+            moved_players,
+            tick: target,
+        })
+    }
+
     pub fn advance(&mut self) -> Result<WorldTick, WorldError> {
         self.tick += 1;
         let target = self.tick;
@@ -765,6 +917,18 @@ impl World {
         self.active.get(&region).map(|s| s.state().root())
     }
 
+    /// 活跃区域的状态。分裂测试与运维排查用；不暴露定序器本身。
+    pub fn active_region_state(&self, region: RegionId) -> Option<&State> {
+        self.active.get(&region).map(|s| s.state())
+    }
+
+    /// 活跃区域的日志与其状态根。用于「只凭日志能否重建状态」的自检。
+    pub fn region_log_and_root(&self, region: RegionId) -> Option<(EventLog, Hash32)> {
+        self.active
+            .get(&region)
+            .map(|s| (s.log().clone(), s.state().root()))
+    }
+
     /// 世界目录：每个区域 → 它最近一次检查点哈希。
     ///
     /// 只收录**已有检查点**的区域。活跃但还没出块的区域不在目录里——
@@ -845,10 +1009,35 @@ impl World {
     /// 夹取会把边界外的玩家悄悄塞进边缘区域，比拒绝更难排查。
     fn region_of(&self, position: (Fixed64, Fixed64)) -> Result<RegionId, WorldError> {
         let cell = self.config.grid.cell_of(position.0, position.1);
-        self.config
+        let base = self
+            .config
             .grid
             .region_id(cell)
-            .ok_or(WorldError::OutOfWorld { x: position.0, y: position.1 })
+            .ok_or(WorldError::OutOfWorld { x: position.0, y: position.1 })?;
+        Ok(self.route(base, position))
+    }
+
+    /// 已分裂的 cell 按分界线改道；未分裂的原样返回。
+    fn route(&self, base: RegionId, position: (Fixed64, Fixed64)) -> RegionId {
+        match self.splits.get(&base) {
+            None => base,
+            Some(r) => {
+                let key = match r.axis {
+                    Axis::X => position.0,
+                    Axis::Y => position.1,
+                };
+                if key < r.pivot {
+                    r.low
+                } else {
+                    r.high
+                }
+            }
+        }
+    }
+
+    /// 某 cell 分裂后的两个子区域。未分裂返回 `None`。
+    pub fn split_of(&self, base: RegionId) -> Option<(RegionId, RegionId)> {
+        self.splits.get(&base).map(|r| (r.low, r.high))
     }
 
     fn ensure_active(&mut self, region: RegionId) -> Result<&mut Sequencer, WorldError> {
@@ -881,16 +1070,28 @@ impl World {
         region: RegionId,
         payload: InputPayload,
     ) -> Result<(), WorldError> {
-        // 先取出 tick，避免后续 &mut 借用期间再读 self。
         let tick = self.tick;
+        self.submit_system_at(region, payload, tick)
+    }
+
+    /// 指定到达 tick 的系统事件。分裂要在**同一次推进**里把迁移事件排进去，
+    /// 所以需要显式控制到达时刻（`arrival + buffer` 才是执行 tick）。
+    fn submit_system_at(
+        &mut self,
+        region: RegionId,
+        payload: InputPayload,
+        arrival: u64,
+    ) -> Result<(), WorldError> {
         self.system_seq += 1;
-        let envelope = self.authority.sign(region, tick, self.system_seq, payload);
+        let envelope = self
+            .authority
+            .sign(region, arrival, self.system_seq, payload);
         let input = self
             .verifier
             .verify(&envelope)
             .map_err(|_| WorldError::AuthoritySignature)?;
         let seq = self.ensure_active(region)?;
-        seq.submit(input, tick)?;
+        seq.submit(input, arrival)?;
         Ok(())
     }
 
@@ -1738,5 +1939,121 @@ mod tests {
             .join(alice.public_key(), (Fixed64(-1i64 << 32), Fixed64(0)))
             .expect_err("负坐标必须被拒");
         assert!(matches!(err, WorldError::OutOfWorld { .. }), "{:?}", err);
+    }
+
+    // ------------------------------------------------------ 区域分裂
+
+    /// 同一 cell 里放两个玩家：分裂才有东西可切。
+    fn crowded() -> (World, InputSigner, InputSigner, RegionId) {
+        let (mut world, spec, alice) = world();
+        let bob = InputSigner::from_passphrase("bob", spec.id());
+        let a = world.join(alice.public_key(), pos(10, 10)).unwrap();
+        let b = world.join(bob.public_key(), pos(20, 20)).unwrap();
+        world.advance().unwrap();
+        assert_eq!(a.region, b.region, "前提：两个玩家在同一个区域");
+        (world, alice, bob, a.region)
+    }
+
+    #[test]
+    fn splitting_moves_the_high_half_into_a_child_region() {
+        let (mut world, alice, bob, parent) = crowded();
+        let receipt = world.split_region(parent, Axis::X).expect("split");
+
+        assert_eq!(receipt.parent, parent);
+        assert_ne!(receipt.high, parent);
+        assert!(receipt.high.is_child(), "高半边必须是子区域");
+        assert_eq!(receipt.moved_players, 1);
+
+        // 归属唯一：父区只剩低半边，子区只有高半边
+        assert_eq!(world.region_root(parent), world.region_root(parent));
+        let parent_state_len = world
+            .active_region_state(parent)
+            .map(|s| s.len())
+            .unwrap_or(0);
+        let child_len = world
+            .active_region_state(receipt.high)
+            .map(|s| s.len())
+            .unwrap_or(0);
+        assert_eq!(parent_state_len + child_len, 2, "分裂不能复制或丢失实体");
+        assert_eq!(parent_state_len, 1);
+        assert_eq!(child_len, 1);
+
+        // 玩家改派：bob 在高半边
+        assert_eq!(world.session(&alice.public_key()).unwrap().region, parent);
+        assert_eq!(world.session(&bob.public_key()).unwrap().region, receipt.high);
+    }
+
+    #[test]
+    fn both_halves_stay_auditable_from_their_own_logs() {
+        // 这是分裂最关键的一条：子区域的历史必须自包含。
+        // 若子区域直接继承内存状态而没有对应事件，它自己的诚实检查点
+        // 会被审计判成「检查点说谎」——信任链被挖掉一块。
+        let (mut world, _, _, parent) = crowded();
+        let receipt = world.split_region(parent, Axis::X).expect("split");
+        let kernel = ReferenceKernel::new(world.genesis_id(), 10_000_000);
+
+        for region in [parent, receipt.high] {
+            let (log, root) = world.region_log_and_root(region).expect("region");
+            let height = log.last_tick().unwrap_or(0);
+            let replayed = log
+                .replay(&kernel, &State::empty(), height)
+                .expect("重放必须成功");
+            assert_eq!(
+                replayed.root(),
+                root,
+                "区域 {} 的日志必须能重建它自己的状态根",
+                region
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_player_on_the_high_side_lands_in_the_child() {
+        let (mut world, _, _, parent) = crowded();
+        let receipt = world.split_region(parent, Axis::X).expect("split");
+
+        let carol = InputSigner::from_passphrase("carol", world.genesis_id());
+        let joined = world.join(carol.public_key(), pos(90, 90)).unwrap();
+        assert_eq!(
+            joined.region, receipt.high,
+            "路由必须按分界线改道，否则新玩家会回到一个已经不完整的父区域"
+        );
+    }
+
+    #[test]
+    fn splitting_twice_is_rejected() {
+        let (mut world, _, _, parent) = crowded();
+        let receipt = world.split_region(parent, Axis::X).expect("split");
+        assert!(matches!(
+            world.split_region(parent, Axis::X),
+            Err(WorldError::AlreadySplit { .. })
+        ));
+        assert!(matches!(
+            world.split_region(receipt.high, Axis::X),
+            Err(WorldError::AlreadySplit { .. })
+        ));
+    }
+
+    #[test]
+    fn a_region_with_too_few_entities_cannot_split() {
+        let (mut world, _, alice) = world();
+        let a = world.join(alice.public_key(), pos(10, 10)).unwrap();
+        world.advance().unwrap();
+        assert!(matches!(
+            world.split_region(a.region, Axis::X),
+            Err(WorldError::CannotSplit { .. })
+        ));
+    }
+
+    #[test]
+    fn splitting_a_region_that_is_not_active_is_rejected() {
+        let (mut world, _, _, parent) = crowded();
+        let receipt = world.split_region(parent, Axis::X).expect("split");
+        // 子区域是活跃的；随便构造一个从未激活的区域
+        assert!(matches!(
+            world.split_region(RegionId::child(999), Axis::X),
+            Err(WorldError::RegionNotActive { .. })
+        ));
+        assert!(world.active_regions().contains(&receipt.high));
     }
 }

@@ -1043,3 +1043,29 @@ fn t36_ledger_survives_restart_and_still_rejects_duplicates() {
     assert_eq!(require(&text, "RELOADED_DOUBLE_REJECTED="), "true", "{}", text);
     assert_eq!(require(&text, "RELOADED_ROGUE_AFTER_REPLAY="), "250", "{}", text);
 }
+
+// ---------------------------------------------------------------- T-37
+
+#[test]
+fn t37_a_hot_region_splits_into_two_auditable_halves() {
+    let text = run_ok("hotregion");
+
+    // 前提：分裂前两个实体在同一个区域
+    assert_eq!(require(&text, "ENTITIES_BEFORE="), "2", "{}", text);
+    assert_eq!(require(&text, "CHILD_IS_CHILD_KIND="), "true", "{}", text);
+
+    // 归属唯一：切完是 1 + 1，不复制也不丢失
+    assert_eq!(require(&text, "PARENT_ENTITIES="), "1", "{}", text);
+    assert_eq!(require(&text, "CHILD_ENTITIES="), "1", "{}", text);
+    assert_eq!(require(&text, "MOVED_PLAYERS="), "1", "{}", text);
+
+    // 最关键：两半都能只凭自己的日志重建状态根。
+    // 子区域若只是继承内存状态而没有对应事件，这一条会失败——
+    // 而失败的表现是「它自己的诚实检查点被审计判成造假」。
+    assert_eq!(require(&text, "BOTH_HALVES_AUDITABLE="), "true", "{}", text);
+
+    // 路由：新玩家在高半边必须落到子区域，而不是回到不完整的父区域
+    assert_eq!(require(&text, "NEW_PLAYER_IN_CHILD="), "true", "{}", text);
+
+    assert!(text.contains("HOTREGION_OK"), "{}", text);
+}

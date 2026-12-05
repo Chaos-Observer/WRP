@@ -184,6 +184,53 @@ pub fn plan_split(state: &State, axis: Axis, band: Fixed64) -> Option<SplitPlan>
     })
 }
 
+/// 不镜像的切分方案：每个实体**只属于一侧**。
+///
+/// 与 [`plan_split`] 的区别是边界带不双写。双写适合「切换期间两边都要看得见」
+/// 的可见性场景，但作为**权威状态**会立刻产生两个副本：两边各自演化后，
+/// 合并时必然冲突，而且同一实体同时属于两个区域，本身就破坏了归属唯一性。
+///
+/// 分裂要的是归属唯一，所以用这一版。分界线上的实体按 `(坐标, id)` 全序切开，
+/// 因此结果与输入顺序无关，且两侧都非空（否则返回 `None`）。
+pub fn plan_split_disjoint(state: &State, axis: Axis) -> Option<SplitPlan> {
+    if state.len() < 2 {
+        return None;
+    }
+    let key = |e: &Entity| match axis {
+        Axis::X => e.x,
+        Axis::Y => e.y,
+    };
+
+    let mut ordered: Vec<&Entity> = state.entities.values().collect();
+    ordered.sort_by(|a, b| key(a).cmp(&key(b)).then(a.id.cmp(&b.id)));
+
+    let mid = ordered.len() / 2;
+    let pivot = key(ordered[mid]);
+
+    let mut low: BTreeSet<u64> = BTreeSet::new();
+    let mut high: BTreeSet<u64> = BTreeSet::new();
+    for entity in &ordered {
+        if key(entity) < pivot {
+            low.insert(entity.id);
+        } else {
+            high.insert(entity.id);
+        }
+    }
+
+    // 全部实体挤在同一个坐标上时，按 id 也无法把它们分到两侧。
+    if low.is_empty() || high.is_empty() {
+        return None;
+    }
+
+    Some(SplitPlan {
+        axis,
+        pivot,
+        low_ids: low.into_iter().collect(),
+        high_ids: high.into_iter().collect(),
+        mirrored_ids: Vec::new(),
+    })
+}
+
 /// 按方案切出两个子状态。
 pub fn split_states(state: &State, plan: &SplitPlan) -> (State, State) {
     let pick = |ids: &[u64]| -> State {

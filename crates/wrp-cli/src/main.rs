@@ -1940,6 +1940,118 @@ fn slash() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// 区域分裂：过载区域一分为二，两半各自可审计。
+///
+/// 判据不是「切开了」，而是「切开之后**两边都还能被审计**」——
+/// 子区域如果继承内存状态却没有对应事件，它自己的诚实检查点会被判成造假。
+fn hotregion() -> ExitCode {
+    use std::sync::Arc;
+    use wrp_crypto::{InputSigner, RootSigner};
+    use wrp_region::{Axis, RegionGrid};
+    use wrp_seq::SequencerConfig;
+    use wrp_world::{World, WorldConfig};
+
+    const ROOT_SEED: [u8; 32] = [0x41; 32];
+
+    let mut spec = GenesisSpec::demo();
+    let probe = RootSigner::from_seed(ROOT_SEED, spec.id());
+    spec.initial_root_set = vec![probe.public_key()];
+    spec.threshold_m = 1;
+    spec.threshold_n = 1;
+    let genesis = spec.id();
+
+    let config = WorldConfig {
+        grid: RegionGrid::new(Fixed64(100i64 << 32)),
+        seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 1, ..Default::default() },
+        spawn_hp: 100,
+        region_policy: RegionPolicy::immediate(),
+    };
+    let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(genesis, 50_000_000));
+    let authority = InputSigner::from_passphrase("world-authority", genesis);
+    let mut world = World::new(
+        genesis,
+        config,
+        kernel.clone(),
+        authority,
+        Some(RootSigner::from_seed(ROOT_SEED, genesis)),
+    );
+
+    let alice = InputSigner::from_passphrase("alice", genesis);
+    let bob = InputSigner::from_passphrase("bob", genesis);
+    let carol = InputSigner::from_passphrase("carol", genesis);
+
+    let a = match world.join(alice.public_key(), (Fixed64(10i64 << 32), Fixed64(10i64 << 32))) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("JOIN_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let _b = match world.join(bob.public_key(), (Fixed64(20i64 << 32), Fixed64(20i64 << 32))) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("JOIN_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(e) = world.advance() {
+        eprintln!("ADVANCE_FAIL: {}", e);
+        return ExitCode::FAILURE;
+    }
+    println!("PARENT_REGION={}", a.region);
+    println!("ENTITIES_BEFORE={}", world.active_region_state(a.region).map(|s| s.len()).unwrap_or(0));
+
+    let receipt = match world.split_region(a.region, Axis::X) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("SPLIT_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("CHILD_REGION={}", receipt.high);
+    println!("CHILD_IS_CHILD_KIND={}", receipt.high.is_child());
+    println!("MOVED_PLAYERS={}", receipt.moved_players);
+    println!("SPLIT_TICK={}", receipt.tick);
+
+    let parent_len = world.active_region_state(receipt.parent).map(|s| s.len()).unwrap_or(0);
+    let child_len = world.active_region_state(receipt.high).map(|s| s.len()).unwrap_or(0);
+    println!("PARENT_ENTITIES={}", parent_len);
+    println!("CHILD_ENTITIES={}", child_len);
+
+    // 关键：两半都能只凭自己的日志重建状态（审计的前提）
+    let mut auditable = true;
+    for region in [receipt.parent, receipt.high] {
+        let Some((log, root)) = world.region_log_and_root(region) else {
+            eprintln!("REGION_MISSING: {}", region);
+            return ExitCode::FAILURE;
+        };
+        let height = log.last_tick().unwrap_or(0);
+        match log.replay(&*kernel, &State::empty(), height) {
+            Ok(state) if state.root() == root => {}
+            _ => auditable = false,
+        }
+    }
+    println!("BOTH_HALVES_AUDITABLE={}", auditable);
+
+    // 路由：新玩家在高半边落地必须进子区域
+    let joined = match world.join(carol.public_key(), (Fixed64(90i64 << 32), Fixed64(90i64 << 32))) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("JOIN_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("NEW_PLAYER_REGION={}", joined.region);
+    println!("NEW_PLAYER_IN_CHILD={}", joined.region == receipt.high);
+
+    if parent_len + child_len != 2 || !auditable || joined.region != receipt.high {
+        eprintln!("HOTREGION_CHECK_FAILED");
+        return ExitCode::FAILURE;
+    }
+    println!("HOTREGION_OK");
+    ExitCode::SUCCESS
+}
+
 fn flood() -> ExitCode {
     use std::time::Duration;
     use wrp_p2p::{Config as P2pConfig, Message as P2pMessage, Node, RateLimits};
@@ -2821,10 +2933,11 @@ fn main() -> ExitCode {
         Some("da") => da(),
         Some("flood") => flood(),
         Some("slash") => slash(),
+        Some("hotregion") => hotregion(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|da|flood|slash|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|da|flood|slash|hotregion|bench>"
             );
             ExitCode::FAILURE
         }
