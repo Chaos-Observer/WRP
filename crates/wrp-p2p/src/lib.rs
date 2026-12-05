@@ -50,10 +50,25 @@ use wrp_spec::{GenesisId, RegionId};
 pub use limit::{DropReason, FloodGuard, RateLimits, Verdict};
 pub use wire::{Message, WireError};
 
+/// 订阅粒度。
+///
+/// **必须是全网一致的约定，不能各节点自己选**：发布方按自己的粒度选 topic，
+/// 订阅方按自己的粒度选 topic，两边不一致就谁也收不到谁。
+/// 所以它由创世 + 区域集合算出来（[`Config::with_plan`]），而不是随机配置。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Granularity {
+    /// 一区域一 topic。区域少时用它。
+    Region,
+    /// 4×4 格合并成一个大区 topic。区域多、精确 topic 超预算时降级。
+    Super,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
     pub genesis_id: GenesisId,
     pub region_id: RegionId,
+    /// 订阅粒度。默认精确到区域。
+    pub granularity: Granularity,
     /// Gossipsub 心跳。测试里调到 100ms，生产默认 1s。
     pub heartbeat: Duration,
     /// 单条线上消息的上限。显式设置，不用库的隐式默认值。
@@ -71,9 +86,28 @@ impl Config {
             genesis_id,
             region_id,
             heartbeat: Duration::from_secs(1),
+            granularity: Granularity::Region,
             max_transmit_size: 1024 * 1024,
             limits: RateLimits::default(),
         }
+    }
+
+    pub fn with_granularity(mut self, granularity: Granularity) -> Self {
+        self.granularity = granularity;
+        self
+    }
+
+    /// 按决策层的 topic 预算选择粒度。
+    ///
+    /// 这是 `wrp-net::plan_topics` 与传输层之间**唯一**的接缝：
+    /// 传输层不重复实现预算逻辑，只接受它的结论。
+    pub fn with_plan(mut self, regions: &BTreeSet<RegionId>, budget: usize) -> Self {
+        let plan = wrp_net::plan_topics(&self.genesis_id, regions, budget);
+        self.granularity = match plan.level {
+            wrp_net::TopicLevel::Region => Granularity::Region,
+            wrp_net::TopicLevel::SuperRegion => Granularity::Super,
+        };
+        self
     }
 
     pub fn with_heartbeat(mut self, heartbeat: Duration) -> Self {
@@ -159,6 +193,9 @@ pub struct Node {
     /// 已订阅的区域。入站校验按**订阅集合**判断，而不是只认 `config.region_id`：
     /// 一个节点托管多个区域是常态，只认一个区域会让其余区域的检查点全被拒。
     regions: BTreeSet<RegionId>,
+    /// 粗粒度模式下已订阅的大区。大区 topic 覆盖它下面所有区域，
+    /// 所以校验必须按大区判断，否则同一个 topic 上的邻居会被当成外人。
+    supers: BTreeSet<(i32, i32)>,
     challenge_topic: gossipsub::IdentTopic,
     guard: FloodGuard,
 }
@@ -199,6 +236,7 @@ impl Node {
             swarm,
             config,
             regions: BTreeSet::new(),
+            supers: BTreeSet::new(),
             challenge_topic,
             guard: FloodGuard::new(config.limits),
         })
@@ -252,21 +290,51 @@ impl Node {
         Ok(())
     }
 
+    /// 该区域实际使用的 topic 名。粒度在这里落地，发布与订阅共用它。
+    fn topic_name(&self, region: RegionId) -> String {
+        match (self.config.granularity, region.is_child()) {
+            // 子区域没有空间坐标，只能精确订阅：粗粒度覆盖不到它。
+            (Granularity::Super, false) => {
+                match wrp_spec::topic::super_cell_of(region) {
+                    Some(cell) => {
+                        wrp_spec::topic::super_region_checkpoint(&self.config.genesis_id, cell)
+                    }
+                    None => wrp_spec::topic::region_checkpoint(&self.config.genesis_id, region),
+                }
+            }
+            _ => wrp_spec::topic::region_checkpoint(&self.config.genesis_id, region),
+        }
+    }
+
     /// 追加订阅一个区域。托管多区域的节点用它，而不是为每个区域起一个进程。
     ///
     /// 重复订阅是幂等的：gossipsub 自己会去重，这里也只在集合里记一次。
     pub fn subscribe_region(&mut self, region: RegionId) -> Result<(), P2pError> {
-        let topic = gossipsub::IdentTopic::new(wrp_spec::topic::region_checkpoint(
-            &self.config.genesis_id,
-            region,
-        ));
+        let topic = gossipsub::IdentTopic::new(self.topic_name(region));
         self.swarm
             .behaviour_mut()
             .gossipsub
             .subscribe(&topic)
             .map_err(|e| P2pError::Publish(e.to_string()))?;
         self.regions.insert(region);
+        if self.config.granularity == Granularity::Super {
+            if let Some(cell) = wrp_spec::topic::super_cell_of(region) {
+                self.supers.insert(cell);
+            }
+        }
         Ok(())
+    }
+
+    /// 入站检查点是否落在本节点的订阅范围内。
+    fn accepts(&self, region: RegionId) -> bool {
+        if self.regions.contains(&region) {
+            return true;
+        }
+        // 粗粒度：同一个大区下的邻居也属于订阅范围——这正是降级的代价与收益。
+        match (self.config.granularity, wrp_spec::topic::super_cell_of(region)) {
+            (Granularity::Super, Some(cell)) => self.supers.contains(&cell),
+            _ => false,
+        }
     }
 
     /// 已订阅的区域（入站校验的依据）。
@@ -294,10 +362,7 @@ impl Node {
         // 一个节点可能同时服务多个区域，用固定 topic 会把别的区域的检查点发错地方。
         let (topic, bytes) = match message {
             Message::Checkpoint(cp) => (
-                gossipsub::IdentTopic::new(wrp_spec::topic::region_checkpoint(
-                    &self.config.genesis_id,
-                    cp.region_id,
-                )),
+                gossipsub::IdentTopic::new(self.topic_name(cp.region_id)),
                 wire::encode_checkpoint(cp),
             ),
             Message::Challenge(ch) => (self.challenge_topic.clone(), wire::encode_challenge(ch)),
@@ -366,7 +431,7 @@ impl Node {
                 if cp.genesis_id != self.config.genesis_id {
                     return Err(P2pError::Rejected("checkpoint from another world".into()));
                 }
-                if !self.regions.contains(&cp.region_id) {
+                if !self.accepts(cp.region_id) {
                     return Err(P2pError::Rejected(format!(
                         "checkpoint for unsubscribed region {}",
                         cp.region_id
@@ -862,5 +927,115 @@ mod tests {
             }
         }
         assert!(!received, "没订阅的区域不能收到，否则多区域托管就失去隔离");
+    }
+
+    // ------------------------------------------------------------ 订阅预算
+
+    #[tokio::test]
+    async fn coarse_mode_reaches_neighbours_in_the_same_super_cell() {
+        // 降级的意义：一个大区 topic 覆盖它下面所有区域。
+        // 代价是邻居的流量也会进来——这正是「省 topic」换来的。
+        let (log, _, _) = EventLog::demo_scenario();
+        let regions: BTreeSet<RegionId> = (0..30)
+            .flat_map(|cx| (0..30).filter_map(move |cy| RegionId::cell(cx, cy)))
+            .collect();
+        // 预算 100 < 900，必然降级
+        let cfg = Config::new(log.genesis_id, RegionId::cell(1, 1).expect("cell"))
+            .with_heartbeat(FAST)
+            .with_plan(&regions, 100);
+        assert_eq!(cfg.granularity, Granularity::Super);
+
+        let mut a = Node::from_seed([0x81; 32], cfg).expect("a");
+        let mut b = Node::from_seed([0x82; 32], cfg).expect("b");
+        a.subscribe().expect("subscribe a");
+        b.subscribe().expect("subscribe b");
+
+        let addr = a.listen(loopback(0)).await.expect("listen");
+        b.dial(with_peer(addr, a.peer_id())).await.expect("dial");
+        let _ = pump(&mut a, &mut b, Duration::from_millis(400)).await;
+
+        // 2 号区域与 1 号在同一个 4×4 大区里（0..3），大区 topic 相同
+        let neighbour = Message::Checkpoint(checkpoint_in(&log, RegionId::cell(2, 2).expect("cell"), [0x21; 32]));
+        let mut got = false;
+        for _ in 0..40 {
+            let _ = b.publish(&neighbour);
+            for m in pump(&mut b, &mut a, FAST).await {
+                if m == neighbour {
+                    got = true;
+                }
+            }
+            if got {
+                break;
+            }
+        }
+        assert!(got, "同一大区的邻居检查点必须能到达：这是降级换来的覆盖");
+    }
+
+    #[tokio::test]
+    async fn coarse_mode_still_excludes_other_super_cells() {
+        let (log, _, _) = EventLog::demo_scenario();
+        let regions: BTreeSet<RegionId> = (0..30)
+            .flat_map(|cx| (0..30).filter_map(move |cy| RegionId::cell(cx, cy)))
+            .collect();
+        let cfg = Config::new(log.genesis_id, RegionId::cell(1, 1).expect("cell"))
+            .with_heartbeat(FAST)
+            .with_plan(&regions, 100);
+
+        let mut a = Node::from_seed([0x83; 32], cfg).expect("a");
+        let mut b = Node::from_seed([0x84; 32], cfg).expect("b");
+        a.subscribe().expect("subscribe a");
+        // b 额外订阅一个远处的大区
+        b.subscribe_region(RegionId::cell(20, 20).expect("cell")).expect("far");
+
+        let addr = a.listen(loopback(0)).await.expect("listen");
+        b.dial(with_peer(addr, a.peer_id())).await.expect("dial");
+        let _ = pump(&mut a, &mut b, Duration::from_millis(400)).await;
+
+        let far = Message::Checkpoint(checkpoint_in(&log, RegionId::cell(21, 21).expect("cell"), [0x22; 32]));
+        let mut received = false;
+        for _ in 0..20 {
+            let _ = b.publish(&far);
+            for m in pump(&mut b, &mut a, FAST).await {
+                if m == far {
+                    received = true;
+                }
+            }
+        }
+        assert!(!received, "不同大区不能互相收到，否则降级等于取消隔离");
+    }
+
+    #[tokio::test]
+    async fn a_child_region_is_still_subscribed_exactly() {
+        // 子区域没有空间坐标，粗粒度覆盖不到它，必须精确订阅。
+        let (log, _, _) = EventLog::demo_scenario();
+        let child = RegionId::child(3);
+        assert!(wrp_spec::topic::super_cell_of(child).is_none(), "前提：子区域无大区");
+
+        let cfg = Config::new(log.genesis_id, child)
+            .with_heartbeat(FAST)
+            .with_granularity(Granularity::Super);
+        let mut a = Node::from_seed([0x85; 32], cfg).expect("a");
+        let mut b = Node::from_seed([0x86; 32], cfg).expect("b");
+        a.subscribe().expect("subscribe a");
+        b.subscribe().expect("subscribe b");
+
+        let addr = a.listen(loopback(0)).await.expect("listen");
+        b.dial(with_peer(addr, a.peer_id())).await.expect("dial");
+        let _ = pump(&mut a, &mut b, Duration::from_millis(400)).await;
+
+        let want = Message::Checkpoint(checkpoint_in(&log, child, [0x23; 32]));
+        let mut got = false;
+        for _ in 0..40 {
+            let _ = b.publish(&want);
+            for m in pump(&mut b, &mut a, FAST).await {
+                if m == want {
+                    got = true;
+                }
+            }
+            if got {
+                break;
+            }
+        }
+        assert!(got, "子区域在粗粒度模式下也必须能收到自己的检查点");
     }
 }

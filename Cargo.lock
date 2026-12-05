@@ -4785,6 +4785,7 @@ dependencies = [
  "tokio",
  "wrp-kernel",
  "wrp-log",
+ "wrp-net",
  "wrp-spec",
  "wrp-verify",
 ]

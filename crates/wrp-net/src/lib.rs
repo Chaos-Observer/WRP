@@ -202,13 +202,11 @@ pub fn plan_topics(genesis: &GenesisId, regions: &BTreeSet<RegionId>, max_topics
     }
 }
 
-/// 大区按 4 格一档合并。子区域没有空间坐标，退化为原点档——
-/// 它本来就不该出现在按空间聚合的规划里，聚合到 0 档比 panic 更安全。
+/// 大区按 4 格一档合并。定义在 `wrp_spec::topic`——传输层也要用同一份，
+/// 各写一份迟早对不上。子区域没有空间坐标，规划时归到 0 档：
+/// 它本来就不该出现在按空间聚合的规划里。
 fn super_cell_of(region: RegionId) -> (i32, i32) {
-    match region.cell_coords() {
-        Some((cx, cy)) => (cx.div_euclid(4), cy.div_euclid(4)),
-        None => (0, 0),
-    }
+    topic::super_cell_of(region).unwrap_or((0, 0))
 }
 
 /// 消息去重（IHAVE/IWANT 风暴与重放防护）。容量受限，按插入顺序淘汰。

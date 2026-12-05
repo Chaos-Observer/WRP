@@ -242,8 +242,21 @@ fn net() -> ExitCode {
         BandwidthModel::kbps(model.region_outbound(100))
     );
 
+    // 决策层的结论必须能被传输层直接采用，否则规划就只是一张报表。
+    let cfg = wrp_p2p::Config::new(GenesisSpec::demo().id(), RegionId::cell(1, 1).expect("cell"))
+        .with_plan(&regions, 100);
+    let transport = match cfg.granularity {
+        wrp_p2p::Granularity::Region => "region",
+        wrp_p2p::Granularity::Super => "super_region",
+    };
+    println!("TRANSPORT_GRANULARITY={}", transport);
+
     if plan.topics.len() > 100 {
         eprintln!("TOPIC_BUDGET_EXCEEDED");
+        return ExitCode::FAILURE;
+    }
+    if transport != level {
+        eprintln!("PLAN_NOT_PROPAGATED");
         return ExitCode::FAILURE;
     }
     println!("NET_OK");

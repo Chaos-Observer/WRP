@@ -7,6 +7,8 @@ rust-version.workspace = true
 
 [dependencies]
 wrp-spec = { path = "../wrp-spec" }
+# 订阅粒度由决策层算：传输层自己不该有一套预算逻辑。
+wrp-net = { path = "../wrp-net" }
 wrp-verify = { path = "../wrp-verify" }
 libp2p = { version = "0.57", features = [
     "tokio",

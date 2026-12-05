@@ -1107,3 +1107,29 @@ fn t38_split_then_merge_is_an_identity_and_stays_auditable() {
 
     assert!(text.contains("COALESCE_OK"), "{}", text);
 }
+
+// ---------------------------------------------------------------- T-39
+
+#[test]
+fn t39_topic_budget_actually_changes_transport_subscriptions() {
+    let text = run_ok("net");
+
+    // 900 个区域、预算 100：必须降级
+    assert_eq!(require(&text, "REGIONS="), "900", "{}", text);
+    assert_eq!(require(&text, "TOPIC_LEVEL="), "super_region", "{}", text);
+    assert_eq!(require(&text, "DOWNGRADED="), "true", "{}", text);
+    assert!(
+        require(&text, "TOPICS=").parse::<usize>().expect("n") <= 100,
+        "降级后必须落回预算内：{}",
+        text
+    );
+
+    // 规划结论必须原样传到传输层——否则规划只是一张报表
+    assert_eq!(
+        require(&text, "TRANSPORT_GRANULARITY="),
+        "super_region",
+        "传输层必须采用决策层的结论：{}",
+        text
+    );
+    assert!(text.contains("NET_OK"), "{}", text);
+}

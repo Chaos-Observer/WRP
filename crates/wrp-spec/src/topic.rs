@@ -63,6 +63,17 @@ pub fn cell_checkpoint(genesis: &GenesisId, region: RegionId, cell: (i32, i32)) 
     )
 }
 
+/// 区域 → 大区坐标（4×4 格一档）。
+///
+/// **只有网格区域有大区**：分裂产生的子区域没有空间坐标，返回 `None`。
+/// 这一点必须由调用方显式处理——退化成「0 号大区」会让所有子区域挤进同一个
+/// 大区 topic，和真实 0 号大区的检查点混在一起，谁也分不清。
+pub fn super_cell_of(region: RegionId) -> Option<(i32, i32)> {
+    region
+        .cell_coords()
+        .map(|(cx, cy)| (cx.div_euclid(4), cy.div_euclid(4)))
+}
+
 /// 名字 → 定长标识。网格计算、去重表用它。
 ///
 /// 同一个名字永远得到同一个值；不同名字（含不同创世）不会相等。
