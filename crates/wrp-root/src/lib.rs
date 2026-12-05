@@ -214,7 +214,7 @@ impl RootState {
         lease_ticks: u64,
     ) -> Result<Self, RootError> {
         let first = *candidates.keys().first().ok_or(RootError::NoSuccessor)?;
-        let region = 0; // 世界级根，区域维度后续按需扩展
+        let region = RegionId::from_raw(0); // 世界级根，区域维度后续按需扩展
         Ok(Self {
             role: RootRole::Active(Lease {
                 holder: first,
@@ -304,7 +304,7 @@ impl RootState {
 
         let lease = Lease {
             holder: *candidate,
-            region: 0,
+            region: RegionId::from_raw(0),
             generation,
             start_tick: now,
             end_tick: now.saturating_add(self.lease_ticks),
@@ -819,7 +819,7 @@ mod tests {
             version: Checkpoint::VERSION,
             height,
             genesis_id: genesis,
-            region_id: 0,
+            region_id: RegionId::from_raw(0),
             state_root: [state_root; 32],
             event_root: [0x10; 32],
             region_directory_root: [0; 32],
@@ -982,7 +982,7 @@ mod tests {
         s[0].sign_checkpoint(&mut cp);
 
         let proof = DoubleSignProof {
-            region: 0,
+            region: RegionId::from_raw(0),
             height: 3,
             first: cp.clone(),
             second: cp,
@@ -999,7 +999,7 @@ mod tests {
         let mut b = checkpoint(spec.id(), 4, 0x33);
         s[0].sign_checkpoint(&mut b);
 
-        let proof = DoubleSignProof { region: 0, height: 3, first: a, second: b };
+        let proof = DoubleSignProof { region: RegionId::from_raw(0), height: 3, first: a, second: b };
         assert_eq!(proof.verify(&spec), Err(DoubleSignInvalid::HeightMismatch));
     }
 
@@ -1064,7 +1064,7 @@ mod tests {
             version: Checkpoint::VERSION,
             height,
             genesis_id: [0x77; 32],
-            region_id: 0,
+            region_id: RegionId::from_raw(0),
             state_root: [state_root; 32],
             event_root: [0x10; 32],
             region_directory_root: [0; 32],

@@ -309,7 +309,7 @@ impl EventLog {
         let mut out = Vec::new();
         out.extend_from_slice(LOG_MAGIC);
         out.extend_from_slice(&self.genesis_id);
-        out.extend_from_slice(&self.region_id.to_le_bytes());
+        out.extend_from_slice(&self.region_id.as_u64().to_le_bytes());
         out.extend_from_slice(&(self.events.len() as u32).to_le_bytes());
         for event in &self.events {
             let bytes = event.canonical_bytes();
@@ -330,7 +330,7 @@ impl EventLog {
             return None;
         }
         let genesis_id = r.hash()?;
-        let region_id = r.u64()?;
+        let region_id = r.region()?;
         let event_count = r.u32()?;
         if event_count > MAX_EVENTS {
             return None;
@@ -388,7 +388,7 @@ impl EventLog {
         for tick in 1..=3u64 {
             let envelopes = vec![
                 signer.sign(
-                    1,
+                    RegionId::from_raw(1),
                     tick,
                     tick * 10,
                     InputPayload::Spawn {
@@ -399,7 +399,7 @@ impl EventLog {
                     },
                 ),
                 signer.sign(
-                    1,
+                    RegionId::from_raw(1),
                     tick,
                     tick * 10 + 1,
                     InputPayload::Move {
@@ -420,7 +420,7 @@ impl EventLog {
     pub fn demo_scenario() -> (EventLog, State, wrp_kernel::ReferenceKernel) {
         let (genesis, batches) = Self::demo_inputs();
         let kernel = wrp_kernel::ReferenceKernel::new(genesis, 1_000_000);
-        let mut log = EventLog::new(genesis, 1);
+        let mut log = EventLog::new(genesis, RegionId::from_raw(1));
         let mut state = State::empty();
         for (tick, inputs) in batches {
             state = log.append_tick(&kernel, &state, &inputs, tick).unwrap();
@@ -450,7 +450,7 @@ mod tests {
     fn build() -> (EventLog, State) {
         let g = genesis();
         let k = kernel(g);
-        let mut log = EventLog::new(g, 1);
+        let mut log = EventLog::new(g, RegionId::from_raw(1));
         let mut state = State::empty();
         for tick in 1..=3u64 {
             let inputs = vec![
@@ -517,7 +517,7 @@ mod tests {
     fn duplicate_seq_no_is_rejected_before_write() {
         let g = genesis();
         let k = kernel(g);
-        let mut log = EventLog::new(g, 1);
+        let mut log = EventLog::new(g, RegionId::from_raw(1));
         let inputs = vec![input(1, InputPayload::Spawn {
             entity_id: 1,
             x: Fixed64::ZERO,
@@ -544,7 +544,7 @@ mod tests {
     fn tick_must_be_monotonic() {
         let g = genesis();
         let k = kernel(g);
-        let mut log = EventLog::new(g, 1);
+        let mut log = EventLog::new(g, RegionId::from_raw(1));
         let state = State::empty();
         log.append_tick(&k, &state, &[input(1, InputPayload::Spawn {
             entity_id: 1,
@@ -616,7 +616,7 @@ mod tests {
     fn checkpoint_chain_links_are_verified() {
         let g = genesis();
         let k = kernel(g);
-        let mut log = EventLog::new(g, 1);
+        let mut log = EventLog::new(g, RegionId::from_raw(1));
         let mut state = State::empty();
         let mut chain = Vec::new();
 

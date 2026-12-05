@@ -792,23 +792,27 @@ mod tests {
     #[tokio::test]
     async fn one_node_serves_several_regions() {
         let (log, _, _) = EventLog::demo_scenario();
-        let cfg = config(log.genesis_id, 1);
+        let cfg = config(log.genesis_id, RegionId::from_raw(1));
 
         let mut a = Node::from_seed([0x71; 32], cfg).expect("a");
         let mut b = Node::from_seed([0x72; 32], cfg).expect("b");
         a.subscribe().expect("subscribe a");
-        a.subscribe_region(2).expect("a serves region 2");
+        a.subscribe_region(RegionId::from_raw(2)).expect("a serves region 2");
         b.subscribe().expect("subscribe b");
-        b.subscribe_region(2).expect("b publishes to region 2");
+        b.subscribe_region(RegionId::from_raw(2)).expect("b publishes to region 2");
 
         let addr = a.listen(loopback(0)).await.expect("listen");
         b.dial(with_peer(addr, a.peer_id())).await.expect("dial");
         let _ = pump(&mut a, &mut b, Duration::from_millis(400)).await;
 
-        assert_eq!(a.subscribed_regions(), vec![1, 2], "订阅集合必须包含两个区域");
+        assert_eq!(
+            a.subscribed_regions(),
+            vec![RegionId::from_raw(1), RegionId::from_raw(2)],
+            "订阅集合必须包含两个区域"
+        );
 
-        let want1 = Message::Checkpoint(checkpoint_in(&log, 1, [0x01; 32]));
-        let want2 = Message::Checkpoint(checkpoint_in(&log, 2, [0x02; 32]));
+        let want1 = Message::Checkpoint(checkpoint_in(&log, RegionId::from_raw(1), [0x01; 32]));
+        let want2 = Message::Checkpoint(checkpoint_in(&log, RegionId::from_raw(2), [0x02; 32]));
 
         let mut got1 = false;
         let mut got2 = false;
@@ -835,19 +839,19 @@ mod tests {
     #[tokio::test]
     async fn a_region_the_node_did_not_subscribe_stays_out() {
         let (log, _, _) = EventLog::demo_scenario();
-        let cfg = config(log.genesis_id, 1);
+        let cfg = config(log.genesis_id, RegionId::from_raw(1));
 
         let mut a = Node::from_seed([0x73; 32], cfg).expect("a");
         let mut b = Node::from_seed([0x74; 32], cfg).expect("b");
         a.subscribe().expect("subscribe a");
         b.subscribe().expect("subscribe b");
-        b.subscribe_region(9).expect("b also publishes region 9");
+        b.subscribe_region(RegionId::from_raw(9)).expect("b also publishes region 9");
 
         let addr = a.listen(loopback(0)).await.expect("listen");
         b.dial(with_peer(addr, a.peer_id())).await.expect("dial");
         let _ = pump(&mut a, &mut b, Duration::from_millis(400)).await;
 
-        let stray = Message::Checkpoint(checkpoint_in(&log, 9, [0x09; 32]));
+        let stray = Message::Checkpoint(checkpoint_in(&log, RegionId::from_raw(9), [0x09; 32]));
         let mut received = false;
         for _ in 0..20 {
             let _ = b.publish(&stray);

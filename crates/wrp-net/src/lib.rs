@@ -202,11 +202,13 @@ pub fn plan_topics(genesis: &GenesisId, regions: &BTreeSet<RegionId>, max_topics
     }
 }
 
-/// RegionId 高/低 32 位即 cell 坐标；大区按 4 格一档合并。
+/// 大区按 4 格一档合并。子区域没有空间坐标，退化为原点档——
+/// 它本来就不该出现在按空间聚合的规划里，聚合到 0 档比 panic 更安全。
 fn super_cell_of(region: RegionId) -> (i32, i32) {
-    let cx = (region >> 32) as u32 as i32;
-    let cy = (region & 0xffff_ffff) as u32 as i32;
-    (cx.div_euclid(4), cy.div_euclid(4))
+    match region.cell_coords() {
+        Some((cx, cy)) => (cx.div_euclid(4), cy.div_euclid(4)),
+        None => (0, 0),
+    }
 }
 
 /// 消息去重（IHAVE/IWANT 风暴与重放防护）。容量受限，按插入顺序淘汰。
@@ -301,23 +303,27 @@ mod tests {
         [byte; 32]
     }
 
+    fn r(n: u64) -> RegionId {
+        RegionId::from_raw(n)
+    }
+
     #[test]
     fn topic_ids_are_distinct_and_stable() {
-        assert_eq!(region_topic(&g(1), 1), region_topic(&g(1), 1));
-        assert_ne!(region_topic(&g(1), 1), region_topic(&g(1), 2));
-        assert_ne!(region_topic(&g(1), 1), cell_topic(&g(1), 1, (0, 0)));
-        assert_ne!(super_region_topic(&g(1), (0, 0)), region_topic(&g(1), 0));
+        assert_eq!(region_topic(&g(1), r(1)), region_topic(&g(1), r(1)));
+        assert_ne!(region_topic(&g(1), r(1)), region_topic(&g(1), r(2)));
+        assert_ne!(region_topic(&g(1), r(1)), cell_topic(&g(1), r(1), (0, 0)));
+        assert_ne!(super_region_topic(&g(1), (0, 0)), region_topic(&g(1), r(0)));
     }
 
     #[test]
     fn same_region_in_two_worlds_is_a_different_topic() {
         // 这是此前真正的缺陷：决策层哈希不含创世，两个世界的 1 号区域会撞在一起。
-        assert_ne!(region_topic(&g(1), 1), region_topic(&g(2), 1));
+        assert_ne!(region_topic(&g(1), r(1)), region_topic(&g(2), r(1)));
     }
 
     #[test]
     fn relays_are_selected_deterministically() {
-        let topic = region_topic(&g(1), 42);
+        let topic = region_topic(&g(1), r(42));
         let cfg = MeshConfig::default();
         let peers: Vec<PeerId> = (0..20).map(|i| PeerId::from_seed(&[i as u8])).collect();
 
@@ -336,7 +342,7 @@ mod tests {
     #[test]
     fn relay_selection_changes_when_member_leaves() {
         let cfg = MeshConfig::default();
-        let mut mesh = TopicMesh::new(region_topic(&g(1), 7), cfg);
+        let mut mesh = TopicMesh::new(region_topic(&g(1), r(7)), cfg);
         let peers: Vec<PeerId> = (0..12).map(|i| PeerId::from_seed(&[i as u8])).collect();
         for p in &peers {
             mesh.join(*p);
@@ -351,7 +357,7 @@ mod tests {
     #[test]
     fn outbound_plan_scales_with_fanout() {
         let cfg = MeshConfig::default();
-        let mut mesh = TopicMesh::new(region_topic(&g(1), 1), cfg);
+        let mut mesh = TopicMesh::new(region_topic(&g(1), r(1)), cfg);
         let peers: Vec<PeerId> = (0..50).map(|i| PeerId::from_seed(&[i as u8])).collect();
         for p in &peers {
             mesh.join(*p);
@@ -365,7 +371,7 @@ mod tests {
 
     #[test]
     fn single_subscriber_produces_no_outbound() {
-        let mut mesh = TopicMesh::new(region_topic(&g(1), 1), MeshConfig::default());
+        let mut mesh = TopicMesh::new(region_topic(&g(1), r(1)), MeshConfig::default());
         let me = PeerId::from_seed(b"me");
         mesh.join(me);
         let plan = mesh.outbound_plan(&me, 64);
@@ -377,9 +383,9 @@ mod tests {
     fn topic_plan_downgrades_when_budget_exceeded() {
         // 30×30 = 900 个区域，精确 topic 必超 100；4×4 合并后 9 个大区。
         let mut regions: BTreeSet<RegionId> = BTreeSet::new();
-        for cx in 0..30i64 {
-            for cy in 0..30i64 {
-                regions.insert(((cx as u64) << 32) | (cy as u64));
+        for cx in 0..30i32 {
+            for cy in 0..30i32 {
+                regions.insert(RegionId::cell(cx, cy).expect("in range"));
             }
         }
         let plan = plan_topics(&g(1), &regions, 100);
@@ -389,7 +395,7 @@ mod tests {
         // 30 个 cell 按 4 格一档 → ceil(30/4)=8 档，8×8=64 个大区 topic。
         assert_eq!(plan.topics.len(), 64);
 
-        let small: BTreeSet<RegionId> = (0..50u64).collect();
+        let small: BTreeSet<RegionId> = (0..50u64).map(RegionId::from_raw).collect();
         let exact = plan_topics(&g(1), &small, 100);
         assert!(!exact.downgraded);
         assert_eq!(exact.topics.len(), 50);

@@ -37,13 +37,17 @@ impl RegionGrid {
         )
     }
 
-    /// cell → RegionId：高 32 位 x、低 32 位 y。可逆、稳定、无哈希碰撞。
-    pub fn region_id(&self, cell: (i32, i32)) -> RegionId {
-        ((cell.0 as u32 as u64) << 32) | (cell.1 as u32 as u64)
+    /// cell → RegionId。可逆、稳定、无哈希碰撞。
+    ///
+    /// 越界（负坐标或超过 `CELL_LIMIT`）返回 `None`：这些编号已经留给
+    /// 分裂产生的子区域，**夹取会静默把远处坐标折叠到边缘**。
+    pub fn region_id(&self, cell: (i32, i32)) -> Option<RegionId> {
+        RegionId::cell(cell.0, cell.1)
     }
 
-    pub fn decode_region(id: RegionId) -> (i32, i32) {
-        ((id >> 32) as u32 as i32, (id & 0xffff_ffff) as u32 as i32)
+    /// 仅用于**空间网格**区域。子区域没有坐标，返回 `None`。
+    pub fn decode_region(id: RegionId) -> Option<(i32, i32)> {
+        id.cell_coords()
     }
 
     /// 八邻域。用于 AOI 跨 cell 查询与覆盖网格订阅。
@@ -61,13 +65,28 @@ impl RegionGrid {
     }
 
     /// 把状态按 cell 分组。
+    ///
+    /// 世界边界之外的实体**不会**被分到任何区域。这是防御性行为而不是正常路径：
+    /// `World::join` 在越界时已经返回 `OutOfWorld`，所以合法状态里不该有这种实体。
+    /// 用 [`Self::unassigned`] 可以查出来。
     pub fn assign(&self, state: &State) -> BTreeMap<RegionId, Vec<u64>> {
         let mut out: BTreeMap<RegionId, Vec<u64>> = BTreeMap::new();
         for entity in state.entities.values() {
-            let id = self.region_id(self.cell_of(entity.x, entity.y));
-            out.entry(id).or_default().push(entity.id);
+            if let Some(id) = self.region_id(self.cell_of(entity.x, entity.y)) {
+                out.entry(id).or_default().push(entity.id);
+            }
         }
         out
+    }
+
+    /// 落在世界边界之外、无法归属任何区域的实体 ID。
+    pub fn unassigned(&self, state: &State) -> Vec<u64> {
+        state
+            .entities
+            .values()
+            .filter(|e| self.region_id(self.cell_of(e.x, e.y)).is_none())
+            .map(|e| e.id)
+            .collect()
     }
 }
 
@@ -389,9 +408,14 @@ mod tests {
     #[test]
     fn region_id_is_reversible_and_stable() {
         let grid = RegionGrid::default_grid();
-        for cell in [(0, 0), (-1, 5), (1234, -5678), (i32::MAX, i32::MIN)] {
-            let id = grid.region_id(cell);
-            assert_eq!(RegionGrid::decode_region(id), cell, "cell {:?}", cell);
+        // 世界边界：0 <= x, y < 65536。范围内必须可逆。
+        for cell in [(0, 0), (1, 5), (1234, 5678), (65535, 65535)] {
+            let id = grid.region_id(cell).expect("in range");
+            assert_eq!(RegionGrid::decode_region(id), Some(cell), "cell {:?}", cell);
+        }
+        // 越界必须拒绝，而不是夹取到边缘：夹取会把远处坐标悄悄折进边缘区域。
+        for cell in [(-1, 5), (65536, 0), (0, -1), (i32::MAX, i32::MIN)] {
+            assert!(grid.region_id(cell).is_none(), "越界 cell {:?} 必须被拒", cell);
         }
     }
 
@@ -483,7 +507,7 @@ mod tests {
     #[test]
     fn lifecycle_activation_and_draining_with_hysteresis() {
         let policy = RegionPolicy::default();
-        let mut r = RegionRuntime::new(1);
+        let mut r = RegionRuntime::new(RegionId::from_raw(1));
 
         assert_eq!(r.tick(5, 1, &policy), RegionEvent::None);
         assert_eq!(r.phase, RegionPhase::Activating);
@@ -507,7 +531,7 @@ mod tests {
     #[test]
     fn split_is_requested_at_threshold_and_finishes_to_dormant() {
         let policy = RegionPolicy::default();
-        let mut r = RegionRuntime::new(1);
+        let mut r = RegionRuntime::new(RegionId::from_raw(1));
         r.phase = RegionPhase::Active;
 
         assert_eq!(r.tick(policy.split_at, 10, &policy), RegionEvent::SplitRequested);
@@ -521,7 +545,7 @@ mod tests {
     #[test]
     fn frozen_region_never_accepts_input() {
         let policy = RegionPolicy::default();
-        let mut r = RegionRuntime::new(1);
+        let mut r = RegionRuntime::new(RegionId::from_raw(1));
         r.phase = RegionPhase::Active;
         r.freeze();
         assert!(!r.accepts_input());
@@ -534,7 +558,7 @@ mod tests {
         // 真实缺陷回归：预热期间玩家走光，旧实现仍会在预热结束后进入 Active，
         // 于是一个「刚建就没人」的区域白白活到 drain 结束，活跃区域数也被虚报。
         let policy = RegionPolicy { warmup_ticks: 3, ..RegionPolicy::default() };
-        let mut r = RegionRuntime::new(1);
+        let mut r = RegionRuntime::new(RegionId::from_raw(1));
         r.tick(1, 0, &policy); // Dormant -> Activating
         assert_eq!(r.phase, RegionPhase::Activating);
 
@@ -552,7 +576,7 @@ mod tests {
     fn immediate_policy_archives_without_waiting() {
         let policy = RegionPolicy::immediate();
         assert_eq!(policy.drain_ticks, 0);
-        let mut r = RegionRuntime::new(1);
+        let mut r = RegionRuntime::new(RegionId::from_raw(1));
         r.tick(1, 0, &policy); // Dormant -> Activating
         r.tick(1, 1, &policy); // -> Active
         assert_eq!(r.phase, RegionPhase::Active);

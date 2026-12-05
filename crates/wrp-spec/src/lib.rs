@@ -21,9 +21,100 @@ pub use merkle::{
 
 pub type Hash32 = [u8; 32];
 pub type GenesisId = Hash32;
-pub type RegionId = u64;
 pub type SeqNo = u64;
 pub type PubKey = Hash32;
+
+/// 区域的两种来源。
+///
+/// 区分它们不是为了好看：分裂产生的子区域**不与任何空间网格对应**，
+/// 它只能由世界运行时的路由表解析。把它们混成一个裸 `u64`，
+/// 子区域的编号迟早会与某个真实 cell 撞上，届时 `region_of` 会把玩家
+/// 送进一个状态里根本没有他的区域。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RegionKind {
+    /// 空间网格里的一个 cell。
+    Cell,
+    /// 由分裂产生的子区域（逻辑区域，无独立空间）。
+    Child,
+}
+
+/// 区域标识。
+///
+/// ## 编码（8 字节，与旧版逐字节兼容）
+///
+/// `cell(x, y) = (x as u64) << 32 | (y as u32 as u64)`，其中 `0 <= x, y < 65536`。
+/// 高 16 位恒为 0，因此高 16 位为 `0xFFFF` 的值可以安全地留给子区域：
+///
+/// ```text
+/// 0x0000_0000_0000_0000 .. 0x0000_FFFF_FFFF_FFFF   cell
+/// 0xFFFF_0000_0000_0000 .. 0xFFFF_0000_FFFF_FFFF   child
+/// ```
+///
+/// 为什么把 cell 限制在非负且小于 65536：任何给子区域留位的方案都必然
+/// 改变一部分 cell 的编号。选择「非负 + 有界」这一条，可以让**所有既有
+/// cell 编号逐字节不变**（因此事件根、检查点、固定向量都不动），
+/// 代价是负坐标变成显式错误 `OutOfWorld`，而不是静默地与子区域撞号。
+/// 256 米/格时可用面积约 1670 万平方公里。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RegionId(u64);
+
+/// cell 坐标上限（不含）。
+pub const CELL_LIMIT: i32 = 1 << 16;
+/// 子区域编号的高 16 位标记。
+pub const CHILD_TAG: u64 = 0xFFFF_0000_0000_0000;
+
+impl RegionId {
+    /// 直接构造，不做语义校验。只用于解码与测试。
+    pub const fn from_raw(raw: u64) -> Self {
+        Self(raw)
+    }
+
+    /// 空间网格 cell。越界返回 `None`，**不夹取**：
+    /// 夹取会把世界边缘之外的坐标悄悄折叠到边缘 cell 上。
+    pub fn cell(x: i32, y: i32) -> Option<Self> {
+        if !(0..CELL_LIMIT).contains(&x) || !(0..CELL_LIMIT).contains(&y) {
+            return None;
+        }
+        Some(Self(((x as u64) << 32) | (y as u32 as u64)))
+    }
+
+    /// 分裂产生的子区域。`index` 由世界运行时分配，必须唯一。
+    pub fn child(index: u32) -> Self {
+        Self(CHILD_TAG | (index as u64 & 0xFFFF_FFFF))
+    }
+
+    pub fn kind(self) -> RegionKind {
+        if self.0 & CHILD_TAG == CHILD_TAG {
+            RegionKind::Child
+        } else {
+            RegionKind::Cell
+        }
+    }
+
+    pub fn is_child(self) -> bool {
+        self.kind() == RegionKind::Child
+    }
+
+    /// cell 坐标。子区域没有空间坐标，返回 `None`。
+    pub fn cell_coords(self) -> Option<(i32, i32)> {
+        match self.kind() {
+            RegionKind::Child => None,
+            RegionKind::Cell => Some(((self.0 >> 32) as i32, (self.0 & 0xFFFF_FFFF) as i32)),
+        }
+    }
+
+    pub const fn as_u64(self) -> u64 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for RegionId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // 用原始数值：topic 名与日志里已经有一批这样的字符串，改成别的格式
+        // 会让同一个区域在两条记录里长得不一样。
+        write!(f, "{}", self.0)
+    }
+}
 
 /// 事件 ID 域分隔。
 pub const EVENT_DOMAIN: u8 = 0x02;
@@ -128,6 +219,12 @@ impl Canon {
         self
     }
 
+    /// 区域 ID：**8 字节**，与旧版裸 u64 逐字节兼容。
+    /// 单独给一个方法是为了让「区域怎么编码」只有一处定义。
+    pub fn region(&mut self, v: RegionId) -> &mut Self {
+        self.u64(v.as_u64())
+    }
+
     pub fn i64(&mut self, v: i64) -> &mut Self {
         self.buf.extend_from_slice(&v.to_le_bytes());
         self
@@ -187,6 +284,10 @@ impl<'a> Reader<'a> {
     pub fn u32(&mut self) -> Option<u32> {
         let b = self.take(4)?;
         Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    pub fn region(&mut self) -> Option<RegionId> {
+        self.u64().map(RegionId::from_raw)
     }
 
     pub fn u64(&mut self) -> Option<u64> {
@@ -398,7 +499,7 @@ impl Event {
     pub fn body_bytes(&self) -> Vec<u8> {
         let mut c = Canon::new();
         c.hash(&self.genesis_id)
-            .u64(self.region_id)
+            .region(self.region_id)
             .u64(self.tick)
             .hash(&self.actor)
             .u64(self.seq_no)
@@ -425,7 +526,7 @@ impl Event {
         let mut r = Reader::new(bytes);
         let event_id = r.hash()?;
         let genesis_id = r.hash()?;
-        let region_id = r.u64()?;
+        let region_id = r.region()?;
         let tick = r.u64()?;
         let actor = r.hash()?;
         let seq_no = r.u64()?;
@@ -603,7 +704,7 @@ impl Checkpoint {
         c.u16(self.version)
             .u64(self.height)
             .hash(&self.genesis_id)
-            .u64(self.region_id)
+            .region(self.region_id)
             .hash(&self.state_root)
             .hash(&self.event_root)
             .hash(&self.region_directory_root)
@@ -640,7 +741,7 @@ impl Checkpoint {
         c.u16(self.version)
             .u64(self.height)
             .hash(&self.genesis_id)
-            .u64(self.region_id)
+            .region(self.region_id)
             .hash(&self.state_root)
             .hash(&self.event_root)
             .hash(&self.region_directory_root)
@@ -654,7 +755,7 @@ impl Checkpoint {
         let version = r.u16()?;
         let height = r.u64()?;
         let genesis_id = r.hash()?;
-        let region_id = r.u64()?;
+        let region_id = r.region()?;
         let state_root = r.hash()?;
         let event_root = r.hash()?;
         let region_directory_root = r.hash()?;
@@ -723,21 +824,21 @@ mod tests {
     #[test]
     fn event_is_content_addressed_and_chained() {
         let g = GenesisSpec::demo();
-        let e1 = Event::new(g.id(), 1, 7, [9; 32], 42, vec![1, 2, 3], g.id());
-        let e2 = Event::new(g.id(), 1, 7, [9; 32], 42, vec![1, 2, 3], g.id());
+        let e1 = Event::new(g.id(), RegionId::from_raw(1), 7, [9; 32], 42, vec![1, 2, 3], g.id());
+        let e2 = Event::new(g.id(), RegionId::from_raw(1), 7, [9; 32], 42, vec![1, 2, 3], g.id());
         assert_eq!(e1.event_id, e2.event_id);
 
-        let e3 = Event::new(g.id(), 1, 7, [9; 32], 42, vec![1, 2, 4], g.id());
+        let e3 = Event::new(g.id(), RegionId::from_raw(1), 7, [9; 32], 42, vec![1, 2, 4], g.id());
         assert_ne!(e1.event_id, e3.event_id, "payload change must change id");
 
-        let e4 = Event::new(g.id(), 1, 7, [9; 32], 42, vec![1, 2, 3], e1.event_id);
+        let e4 = Event::new(g.id(), RegionId::from_raw(1), 7, [9; 32], 42, vec![1, 2, 3], e1.event_id);
         assert_ne!(e1.event_id, e4.event_id, "prev change must change id");
     }
 
     #[test]
     fn event_roundtrips_and_rejects_forgery() {
         let g = GenesisSpec::demo();
-        let e = Event::new(g.id(), 3, 11, [7; 32], 5, vec![9, 9], [1; 32]);
+        let e = Event::new(g.id(), RegionId::from_raw(3), 11, [7; 32], 5, vec![9, 9], [1; 32]);
         let decoded = Event::from_bytes(&e.canonical_bytes()).expect("decode");
         assert_eq!(e, decoded);
 
@@ -755,7 +856,7 @@ mod tests {
             version: Checkpoint::VERSION,
             height: 100,
             genesis_id: g.id(),
-            region_id: 1,
+            region_id: RegionId::from_raw(1),
             state_root: [1; 32],
             event_root: [2; 32],
             region_directory_root: [0; 32],
@@ -791,8 +892,74 @@ mod tests {
     fn print_vectors_for_t03() {
         let g = GenesisSpec::demo();
         println!("GENESIS_ID={}", hex(&g.id()));
-        let e = Event::new(g.id(), 1, 7, [9; 32], 42, vec![1, 2, 3], g.id());
+        let e = Event::new(g.id(), RegionId::from_raw(1), 7, [9; 32], 42, vec![1, 2, 3], g.id());
         println!("EVENT_ID={}", hex(&e.event_id));
         println!("MERKLE={}", hex(&merkle_root(&[e.event_id])));
+    }
+
+    // ------------------------------------------------------------ RegionId
+
+    #[test]
+    fn cell_ids_keep_the_historical_encoding() {
+        // 兼容性契约：非负 cell 的编号与旧版裸 u64 完全一致。
+        // 这条一破，事件根、检查点、固定向量全部要重固化。
+        assert_eq!(RegionId::cell(0, 0).unwrap().as_u64(), 0);
+        assert_eq!(RegionId::cell(0, 1).unwrap().as_u64(), 1);
+        assert_eq!(RegionId::cell(1, 0).unwrap().as_u64(), 1u64 << 32);
+        assert_eq!(
+            RegionId::cell(3, 7).unwrap().as_u64(),
+            (3u64 << 32) | 7
+        );
+    }
+
+    #[test]
+    fn cell_roundtrips_and_rejects_out_of_world() {
+        for cell in [(0, 0), (1, 1), (65535, 65535)] {
+            let id = RegionId::cell(cell.0, cell.1).expect("in range");
+            assert_eq!(id.cell_coords(), Some(cell));
+            assert_eq!(id.kind(), RegionKind::Cell);
+        }
+        assert!(RegionId::cell(-1, 0).is_none(), "负坐标越界");
+        assert!(RegionId::cell(0, -1).is_none());
+        assert!(RegionId::cell(65536, 0).is_none());
+    }
+
+    #[test]
+    fn child_ids_never_collide_with_any_cell() {
+        // 这是整个 kind 设计的目的：子区域编号必须与任何合法 cell 不相交。
+        let mut seen = std::collections::BTreeSet::new();
+        for x in (0..65536).step_by(997) {
+            for y in (0..65536).step_by(1013) {
+                seen.insert(RegionId::cell(x, y).unwrap().as_u64());
+            }
+        }
+        for index in 0..1000u32 {
+            let child = RegionId::child(index);
+            assert_eq!(child.kind(), RegionKind::Child);
+            assert!(child.is_child());
+            assert_eq!(child.cell_coords(), None, "子区域没有空间坐标");
+            assert!(!seen.contains(&child.as_u64()), "子区域与 cell 撞号");
+        }
+        // 边界：最大 cell 仍在 cell 空间内
+        let max_cell = RegionId::cell(65535, 65535).unwrap();
+        assert!(!max_cell.is_child());
+        assert!(max_cell.as_u64() < CHILD_TAG);
+    }
+
+    #[test]
+    fn region_encoding_is_still_eight_bytes() {
+        let mut c = Canon::new();
+        c.region(RegionId::cell(3, 7).unwrap());
+        assert_eq!(c.finish().len(), 8, "区域编码必须保持 8 字节，否则全部向量要重固化");
+    }
+
+    #[test]
+    fn region_display_stays_decimal() {
+        // topic 名里已经有一批十进制区域号，Display 改了会让同一区域出现两种写法。
+        assert_eq!(format!("{}", RegionId::cell(0, 1).unwrap()), "1");
+        assert_eq!(
+            format!("{}", RegionId::child(5)),
+            format!("{}", CHILD_TAG | 5)
+        );
     }
 }

@@ -221,8 +221,8 @@ fn split() -> ExitCode {
 }
 
 fn net() -> ExitCode {
-    let regions: BTreeSet<RegionId> = (0..30i64)
-        .flat_map(|cx| (0..30i64).map(move |cy| ((cx as u64) << 32) | (cy as u64)))
+    let regions: BTreeSet<RegionId> = (0..30i32)
+        .flat_map(|cx| (0..30i32).filter_map(move |cy| RegionId::cell(cx, cy)))
         .collect();
     let plan = plan_topics(&GenesisSpec::demo().id(), &regions, 100);
     let level = match plan.level {
@@ -270,14 +270,14 @@ fn seq() -> ExitCode {
     let mut region_a = Sequencer::new(
         config,
         genesis,
-        1,
+        RegionId::from_raw(1),
         std::sync::Arc::new(ReferenceKernel::new(genesis, 50_000_000)),
         Some(RootSigner::from_seed(ROOT_SEED, genesis)),
     );
     let mut region_b = Sequencer::new(
         config,
         genesis,
-        2,
+        RegionId::from_raw(2),
         std::sync::Arc::new(ReferenceKernel::new(genesis, 50_000_000)),
         Some(RootSigner::from_seed(ROOT_SEED, genesis)),
     );
@@ -285,7 +285,7 @@ fn seq() -> ExitCode {
     let alice = InputSigner::from_passphrase("alice", genesis);
     let verifier = InputVerifier::new(genesis);
     let sign = |tick: u64, seq_no: u64, payload| {
-        verifier.verify(&alice.sign(1, tick, seq_no, payload)).expect("verify")
+        verifier.verify(&alice.sign(RegionId::from_raw(1), tick, seq_no, payload)).expect("verify")
     };
 
     // 区域 A 放两个实体，区域 B 放一个实体：两侧状态必须互不影响
@@ -683,7 +683,7 @@ fn root() -> ExitCode {
         version: Checkpoint::VERSION,
         height,
         genesis_id: genesis,
-        region_id: 0,
+        region_id: RegionId::from_raw(0),
         state_root: [state_root; 32],
         event_root: [0x10; 32],
         region_directory_root: [0u8; 32],
@@ -810,7 +810,7 @@ fn cluster() -> ExitCode {
         version: Checkpoint::VERSION,
         height,
         genesis_id: [0x77; 32],
-        region_id: 0,
+        region_id: RegionId::from_raw(0),
         state_root: [state_root; 32],
         event_root: [0x10; 32],
         region_directory_root: [0u8; 32],
@@ -1016,7 +1016,7 @@ fn dkg() -> ExitCode {
         version: Checkpoint::VERSION,
         height: 9,
         genesis_id: [0x77; 32],
-        region_id: 0,
+        region_id: RegionId::from_raw(0),
         state_root: [0x3c; 32],
         event_root: [0x10; 32],
         region_directory_root: [0u8; 32],
@@ -1213,7 +1213,7 @@ fn thresholdcp() -> ExitCode {
     let mut region = Sequencer::new(
         SequencerConfig { buffer_ticks: 0, checkpoint_every: 1, ..Default::default() },
         genesis,
-        7,
+        RegionId::from_raw(7),
         std::sync::Arc::new(ReferenceKernel::new(genesis, 50_000_000)),
         None,
     );
@@ -1221,7 +1221,7 @@ fn thresholdcp() -> ExitCode {
     let verifier = InputVerifier::new(genesis);
     let spawn = verifier
         .verify(&alice.sign(
-            7,
+            RegionId::from_raw(7),
             1,
             1,
             InputPayload::Spawn { entity_id: 1, x: Fixed64::ZERO, y: Fixed64::ZERO, hp: 100 },
@@ -1662,7 +1662,7 @@ fn slash() -> ExitCode {
     let genesis = spec.id();
 
     let kernel = ReferenceKernel::new(genesis, 10_000_000);
-    let mut log = EventLog::new(genesis, 1);
+    let mut log = EventLog::new(genesis, RegionId::from_raw(1));
     let mut state = State::empty();
     for tick in 1..=3u64 {
         let inputs = vec![wrp_kernel::SignedInput {
@@ -1688,7 +1688,7 @@ fn slash() -> ExitCode {
         version: Checkpoint::VERSION,
         height: 3,
         genesis_id: genesis,
-        region_id: 1,
+        region_id: RegionId::from_raw(1),
         state_root: state.root(),
         event_root: log.event_root_until(3),
         region_directory_root: [0u8; 32],
@@ -1804,7 +1804,7 @@ fn slash() -> ExitCode {
 
     // ---- 4. 诬告：拿另一段历史去举证 ------------------------------------
     // 构造一段同创世、不同事件的日志；检查点本身诚实，但 event_root 对不上。
-    let mut alt = EventLog::new(genesis, 1);
+    let mut alt = EventLog::new(genesis, RegionId::from_raw(1));
     let mut alt_state = State::empty();
     for tick in 1..=3u64 {
         let inputs = vec![wrp_kernel::SignedInput {
@@ -1860,7 +1860,12 @@ fn slash() -> ExitCode {
     let mut ds_second = base.clone();
     ds_second.state_root = [0xdd; 32];
     rogue_signer.sign_checkpoint(&mut ds_second);
-    let proof = DoubleSignProof { region: 1, height: 3, first: ds_first, second: ds_second };
+    let proof = DoubleSignProof {
+        region: RegionId::from_raw(1),
+        height: 3,
+        first: ds_first,
+        second: ds_second,
+    };
 
     let (ds_ruling, ds_outcome) = match settlement.handle_double_sign(&proof) {
         Ok(v) => v,

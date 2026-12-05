@@ -441,7 +441,7 @@ mod tests {
         let auditor = Auditor::new(log.genesis_id, &kernel);
 
         let mut cp = cp_at(&log, 3, state.root(), [0u8; 32]);
-        cp.region_id = log.region_id + 1;
+        cp.region_id = RegionId::from_raw(log.region_id.as_u64() + 1);
         assert!(matches!(
             auditor.audit(&log, &cp),
             Err(AuditError::RegionMismatch { .. })

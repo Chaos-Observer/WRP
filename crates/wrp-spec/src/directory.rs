@@ -55,7 +55,7 @@ impl std::fmt::Display for DirectoryError {
 /// `region` 参与哈希，所以「把 A 区的检查点挪到 B 区的槽位」必然换叶。
 pub fn region_leaf(region: RegionId, checkpoint_hash: &Hash32) -> Hash32 {
     let mut c = Canon::new();
-    c.u8(DIRECTORY_LEAF_DOMAIN).u64(region).hash(checkpoint_hash);
+    c.u8(DIRECTORY_LEAF_DOMAIN).region(region).hash(checkpoint_hash);
     hash_bytes(&c.finish())
 }
 
@@ -155,7 +155,7 @@ impl RegionProof {
 
     pub fn canonical_bytes(&self) -> Vec<u8> {
         let mut c = Canon::new();
-        c.u64(self.region)
+        c.region(self.region)
             .hash(&self.checkpoint_hash)
             .blob(&self.merkle.canonical_bytes());
         c.finish()
@@ -163,7 +163,7 @@ impl RegionProof {
 
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         let mut r = Reader::new(bytes);
-        let region = r.u64()?;
+        let region = r.region()?;
         let checkpoint_hash = r.hash()?;
         let merkle = MerkleProof::from_bytes(r.blob(4096)?)?;
         r.finish()?;
@@ -235,29 +235,33 @@ mod tests {
         [byte; 32]
     }
 
+    fn r(n: u64) -> RegionId {
+        RegionId::from_raw(n)
+    }
+
     fn directory() -> RegionDirectory {
-        RegionDirectory::new(&[(7, h(7)), (1, h(1)), (42, h(42))]).expect("directory")
+        RegionDirectory::new(&[(r(7), h(7)), (r(1), h(1)), (r(42), h(42))]).expect("directory")
     }
 
     #[test]
     fn entries_are_sorted_regardless_of_input_order() {
         let d = directory();
         let regions: Vec<RegionId> = d.entries().iter().map(|(r, _)| *r).collect();
-        assert_eq!(regions, vec![1, 7, 42]);
+        assert_eq!(regions, vec![r(1), r(7), r(42)]);
     }
 
     #[test]
     fn root_is_stable_across_input_order() {
-        let a = RegionDirectory::new(&[(1, h(1)), (7, h(7)), (42, h(42))]).unwrap();
-        let b = RegionDirectory::new(&[(42, h(42)), (1, h(1)), (7, h(7))]).unwrap();
+        let a = RegionDirectory::new(&[(r(1), h(1)), (r(7), h(7)), (r(42), h(42))]).unwrap();
+        let b = RegionDirectory::new(&[(r(42), h(42)), (r(1), h(1)), (r(7), h(7))]).unwrap();
         assert_eq!(a.root(), b.root());
     }
 
     #[test]
     fn duplicate_region_is_rejected() {
         assert_eq!(
-            RegionDirectory::new(&[(1, h(1)), (1, h(2))]),
-            Err(DirectoryError::DuplicateRegion { region: 1 })
+            RegionDirectory::new(&[(r(1), h(1)), (r(1), h(2))]),
+            Err(DirectoryError::DuplicateRegion { region: r(1) })
         );
     }
 
@@ -280,29 +284,29 @@ mod tests {
     #[test]
     fn proof_does_not_verify_against_another_directory() {
         let a = directory();
-        let b = RegionDirectory::new(&[(1, h(1)), (7, h(8)), (42, h(42))]).unwrap();
-        let proof = a.proof(7).unwrap();
+        let b = RegionDirectory::new(&[(r(1), h(1)), (r(7), h(8)), (r(42), h(42))]).unwrap();
+        let proof = a.proof(r(7)).unwrap();
         assert!(!proof.verify(&b.root()), "改了一个区域的检查点，根必须变");
     }
 
     #[test]
     fn swapped_region_and_hash_is_rejected() {
-        // 把 (7, h(7)) 的证明改成 (1, h(7))：叶哈希含 region，必然失败
+        // 把 (r(7), h(7)) 的证明改成 (r(1), h(7))：叶哈希含 region，必然失败
         let d = directory();
-        let mut proof = d.proof(1).unwrap();
-        proof.region = 7;
+        let mut proof = d.proof(r(1)).unwrap();
+        proof.region = r(7);
         assert!(!proof.verify(&d.root()));
     }
 
     #[test]
     fn absent_region_yields_no_proof() {
-        assert!(directory().proof(999).is_none());
+        assert!(directory().proof(r(999)).is_none());
     }
 
     #[test]
     fn proof_roundtrips_through_bytes() {
         let d = directory();
-        let proof = d.proof(7).unwrap();
+        let proof = d.proof(r(7)).unwrap();
         let decoded = RegionProof::from_bytes(&proof.canonical_bytes()).expect("decode");
         assert_eq!(proof, decoded);
         assert!(decoded.verify(&d.root()));
@@ -311,7 +315,7 @@ mod tests {
     #[test]
     fn proof_decoder_rejects_trailing_bytes() {
         let d = directory();
-        let mut bytes = d.proof(7).unwrap().canonical_bytes();
+        let mut bytes = d.proof(r(7)).unwrap().canonical_bytes();
         bytes.push(0);
         assert!(RegionProof::from_bytes(&bytes).is_none());
     }

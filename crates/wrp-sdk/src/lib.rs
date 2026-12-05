@@ -295,7 +295,7 @@ impl World {
     }
 
     /// SDK v1 只跑单区域。多区域是世界运行时的职责，不在这里重复。
-    pub const DEFAULT_REGION: RegionId = 0;
+    pub const DEFAULT_REGION: RegionId = RegionId::from_raw(0);
 
     pub fn definition(&self) -> &WorldDefinition {
         &self.definition

@@ -8,7 +8,7 @@ use std::process::Command;
 use wrp_crypto::{InputSigner, InputVerifier, VerifyError};
 use wrp_kernel::{InputPayload, ReferenceKernel, RuleKernel, SignedInput, State};
 use wrp_log::{CheckpointChainError, EventLog, LogError, ReplayError};
-use wrp_spec::{Checkpoint, Event, Fixed64, GenesisSpec};
+use wrp_spec::{Checkpoint, Event, Fixed64, GenesisSpec, RegionId};
 
 fn cli(arg: &str) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_wrp-cli"));
@@ -236,8 +236,7 @@ fn t10_forged_signature_is_rejected() {
     let signer = InputSigner::from_passphrase("alice", genesis);
     let verifier = InputVerifier::new(genesis);
 
-    let env = signer.sign(
-        1,
+    let env = signer.sign(RegionId::from_raw(1),
         1,
         1,
         InputPayload::Move { entity_id: 1, dx: Fixed64::ONE, dy: Fixed64::ZERO },
@@ -257,7 +256,7 @@ fn t10_forged_signature_is_rejected() {
 
     // 跨区域重放
     let mut moved = env.clone();
-    moved.region_id = 2;
+    moved.region_id = RegionId::from_raw(2);
     assert_eq!(verifier.verify(&moved), Err(VerifyError::BadSignature));
 }
 
@@ -267,7 +266,7 @@ fn t10_forged_signature_is_rejected() {
 fn t11_duplicate_seq_no_is_rejected_without_partial_write() {
     let (genesis, batches) = EventLog::demo_inputs();
     let kernel = ReferenceKernel::new(genesis, 1_000_000);
-    let mut log = EventLog::new(genesis, 1);
+    let mut log = EventLog::new(genesis, RegionId::from_raw(1));
     let mut state = State::empty();
 
     let (tick1, inputs1) = &batches[0];
@@ -310,7 +309,7 @@ fn t13_decoders_reject_trailing_bytes_and_forgery() {
     assert!(GenesisSpec::from_bytes(&spec_bytes).is_none());
 
     let genesis = GenesisSpec::demo().id();
-    let event = Event::new(genesis, 1, 1, [3; 32], 1, vec![1, 2, 3], genesis);
+    let event = Event::new(genesis, RegionId::from_raw(1), 1, [3; 32], 1, vec![1, 2, 3], genesis);
     let mut event_bytes = event.canonical_bytes();
     let last = event_bytes.len() - 1;
     event_bytes[last] ^= 0xff;
@@ -398,7 +397,7 @@ fn t16_conflicting_writes_resolve_identically_regardless_of_arrival_order() {
 
     let run = |order: [&SignedInput; 2]| -> wrp_spec::Hash32 {
         let kernel = ReferenceKernel::new(genesis, 1_000_000);
-        let mut log = EventLog::new(genesis, 1);
+        let mut log = EventLog::new(genesis, RegionId::from_raw(1));
         let s1 = log
             .append_tick(&kernel, &State::empty(), std::slice::from_ref(&spawn), 1)
             .unwrap();
@@ -466,7 +465,7 @@ fn t18_world_lifecycle_migration_and_archival() {
 fn t19_despawn_replays_identically() {
     let genesis = [0x44u8; 32];
     let kernel = ReferenceKernel::new(genesis, 1_000_000);
-    let mut log = EventLog::new(genesis, 1);
+    let mut log = EventLog::new(genesis, RegionId::from_raw(1));
 
     let s1 = log
         .append_tick(

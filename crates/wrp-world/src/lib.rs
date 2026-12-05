@@ -67,6 +67,8 @@ pub enum WorldError {
     GenesisMismatch { expected: GenesisId, got: GenesisId },
     /// 快照内容损坏：日志解不开、状态根对不上。
     SnapshotCorrupt { detail: &'static str },
+    /// 坐标落在世界边界之外（cell 坐标必须是 `0..65536`）。
+    OutOfWorld { x: Fixed64, y: Fixed64 },
     /// 世界目录构造失败（同一区域出现两次，说明 active/archived 不再互斥）。
     Directory(wrp_spec::directory::DirectoryError),
     Seq(SeqError),
@@ -83,6 +85,12 @@ impl std::fmt::Display for WorldError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnknownPlayer { player } => write!(f, "unknown player {}", wrp_spec::hex(&player[..4])),
+            Self::OutOfWorld { x, y } => write!(
+                f,
+                "position outside world bounds: ({}, {})",
+                x.0 as f64 / (1u64 << 32) as f64,
+                y.0 as f64 / (1u64 << 32) as f64
+            ),
             Self::AlreadyJoined { player } => write!(f, "player already joined {}", wrp_spec::hex(&player[..4])),
             Self::ActorMismatch { expected, got } => write!(
                 f,
@@ -230,7 +238,7 @@ impl WorldSnapshot {
         for p in &self.players {
             c.hash(&p.player)
                 .u64(p.entity_id)
-                .u64(p.region)
+                .region(p.region)
                 .i64(p.position.0 .0)
                 .i64(p.position.1 .0);
         }
@@ -240,8 +248,8 @@ impl WorldSnapshot {
             c.u64(t.id)
                 .hash(&t.player)
                 .u64(t.entity_id)
-                .u64(t.from)
-                .u64(t.to)
+                .region(t.from)
+                .region(t.to)
                 .i64(t.position.0 .0)
                 .i64(t.position.1 .0)
                 .u8(0); // stage: 目前只有 Prepared
@@ -249,7 +257,7 @@ impl WorldSnapshot {
 
         c.u32(self.regions.len() as u32);
         for r in &self.regions {
-            c.u64(r.region)
+            c.region(r.region)
                 .u8(r.archived as u8)
                 .blob(&r.log)
                 .blob(&r.state)
@@ -283,7 +291,7 @@ impl WorldSnapshot {
             players.push(PlayerSession {
                 player: r.hash()?,
                 entity_id: r.u64()?,
-                region: r.u64()?,
+                region: r.region()?,
                 position: (Fixed64(r.i64()?), Fixed64(r.i64()?)),
             });
         }
@@ -297,8 +305,8 @@ impl WorldSnapshot {
             let id = r.u64()?;
             let player = r.hash()?;
             let entity_id = r.u64()?;
-            let from = r.u64()?;
-            let to = r.u64()?;
+            let from = r.region()?;
+            let to = r.region()?;
             let position = (Fixed64(r.i64()?), Fixed64(r.i64()?));
             match r.u8()? {
                 0 => {}
@@ -321,7 +329,7 @@ impl WorldSnapshot {
         }
         let mut regions = Vec::with_capacity(region_count as usize);
         for _ in 0..region_count {
-            let region = r.u64()?;
+            let region = r.region()?;
             let archived = match r.u8()? {
                 0 => false,
                 1 => true,
@@ -412,7 +420,7 @@ impl World {
         if self.players.contains_key(&player) {
             return Err(WorldError::AlreadyJoined { player });
         }
-        let region = self.region_of(position);
+        let region = self.region_of(position)?;
         let entity_id = derive_entity_id(&player);
         let activated = !self.active.contains_key(&region);
 
@@ -484,7 +492,7 @@ impl World {
             .ok_or(WorldError::UnknownPlayer { player: *player })?
             .region;
 
-        let new_region = self.region_of(new_position);
+        let new_region = self.region_of(new_position)?;
         if new_region == old_region {
             let entity_id = self
                 .players
@@ -527,7 +535,7 @@ impl World {
         }
 
         let (old_region, entity_id, hp) = self.snapshot_player(player)?;
-        let new_region = self.region_of(new_position);
+        let new_region = self.region_of(new_position)?;
         if new_region == old_region {
             return Err(WorldError::SameRegion { region: old_region });
         }
@@ -833,9 +841,14 @@ impl World {
 
     // ------------------------------------------------------------ 内部
 
-    fn region_of(&self, position: (Fixed64, Fixed64)) -> RegionId {
+    /// 位置 → 区域。越出世界边界返回 `OutOfWorld`，**不夹取**：
+    /// 夹取会把边界外的玩家悄悄塞进边缘区域，比拒绝更难排查。
+    fn region_of(&self, position: (Fixed64, Fixed64)) -> Result<RegionId, WorldError> {
         let cell = self.config.grid.cell_of(position.0, position.1);
-        self.config.grid.region_id(cell)
+        self.config
+            .grid
+            .region_id(cell)
+            .ok_or(WorldError::OutOfWorld { x: position.0, y: position.1 })
     }
 
     fn ensure_active(&mut self, region: RegionId) -> Result<&mut Sequencer, WorldError> {
@@ -1715,5 +1728,15 @@ mod tests {
             world.active_regions().contains(&r.region),
             "分裂未实装：请求之后区域仍应存在，不能假装已经切开"
         );
+    }
+
+    #[test]
+    fn a_position_outside_the_world_is_rejected_not_clamped() {
+        // 夹取会把边界外的玩家悄悄塞进边缘区域，比拒绝更难排查。
+        let (mut world, _, alice) = world();
+        let err = world
+            .join(alice.public_key(), (Fixed64(-1i64 << 32), Fixed64(0)))
+            .expect_err("负坐标必须被拒");
+        assert!(matches!(err, WorldError::OutOfWorld { .. }), "{:?}", err);
     }
 }

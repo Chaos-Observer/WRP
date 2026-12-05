@@ -64,7 +64,7 @@ impl InputEnvelope {
         let mut c = Canon::new();
         c.hash(genesis_id)
             .hash(actor)
-            .u64(region_id)
+            .region(region_id)
             .u64(tick)
             .u64(seq_no)
             .blob(&payload.canonical_bytes());
@@ -74,7 +74,7 @@ impl InputEnvelope {
     pub fn canonical_bytes(&self) -> Vec<u8> {
         let mut c = Canon::new();
         c.hash(&self.actor)
-            .u64(self.region_id)
+            .region(self.region_id)
             .u64(self.tick)
             .u64(self.seq_no)
             .blob(&self.payload.canonical_bytes());
@@ -87,7 +87,7 @@ impl InputEnvelope {
         }
         let mut r = Reader::new(bytes);
         let actor = r.hash()?;
-        let region_id = r.u64()?;
+        let region_id = r.region()?;
         let tick = r.u64()?;
         let seq_no = r.u64()?;
         let payload_bytes = r.blob(wrp_spec::MAX_PAYLOAD_BYTES)?;
@@ -411,7 +411,7 @@ mod tests {
     #[test]
     fn sign_then_verify_yields_signed_input() {
         let signer = InputSigner::from_passphrase("alice", genesis());
-        let env = signer.sign(1, 42, 100, payload());
+        let env = signer.sign(RegionId::from_raw(1), 42, 100, payload());
         let verifier = InputVerifier::new(genesis());
         let signed = verifier.verify(&env).expect("must verify");
         assert_eq!(signed.actor, signer.public_key());
@@ -422,15 +422,15 @@ mod tests {
     #[test]
     fn ed25519_is_deterministic() {
         let signer = InputSigner::from_passphrase("alice", genesis());
-        let a = signer.sign(1, 42, 100, payload());
-        let b = signer.sign(1, 42, 100, payload());
+        let a = signer.sign(RegionId::from_raw(1), 42, 100, payload());
+        let b = signer.sign(RegionId::from_raw(1), 42, 100, payload());
         assert_eq!(a.signature, b.signature, "same input must produce same signature");
     }
 
     #[test]
     fn tampered_payload_is_rejected() {
         let signer = InputSigner::from_passphrase("alice", genesis());
-        let mut env = signer.sign(1, 42, 100, payload());
+        let mut env = signer.sign(RegionId::from_raw(1), 42, 100, payload());
         env.payload = InputPayload::Damage { entity_id: 7, amount: 999 };
         assert_eq!(
             InputVerifier::new(genesis()).verify(&env),
@@ -442,7 +442,7 @@ mod tests {
     fn wrong_identity_is_rejected() {
         let alice = InputSigner::from_passphrase("alice", genesis());
         let mallory = InputSigner::from_passphrase("mallory", genesis());
-        let mut env = alice.sign(1, 42, 100, payload());
+        let mut env = alice.sign(RegionId::from_raw(1), 42, 100, payload());
         env.actor = mallory.public_key();
         assert_eq!(
             InputVerifier::new(genesis()).verify(&env),
@@ -453,7 +453,7 @@ mod tests {
     #[test]
     fn cross_world_region_and_tick_replay_is_rejected() {
         let signer = InputSigner::from_passphrase("alice", genesis());
-        let env = signer.sign(1, 42, 100, payload());
+        let env = signer.sign(RegionId::from_raw(1), 42, 100, payload());
 
         // 换世界
         assert_eq!(
@@ -463,7 +463,7 @@ mod tests {
 
         // 换区域
         let mut moved = env.clone();
-        moved.region_id = 2;
+        moved.region_id = RegionId::from_raw(2);
         assert_eq!(
             InputVerifier::new(genesis()).verify(&moved),
             Err(VerifyError::BadSignature)
@@ -489,7 +489,7 @@ mod tests {
     #[test]
     fn envelope_roundtrips() {
         let signer = InputSigner::from_passphrase("alice", genesis());
-        let env = signer.sign(3, 7, 11, payload());
+        let env = signer.sign(RegionId::from_raw(3), 7, 11, payload());
         let decoded = InputEnvelope::from_bytes(&env.canonical_bytes()).expect("decode");
         assert_eq!(env, decoded);
         assert!(InputVerifier::new(genesis()).verify(&decoded).is_ok());
@@ -498,7 +498,7 @@ mod tests {
     #[test]
     fn truncated_envelope_is_rejected() {
         let signer = InputSigner::from_passphrase("alice", genesis());
-        let env = signer.sign(3, 7, 11, payload());
+        let env = signer.sign(RegionId::from_raw(3), 7, 11, payload());
         let mut bytes = env.canonical_bytes();
         bytes.pop();
         assert!(InputEnvelope::from_bytes(&bytes).is_none());
@@ -507,12 +507,12 @@ mod tests {
     #[test]
     fn batch_verify_reports_rejected_indices() {
         let alice = InputSigner::from_passphrase("alice", genesis());
-        let mut bad = alice.sign(1, 1, 1, payload());
+        let mut bad = alice.sign(RegionId::from_raw(1), 1, 1, payload());
         bad.payload = InputPayload::Damage { entity_id: 1, amount: 1 };
         let batch = vec![
-            alice.sign(1, 1, 1, payload()),
+            alice.sign(RegionId::from_raw(1), 1, 1, payload()),
             bad,
-            alice.sign(1, 1, 2, payload()),
+            alice.sign(RegionId::from_raw(1), 1, 2, payload()),
         ];
         let (ok, rejected) = InputVerifier::new(genesis()).verify_batch(&batch);
         assert_eq!(ok.len(), 2);
@@ -540,7 +540,7 @@ mod tests {
             version: Checkpoint::VERSION,
             height: 42,
             genesis_id: genesis,
-            region_id: 1,
+            region_id: RegionId::from_raw(1),
             state_root: [0x11; 32],
             event_root: [0x22; 32],
             region_directory_root: [0; 32],

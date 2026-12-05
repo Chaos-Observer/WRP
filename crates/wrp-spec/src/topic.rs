@@ -83,14 +83,18 @@ mod tests {
         [byte; 32]
     }
 
+    fn region(n: u64) -> RegionId {
+        RegionId::from_raw(n)
+    }
+
     #[test]
     fn names_include_the_world() {
-        let a = region_checkpoint(&genesis(1), 7);
-        let b = region_checkpoint(&genesis(2), 7);
+        let a = region_checkpoint(&genesis(1), region(7));
+        let b = region_checkpoint(&genesis(2), region(7));
         assert_ne!(a, b, "同一区域号在不同世界必须是不同 topic");
         assert_ne!(
-            region_checkpoint_id(&genesis(1), 7),
-            region_checkpoint_id(&genesis(2), 7),
+            region_checkpoint_id(&genesis(1), region(7)),
+            region_checkpoint_id(&genesis(2), region(7)),
             "标识也必须随创世变化"
         );
     }
@@ -98,11 +102,11 @@ mod tests {
     #[test]
     fn region_and_challenge_never_collide() {
         assert_ne!(
-            region_checkpoint(&genesis(1), 0),
+            region_checkpoint(&genesis(1), region(0)),
             challenge(&genesis(1))
         );
         assert_ne!(
-            region_checkpoint_id(&genesis(1), 0),
+            region_checkpoint_id(&genesis(1), region(0)),
             topic_id(&challenge(&genesis(1)))
         );
     }
@@ -110,7 +114,7 @@ mod tests {
     #[test]
     fn names_are_stable() {
         assert_eq!(
-            region_checkpoint(&genesis(0xab), 42),
+            region_checkpoint(&genesis(0xab), region(42)),
             format!("/wrp/v1/{}/region/42/checkpoint", hex(&[0xab; 32]))
         );
         assert_eq!(topic_id("x"), topic_id("x"));
@@ -121,9 +125,9 @@ mod tests {
     fn super_and_cell_topics_are_distinct_from_region_topics() {
         let g = genesis(3);
         let names = [
-            region_checkpoint(&g, 1),
+            region_checkpoint(&g, region(1)),
             super_region_checkpoint(&g, (0, 0)),
-            cell_checkpoint(&g, 1, (0, 0)),
+            cell_checkpoint(&g, region(1), (0, 0)),
             challenge(&g),
         ];
         let unique: std::collections::BTreeSet<&String> = names.iter().collect();

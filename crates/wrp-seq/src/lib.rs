@@ -331,8 +331,7 @@ mod tests {
 
     fn spawn(actor: &InputSigner, tick: u64, entity_id: u64, hp: i64) -> SignedInput {
         let (spec, _) = world();
-        let env = actor.sign(
-            1,
+        let env = actor.sign(RegionId::from_raw(1),
             tick,
             tick * 100 + entity_id,
             InputPayload::Spawn {
@@ -347,8 +346,7 @@ mod tests {
 
     fn mover(actor: &InputSigner, tick: u64, seq: u64, entity_id: u64, dx: i64) -> SignedInput {
         let (spec, _) = world();
-        let env = actor.sign(
-            1,
+        let env = actor.sign(RegionId::from_raw(1),
             tick,
             seq,
             InputPayload::Move {
@@ -366,7 +364,7 @@ mod tests {
         let seq = Sequencer::new(
             SequencerConfig::default(),
             spec.id(),
-            1,
+            RegionId::from_raw(1),
             Arc::new(kernel),
             Some(RootSigner::from_seed(SEED, spec.id())),
         );
@@ -412,7 +410,7 @@ mod tests {
         let mut seq = Sequencer::new(
             SequencerConfig { max_pending: 2, ..Default::default() },
             spec.id(),
-            1,
+            RegionId::from_raw(1),
             Arc::new(kernel),
             Some(signer),
         );
@@ -476,7 +474,7 @@ mod tests {
         let mut seq = Sequencer::new(
             SequencerConfig { checkpoint_every: 2, buffer_ticks: 0, ..Default::default() },
             spec.id(),
-            1,
+            RegionId::from_raw(1),
             Arc::new(kernel),
             Some(signer),
         );
@@ -560,7 +558,7 @@ mod tests {
                 ..SequencerConfig::default()
             },
             spec.id(),
-            1,
+            RegionId::from_raw(1),
             Arc::new(kernel),
             None,
         )

@@ -272,7 +272,7 @@ mod tests {
         ));
 
         let mut other_region = cp(&log, 3, state.root(), [0u8; 32]);
-        other_region.region_id = log.region_id + 1;
+        other_region.region_id = RegionId::from_raw(log.region_id.as_u64() + 1);
         assert!(matches!(
             obs.observe(&other_region),
             Observation::Ignored { reason: IgnoreReason::ForeignRegion }

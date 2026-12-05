@@ -512,7 +512,7 @@ pub fn adjudicate_double_sign(
         if a <= b { (a, b) } else { (b, a) }
     };
     let mut body = Vec::with_capacity(8 + 8 + 64);
-    body.extend_from_slice(&proof.region.to_le_bytes());
+    body.extend_from_slice(&proof.region.as_u64().to_le_bytes());
     body.extend_from_slice(&proof.height.to_le_bytes());
     body.extend_from_slice(&lo);
     body.extend_from_slice(&hi);
@@ -623,7 +623,7 @@ mod tests {
         let spec = spec();
         let genesis = spec.id();
         let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(genesis, 1_000_000));
-        let mut log = EventLog::new(genesis, 1);
+        let mut log = EventLog::new(genesis, RegionId::from_raw(1));
         let mut state = State::empty();
         for tick in 1..=3u64 {
             let inputs = vec![SignedInput {
@@ -646,7 +646,7 @@ mod tests {
             version: Checkpoint::VERSION,
             height,
             genesis_id: fx.spec.id(),
-            region_id: 1,
+            region_id: RegionId::from_raw(1),
             state_root,
             event_root: fx.log.event_root_until(height),
             region_directory_root: [0; 32],
@@ -784,7 +784,7 @@ mod tests {
         signed_by(&mut honest, HONEST_SEED, fx.spec.id());
 
         // 挑战者换一段历史：检查点本身诚实，但 event_root 对不上
-        let mut alt = EventLog::new(fx.spec.id(), 1);
+        let mut alt = EventLog::new(fx.spec.id(), RegionId::from_raw(1));
         let mut st = State::empty();
         for tick in 1..=3u64 {
             let inputs = vec![SignedInput {
@@ -929,7 +929,7 @@ mod tests {
             signed_by(&mut second, HONEST_SEED, fx.spec.id());
         }
         (
-            DoubleSignProof { region: 1, height: 3, first, second },
+            DoubleSignProof { region: RegionId::from_raw(1), height: 3, first, second },
             fx.spec,
         )
     }
@@ -995,7 +995,7 @@ mod tests {
         let fx = fixture();
         let mut cp = checkpoint_at(&fx, 3, [0x01; 32]);
         signed_by(&mut cp, ROGUE_SEED, fx.spec.id());
-        let proof = DoubleSignProof { region: 1, height: 3, first: cp.clone(), second: cp };
+        let proof = DoubleSignProof { region: RegionId::from_raw(1), height: 3, first: cp.clone(), second: cp };
         assert!(
             adjudicate_double_sign(&proof, &fx.spec, &IdentityMap::new()).is_err(),
             "同一份检查点提交两次不是双签，必须被结构校验拒掉"
