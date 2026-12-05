@@ -18,7 +18,8 @@ use wrp_crypto::{InputSigner, InputVerifier, RootSigner};
 use wrp_kernel::{InputPayload, RuleKernel, SignedInput, State};
 use wrp_log::{EventLog, ReplayError};
 use wrp_region::{
-    plan_split_disjoint, Axis, RegionEvent, RegionGrid, RegionPhase, RegionPolicy, RegionRuntime,
+    merge_states, plan_split_disjoint, Axis, RegionEvent, RegionGrid, RegionPhase, RegionPolicy,
+    RegionRuntime,
 };
 use wrp_seq::{SeqError, Sequencer, SequencerConfig, TickOutcome};
 use wrp_spec::{Checkpoint, Fixed64, GenesisId, Hash32, PubKey, RegionId};
@@ -33,6 +34,18 @@ struct SplitRoute {
     pivot: Fixed64,
     low: RegionId,
     high: RegionId,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MergeReceipt {
+    pub parent: RegionId,
+    /// 被折叠回父区域的子区域。
+    pub folded: RegionId,
+    /// 合并后父区域的实体数。
+    pub entities: usize,
+    /// 为了重建合并状态而补发的事件数。
+    pub replayed_events: usize,
+    pub tick: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +113,10 @@ pub enum WorldError {
     AlreadySplit { region: RegionId },
     /// 状态不足以切分：实体太少，或全部挤在同一个坐标上。
     CannotSplit { region: RegionId },
+    /// 该区域没有分裂过，无从合并。
+    NotSplit { region: RegionId },
+    /// 两半对同一个实体给出了不同状态，合并不能替任何一方做决定。
+    MergeConflict { region: RegionId, entity: u64 },
     /// 世界目录构造失败（同一区域出现两次，说明 active/archived 不再互斥）。
     Directory(wrp_spec::directory::DirectoryError),
     Seq(SeqError),
@@ -121,6 +138,12 @@ impl std::fmt::Display for WorldError {
             Self::CannotSplit { region } => {
                 write!(f, "region {} cannot be split (too few or coincident entities)", region)
             }
+            Self::NotSplit { region } => write!(f, "region {} was never split", region),
+            Self::MergeConflict { region, entity } => write!(
+                f,
+                "region {} cannot merge: both halves disagree on entity {}",
+                region, entity
+            ),
             Self::OutOfWorld { x, y } => write!(
                 f,
                 "position outside world bounds: ({}, {})",
@@ -795,6 +818,104 @@ impl World {
             low: parent,
             high: child,
             moved_players,
+            tick: target,
+        })
+    }
+
+    /// 把一个分裂出来的子区域折叠回父区域。
+    ///
+    /// ## 与分裂对称的做法
+    ///
+    /// 子区域的实体用 `Spawn` 事件重新写进父区域，因此父区域的日志**仍然自包含**：
+    /// 从空状态重放，能重建合并后的状态。若改成「直接把内存状态拼起来」，
+    /// 父区域的日志重建不出合并结果，它自己的检查点就会被审计判成造假
+    /// ——与分裂时不能做状态交接是同一个理由。
+    ///
+    /// ## 冲突不替任何人做决定
+    ///
+    /// 两半对同一实体给出不同状态时返回 `MergeConflict`，**不选边**。
+    /// 选边等于让「谁先合并谁说了算」，而这正是分裂时用不镜像切分避免的事。
+    ///
+    /// ## 前置条件
+    ///
+    /// 父区域与子区域都必须活跃（子区域已被 drain 归档时不能合并）。
+    /// 合并占用一个 tick，与分裂相同。
+    pub fn merge_region(&mut self, parent: RegionId) -> Result<MergeReceipt, WorldError> {
+        let route = *self
+            .splits
+            .get(&parent)
+            .ok_or(WorldError::NotSplit { region: parent })?;
+
+        let low_state = self
+            .active
+            .get(&parent)
+            .ok_or(WorldError::RegionNotActive { region: parent })?
+            .state()
+            .clone();
+        let high_state = self
+            .active
+            .get(&route.high)
+            .ok_or(WorldError::RegionNotActive { region: route.high })?
+            .state()
+            .clone();
+
+        let merged = merge_states(&low_state, &high_state).map_err(|c| {
+            WorldError::MergeConflict { region: parent, entity: c.id }
+        })?;
+
+        self.tick += 1;
+        let target = self.tick;
+        let arrival = target.saturating_sub(self.config.seq.buffer_ticks);
+
+        // 只补发「合并后有、父区域当前没有」的实体。
+        // 两边都有的实体值必然相同（merge_states 已经保证），不需要事件。
+        let mut replayed = 0usize;
+        for (id, entity) in &merged.entities {
+            if low_state.entities.contains_key(id) {
+                continue;
+            }
+            self.submit_system_at(
+                parent,
+                InputPayload::Spawn {
+                    entity_id: *id,
+                    x: entity.x,
+                    y: entity.y,
+                    hp: entity.hp,
+                },
+                arrival,
+            )?;
+            replayed += 1;
+        }
+
+        let outcome = {
+            let seq = self
+                .active
+                .get_mut(&parent)
+                .expect("parent checked above");
+            seq.advance_to(target)?
+        };
+        if let Some(cp) = outcome.checkpoint {
+            self.latest_checkpoints.insert(parent, cp);
+        }
+
+        // 子区域归档：它确实存在过，历史要留着。
+        self.archive(route.high);
+        self.lifecycles.remove(&route.high);
+        self.pending_archive.remove(&route.high);
+        self.splits.remove(&parent);
+
+        // 玩家回到父区域。合并后路由已撤，`region_of` 会重新返回父区域。
+        for session in self.players.values_mut() {
+            if session.region == route.high {
+                session.region = parent;
+            }
+        }
+
+        Ok(MergeReceipt {
+            parent,
+            folded: route.high,
+            entities: merged.len(),
+            replayed_events: replayed,
             tick: target,
         })
     }
@@ -2055,5 +2176,92 @@ mod tests {
             Err(WorldError::RegionNotActive { .. })
         ));
         assert!(world.active_regions().contains(&receipt.high));
+    }
+
+    #[test]
+    fn merging_restores_the_pre_split_state_exactly() {
+        // 分裂再合并、中间没有输入：状态必须**逐字节回到原样**。
+        // 这条把「分裂 + 合并」当成一个恒等操作来验证。
+        let (mut world, _, _, parent) = crowded();
+        let before = world.region_root(parent).expect("root");
+
+        let split = world.split_region(parent, Axis::X).expect("split");
+        let merged = world.merge_region(parent).expect("merge");
+
+        assert_eq!(merged.parent, parent);
+        assert_eq!(merged.folded, split.high);
+        assert_eq!(merged.entities, 2);
+        assert_eq!(
+            world.region_root(parent),
+            Some(before),
+            "分裂再合并必须回到同一个状态根"
+        );
+        assert!(!world.active_regions().contains(&split.high), "子区域应已归档");
+        assert!(world.archived_regions().contains(&split.high), "子区域的历史要留着");
+        assert_eq!(world.split_of(parent), None, "路由必须撤销");
+    }
+
+    #[test]
+    fn the_merged_parent_is_still_auditable_from_its_own_log() {
+        let (mut world, _, _, parent) = crowded();
+        let split = world.split_region(parent, Axis::X).expect("split");
+        let _ = world.merge_region(parent).expect("merge");
+        let kernel = ReferenceKernel::new(world.genesis_id(), 10_000_000);
+
+        let (log, root) = world.region_log_and_root(parent).expect("region");
+        let height = log.last_tick().unwrap_or(0);
+        let replayed = log
+            .replay(&kernel, &State::empty(), height)
+            .expect("重放必须成功");
+        assert_eq!(
+            replayed.root(),
+            root,
+            "合并后的父区域必须只凭自己的日志重建状态，否则它的检查点会被判造假"
+        );
+        // 子区域的日志也要还在（历史不能因为合并就消失）
+        assert!(world.archived_regions().contains(&split.high));
+    }
+
+    #[test]
+    fn players_return_to_the_parent_after_merge() {
+        let (mut world, _, bob, parent) = crowded();
+        let split = world.split_region(parent, Axis::X).expect("split");
+        assert_eq!(world.session(&bob.public_key()).unwrap().region, split.high);
+
+        let _ = world.merge_region(parent).expect("merge");
+        assert_eq!(
+            world.session(&bob.public_key()).unwrap().region,
+            parent,
+            "合并后玩家必须回到父区域"
+        );
+
+        // 路由已撤：新玩家也回到父区域
+        let dave = InputSigner::from_passphrase("dave", world.genesis_id());
+        let joined = world.join(dave.public_key(), pos(90, 90)).unwrap();
+        assert_eq!(joined.region, parent);
+    }
+
+    #[test]
+    fn merging_a_region_that_was_never_split_is_rejected() {
+        let (mut world, _, _, parent) = crowded();
+        assert!(matches!(
+            world.merge_region(parent),
+            Err(WorldError::NotSplit { .. })
+        ));
+    }
+
+    #[test]
+    fn merging_after_the_child_was_archived_is_rejected() {
+        // 子区域被 drain 归档后，它已不在活跃集合里，合并不能凭空复活它。
+        let (mut world, _, bob, parent) = crowded();
+        let split = world.split_region(parent, Axis::X).expect("split");
+        world.leave(&bob.public_key()).unwrap();
+        world.advance().unwrap();
+        assert!(world.archived_regions().contains(&split.high), "前提：子区域已归档");
+
+        assert!(matches!(
+            world.merge_region(parent),
+            Err(WorldError::RegionNotActive { .. })
+        ));
     }
 }

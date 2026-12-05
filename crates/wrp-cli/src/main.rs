@@ -2052,6 +2052,121 @@ fn hotregion() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// 区域合并：把分裂出的子区域折回父区域，父区域历史仍然自包含。
+///
+/// 判据是「分裂 + 合并 = 恒等」：中间没有输入时，状态根必须逐字节回到原样，
+/// 且父区域仍能只凭自己的日志重建状态。
+fn coalesce() -> ExitCode {
+    use std::sync::Arc;
+    use wrp_crypto::{InputSigner, RootSigner};
+    use wrp_region::{Axis, RegionGrid};
+    use wrp_seq::SequencerConfig;
+    use wrp_world::{World, WorldConfig};
+
+    const ROOT_SEED: [u8; 32] = [0x51; 32];
+
+    let mut spec = GenesisSpec::demo();
+    let probe = RootSigner::from_seed(ROOT_SEED, spec.id());
+    spec.initial_root_set = vec![probe.public_key()];
+    spec.threshold_m = 1;
+    spec.threshold_n = 1;
+    let genesis = spec.id();
+
+    let config = WorldConfig {
+        grid: RegionGrid::new(Fixed64(100i64 << 32)),
+        seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 1, ..Default::default() },
+        spawn_hp: 100,
+        region_policy: RegionPolicy::immediate(),
+    };
+    let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(genesis, 50_000_000));
+    let authority = InputSigner::from_passphrase("world-authority", genesis);
+    let mut world = World::new(
+        genesis,
+        config,
+        kernel.clone(),
+        authority,
+        Some(RootSigner::from_seed(ROOT_SEED, genesis)),
+    );
+
+    let alice = InputSigner::from_passphrase("alice", genesis);
+    let bob = InputSigner::from_passphrase("bob", genesis);
+    let a = match world.join(alice.public_key(), (Fixed64(10i64 << 32), Fixed64(10i64 << 32))) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("JOIN_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let _ = match world.join(bob.public_key(), (Fixed64(20i64 << 32), Fixed64(20i64 << 32))) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("JOIN_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(e) = world.advance() {
+        eprintln!("ADVANCE_FAIL: {}", e);
+        return ExitCode::FAILURE;
+    }
+
+    let before = match world.region_root(a.region) {
+        Some(r) => r,
+        None => {
+            eprintln!("ROOT_MISSING");
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("ROOT_BEFORE={}", hex(&before));
+
+    let split = match world.split_region(a.region, Axis::X) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("SPLIT_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("CHILD_REGION={}", split.high);
+    println!("SPLIT_ENTITIES={}", world.active_region_state(split.high).map(|s| s.len()).unwrap_or(0));
+
+    let merged = match world.merge_region(a.region) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("MERGE_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("MERGED_ENTITIES={}", merged.entities);
+    println!("REPLAYED_EVENTS={}", merged.replayed_events);
+    println!("CHILD_ARCHIVED={}", world.archived_regions().contains(&split.high));
+    println!("ROUTE_REMOVED={}", world.split_of(a.region).is_none());
+
+    let after = world.region_root(a.region).unwrap_or([0u8; 32]);
+    println!("ROOT_AFTER={}", hex(&after));
+    println!("ROOT_RESTORED={}", after == before);
+
+    // 合并后的父区域必须仍能只凭自己的日志重建状态
+    let mut auditable = false;
+    if let Some((log, root)) = world.region_log_and_root(a.region) {
+        let height = log.last_tick().unwrap_or(0);
+        auditable = log
+            .replay(&*kernel, &State::empty(), height)
+            .map(|s| s.root() == root)
+            .unwrap_or(false);
+    }
+    println!("PARENT_AUDITABLE_AFTER_MERGE={}", auditable);
+    println!(
+        "BOB_REGION_IS_PARENT={}",
+        world.session(&bob.public_key()).map(|s| s.region == a.region).unwrap_or(false)
+    );
+
+    if after != before || !auditable || !world.archived_regions().contains(&split.high) {
+        eprintln!("COALESCE_CHECK_FAILED");
+        return ExitCode::FAILURE;
+    }
+    println!("COALESCE_OK");
+    ExitCode::SUCCESS
+}
+
 fn flood() -> ExitCode {
     use std::time::Duration;
     use wrp_p2p::{Config as P2pConfig, Message as P2pMessage, Node, RateLimits};
@@ -2934,10 +3049,11 @@ fn main() -> ExitCode {
         Some("flood") => flood(),
         Some("slash") => slash(),
         Some("hotregion") => hotregion(),
+        Some("coalesce") => coalesce(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|da|flood|slash|hotregion|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|da|flood|slash|hotregion|coalesce|bench>"
             );
             ExitCode::FAILURE
         }

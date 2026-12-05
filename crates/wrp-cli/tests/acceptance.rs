@@ -1069,3 +1069,41 @@ fn t37_a_hot_region_splits_into_two_auditable_halves() {
 
     assert!(text.contains("HOTREGION_OK"), "{}", text);
 }
+
+// ---------------------------------------------------------------- T-38
+
+#[test]
+fn t38_split_then_merge_is_an_identity_and_stays_auditable() {
+    let text = run_ok("coalesce");
+
+    // 分裂确实发生：子区域拿到 1 个实体
+    assert_eq!(require(&text, "SPLIT_ENTITIES="), "1", "{}", text);
+
+    // 合并：1 个实体折回父区域，补发 1 条事件
+    assert_eq!(require(&text, "MERGED_ENTITIES="), "2", "{}", text);
+    assert_eq!(require(&text, "REPLAYED_EVENTS="), "1", "{}", text);
+
+    // 分裂 + 合并 = 恒等：状态根逐字节回到原样
+    assert_eq!(
+        require(&text, "ROOT_BEFORE="),
+        require(&text, "ROOT_AFTER="),
+        "分裂再合并必须回到同一个状态根：{}",
+        text
+    );
+    assert_eq!(require(&text, "ROOT_RESTORED="), "true", "{}", text);
+
+    // 合并后的父区域仍只凭自己的日志可重建状态
+    assert_eq!(
+        require(&text, "PARENT_AUDITABLE_AFTER_MERGE="),
+        "true",
+        "合并不能把父区域的历史变成不可审计：{}",
+        text
+    );
+
+    // 子区域历史保留、路由撤销、玩家回到父区域
+    assert_eq!(require(&text, "CHILD_ARCHIVED="), "true", "{}", text);
+    assert_eq!(require(&text, "ROUTE_REMOVED="), "true", "{}", text);
+    assert_eq!(require(&text, "BOB_REGION_IS_PARENT="), "true", "{}", text);
+
+    assert!(text.contains("COALESCE_OK"), "{}", text);
+}
