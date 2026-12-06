@@ -2163,6 +2163,197 @@ fn coalesce() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// 跨区域根委派：世界根授权一个区域组根，组根自己签区域检查点。
+///
+/// 判据不是「组签名有效」，而是**整条授权链能被离线验证**：
+/// 创世锚定世界根公钥 → 世界根门限签名授权 → 组根在授权范围内签名。
+fn delegate() -> ExitCode {
+    use wrp_root::delegation::{verify_delegated_checkpoint, DelegationInvalid};
+    use wrp_root::RootCluster;
+    use wrp_spec::delegation::Delegation;
+    use wrp_threshold::{aggregate, partial_sign, setup};
+
+    const WORLD_IDS: [[u8; 32]; 3] = [[0x21; 32], [0x22; 32], [0x23; 32]];
+
+    // 1. 世界根：3 个成员、2-of-3
+    let cluster = match RootCluster::bootstrap(&WORLD_IDS, 2, [0x5a; 32], 0, 1_000) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("BOOTSTRAP_FAIL: {:?}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let world_key = cluster.public_key().0;
+
+    // 2. 创世锚定世界根公钥——没有这一步，任何人都能自带一套钥匙自称世界根
+    let mut spec = GenesisSpec::demo();
+    spec.threshold_public_key = Some(world_key);
+    spec.threshold_m = 2;
+    spec.threshold_n = 3;
+    let genesis = spec.id();
+
+    // 3. 区域组根：另一个 2-of-3 门限
+    let group = match setup(2, 3, [0x6b; 32]) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("GROUP_SETUP_FAIL: {:?}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+
+    // 4. 世界根授权：1、2 号区域，窗口 [10, 100]
+    let delegation = match Delegation::new(
+        genesis,
+        vec![RegionId::from_raw(1), RegionId::from_raw(2)],
+        group.public_key.0,
+        2,
+        3,
+        10,
+        100,
+    ) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("DELEGATION_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let holder = match cluster.current_holder() {
+        Some(h) => h,
+        None => {
+            eprintln!("NO_HOLDER");
+            return ExitCode::FAILURE;
+        }
+    };
+    let subject = delegation.signing_subject();
+    let mut partials = match cluster.partial_for_subject(&holder, &subject) {
+        Ok(p) => vec![p],
+        Err(e) => {
+            eprintln!("PARTIAL_FAIL: {:?}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    // 再找一位成员合签（不能与持有者重复）
+    for index in 1..=3u16 {
+        if let Some(identity) = cluster.identity_of(index) {
+            if identity == holder {
+                continue;
+            }
+            if let Ok(p) = cluster.partial_for_subject(&identity, &subject) {
+                partials.push(p);
+                break;
+            }
+        }
+    }
+    let attestation = match cluster.authorize_delegation(&delegation, &partials, 0) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("AUTHORIZE_FAIL: {:?}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+
+    println!("WORLD_KEY={}", hex(&world_key));
+    println!("DELEGATE_KEY={}", hex(&group.public_key.0));
+    println!("DELEGATED_REGIONS={}", delegation.regions.len());
+    println!("WINDOW={}..{}", delegation.start_tick, delegation.end_tick);
+    println!("ISSUERS={}", attestation.participants.len());
+
+    // 5. 组根签一份区域检查点
+    let sign_with_group = |region: u64, root: [u8; 32]| -> Checkpoint {
+        let mut cp = Checkpoint {
+            version: Checkpoint::VERSION,
+            height: 50,
+            genesis_id: genesis,
+            region_id: RegionId::from_raw(region),
+            state_root: root,
+            event_root: [0u8; 32],
+            region_directory_root: [0u8; 32],
+            prev_checkpoint: [0u8; 32],
+            proof: CheckpointProof::Unsigned,
+        };
+        let subject = cp.signing_subject();
+        let mut parts = Vec::new();
+        for index in [1u16, 3] {
+            if let Some(share) = group.share(index) {
+                if let Ok(p) = partial_sign(share, &subject) {
+                    parts.push(p);
+                }
+            }
+        }
+        if let Ok(sig) = aggregate(&parts, 2) {
+            cp.proof = CheckpointProof::Bls {
+                public_key: group.public_key.0,
+                participants: parts.iter().map(|p| p.index).collect(),
+                signature: sig.0,
+            };
+        }
+        cp
+    };
+
+    let cp = sign_with_group(1, [0x11; 32]);
+    let accepted = verify_delegated_checkpoint(&cp, &delegation, &attestation, &spec, 50);
+    println!("DELEGATED_CP_ACCEPTED={}", accepted.is_ok());
+    if let Err(e) = &accepted {
+        println!("DELEGATED_CP_REASON={}", e);
+    }
+
+    // 6. 越界区域
+    let wrong_region = sign_with_group(3, [0x12; 32]);
+    let r1 = verify_delegated_checkpoint(&wrong_region, &delegation, &attestation, &spec, 50);
+    println!(
+        "UNDELEGATED_REGION_REJECTED={}",
+        matches!(r1, Err(DelegationInvalid::RegionNotDelegated))
+    );
+
+    // 7. 过期窗口（用验证方认为的当前高度，而不是检查点自称的 height）
+    let r2 = verify_delegated_checkpoint(&cp, &delegation, &attestation, &spec, 101);
+    println!(
+        "EXPIRED_WINDOW_REJECTED={}",
+        matches!(r2, Err(DelegationInvalid::OutsideWindow { .. }))
+    );
+
+    // 8. 另一个组签的检查点：签名有效，但不是被授权的那个组
+    let other = match setup(2, 3, [0x7c; 32]) {
+        Ok(s) => s,
+        Err(_) => return ExitCode::FAILURE,
+    };
+    let mut foreign = cp.clone();
+    let subject = foreign.signing_subject();
+    let parts: Vec<_> = [1u16, 2]
+        .iter()
+        .filter_map(|i| other.share(*i).and_then(|sh| partial_sign(sh, &subject).ok()))
+        .collect();
+    if let Ok(sig) = aggregate(&parts, 2) {
+        foreign.proof = CheckpointProof::Bls {
+            public_key: other.public_key.0,
+            participants: parts.iter().map(|p| p.index).collect(),
+            signature: sig.0,
+        };
+    }
+    let r3 = verify_delegated_checkpoint(&foreign, &delegation, &attestation, &spec, 50);
+    println!("FOREIGN_GROUP_REJECTED={}", r3.is_err());
+
+    // 9. 篡改检查点体
+    let mut tampered = cp.clone();
+    tampered.state_root = [0xee; 32];
+    let r4 = verify_delegated_checkpoint(&tampered, &delegation, &attestation, &spec, 50);
+    println!("TAMPERED_BODY_REJECTED={}", r4.is_err());
+
+    if accepted.is_ok()
+        && matches!(r1, Err(DelegationInvalid::RegionNotDelegated))
+        && matches!(r2, Err(DelegationInvalid::OutsideWindow { .. }))
+        && r3.is_err()
+        && r4.is_err()
+    {
+        println!("DELEGATE_OK");
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("DELEGATE_CHECK_FAILED");
+        ExitCode::FAILURE
+    }
+}
+
 fn flood() -> ExitCode {
     use std::time::Duration;
     use wrp_p2p::{Config as P2pConfig, Message as P2pMessage, Node, RateLimits};
@@ -3046,10 +3237,11 @@ fn main() -> ExitCode {
         Some("slash") => slash(),
         Some("hotregion") => hotregion(),
         Some("coalesce") => coalesce(),
+        Some("delegate") => delegate(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|da|flood|slash|hotregion|coalesce|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|da|flood|slash|hotregion|coalesce|delegate|bench>"
             );
             ExitCode::FAILURE
         }

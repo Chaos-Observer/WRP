@@ -1133,3 +1133,26 @@ fn t39_topic_budget_actually_changes_transport_subscriptions() {
     );
     assert!(text.contains("NET_OK"), "{}", text);
 }
+
+// ---------------------------------------------------------------- T-40
+
+#[test]
+fn t40_delegation_authorises_a_group_root_and_nothing_more() {
+    let text = run_ok("delegate");
+
+    // 世界根 2-of-3 签发的委派书，覆盖 2 个区域、窗口 [10,100]
+    assert_eq!(require(&text, "DELEGATED_REGIONS="), "2", "{}", text);
+    assert_eq!(require(&text, "WINDOW="), "10..100", "{}", text);
+    assert_eq!(require(&text, "ISSUERS="), "2", "{}", text);
+
+    // 授权范围内：组根签的检查点通过
+    assert_eq!(require(&text, "DELEGATED_CP_ACCEPTED="), "true", "{}", text);
+
+    // 四条越权路径必须全部被拒
+    assert_eq!(require(&text, "UNDELEGATED_REGION_REJECTED="), "true", "{}", text);
+    assert_eq!(require(&text, "EXPIRED_WINDOW_REJECTED="), "true", "{}", text);
+    assert_eq!(require(&text, "FOREIGN_GROUP_REJECTED="), "true", "{}", text);
+    assert_eq!(require(&text, "TAMPERED_BODY_REJECTED="), "true", "{}", text);
+
+    assert!(text.contains("DELEGATE_OK"), "{}", text);
+}

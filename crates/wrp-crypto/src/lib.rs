@@ -323,6 +323,41 @@ pub fn verify_checkpoint_signature(
     }
 }
 
+/// 用**指定**的门限公钥验证一份检查点（区域组委派场景）。
+///
+/// 与 [`verify_checkpoint_signature`] 的差别只有「用哪把钥匙」：
+/// 后者固定用创世锚定的世界根公钥，前者用委派书里声明的组根公钥。
+/// 其余检查（创世、保留位、索引、参与人数、签名）完全一致。
+pub fn verify_checkpoint_with_key(
+    cp: &Checkpoint,
+    spec: &GenesisSpec,
+    expected_key: [u8; 48],
+    threshold_m: u16,
+    threshold_n: u16,
+) -> Result<(), CheckpointVerifyError> {
+    if cp.genesis_id != spec.id() {
+        return Err(CheckpointVerifyError::GenesisMismatch);
+    }
+    if cp.has_world_root() {
+        return Err(CheckpointVerifyError::WorldRootOnRegion);
+    }
+    match &cp.proof {
+        CheckpointProof::Unsigned => Err(CheckpointVerifyError::NoSigners),
+        // 委派出去的区域组必须用门限签名：单签无法表达「一个组」，
+        // 也无法在成员变动时保持同一个公钥。
+        CheckpointProof::Ed25519 { .. } => Err(CheckpointVerifyError::ThresholdKeyMismatch),
+        CheckpointProof::Bls { public_key, participants, signature } => verify_bls_against(
+            public_key,
+            participants,
+            signature,
+            cp,
+            &expected_key,
+            threshold_m,
+            threshold_n,
+        ),
+    }
+}
+
 fn verify_ed25519_proof(
     signers: &[PubKey],
     signature: &[u8],
@@ -361,7 +396,24 @@ fn verify_bls_proof(
     let anchored = spec
         .threshold_public_key
         .ok_or(CheckpointVerifyError::NoThresholdKey)?;
-    if anchored != *public_key {
+    verify_bls_against(public_key, participants, signature, cp, &anchored, spec.threshold_m, spec.threshold_n)
+}
+
+/// 用**指定**的门限公钥验证 BLS 证明。
+///
+/// 分裂出去的区域组有自己的门限密钥（ADR-040），验证方不能只认创世锚点。
+/// 但除了「用哪把钥匙」之外，其余检查一条都不放松：索引唯一非零不越界、
+/// 参与者数达标、聚合签名有效。
+pub fn verify_bls_against(
+    public_key: &[u8; 48],
+    participants: &[u16],
+    signature: &[u8; 96],
+    cp: &Checkpoint,
+    expected_key: &[u8; 48],
+    threshold_m: u16,
+    threshold_n: u16,
+) -> Result<(), CheckpointVerifyError> {
+    if expected_key != public_key {
         return Err(CheckpointVerifyError::ThresholdKeyMismatch);
     }
 
@@ -369,14 +421,14 @@ fn verify_bls_proof(
     // 但一份「索引重复/为零」的证明说明聚合方本身有问题，不能放过。
     let mut seen = std::collections::BTreeSet::new();
     for index in participants {
-        if *index == 0 || *index > spec.threshold_n || !seen.insert(*index) {
+        if *index == 0 || *index > threshold_n || !seen.insert(*index) {
             return Err(CheckpointVerifyError::MalformedThresholdProof);
         }
     }
-    if participants.len() < spec.threshold_m as usize {
+    if participants.len() < threshold_m as usize {
         return Err(CheckpointVerifyError::InsufficientParticipants {
             got: participants.len(),
-            need: spec.threshold_m,
+            need: threshold_m,
         });
     }
 

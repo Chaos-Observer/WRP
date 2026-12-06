@@ -9,6 +9,8 @@
 //! 本 crate 不签名、不验签具体算法，只编排「谁有权、什么时候、换了谁」。
 //! 签名本身在 `wrp-crypto`，检查点的结构在 `wrp-spec`。
 
+pub mod delegation;
+
 use std::collections::BTreeMap;
 use wrp_crypto::{verify_checkpoint_signature, CheckpointVerifyError, InputSigner};
 use wrp_spec::{Checkpoint, CheckpointProof, GenesisSpec, Hash32, PubKey, RegionId};
@@ -630,6 +632,19 @@ impl RootCluster {
             .share(index)
             .ok_or(ClusterError::UnknownIdentity { who: *identity })?;
         partial_sign(share, subject).map_err(ClusterError::Threshold)
+    }
+
+    /// 世界根以门限签名授权一份委派书（ADR-040）。
+    ///
+    /// 与出块走同一套规则：租约有效、持有者必须参与。
+    /// 委派不该是一条绕过租约的旁路——那等于把「谁有权」拆成两套。
+    pub fn authorize_delegation(
+        &self,
+        delegation: &wrp_spec::delegation::Delegation,
+        partials: &[PartialSignature],
+        now: u64,
+    ) -> Result<ThresholdAttestation, ClusterError> {
+        self.assemble_subject(delegation.signing_subject(), partials, now)
     }
 
     /// 发起者收集部分签名后聚合。

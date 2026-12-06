@@ -8,6 +8,7 @@
 //! 事件是**链式**的：每个事件的 `prev_event_id` 指向同区域前一个事件的 `event_id`，
 //! 首个事件指向 `genesis_id`。这保证 tick 内也有因果顺序，篡改会向上级联。
 
+pub mod delegation;
 pub mod directory;
 pub mod merkle;
 pub mod topic;
