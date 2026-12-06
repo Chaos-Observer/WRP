@@ -10,7 +10,13 @@
 //! - [`setup`]：**可信分发**。一个 dealer 生成多项式与份额，分发后销毁。
 //!   问题在于「销毁」无法验证——dealer 留一份拷贝就能单独签名。仅用于测试与演示。
 //! - [`dkg`]：**Feldman VSS 三轮 DKG**，没有任何一方知道主秘密。
-//!   生产部署应走这条。边界（合格集合需链下共识、传输未认证、无份额刷新）见该模块文档。
+//!   生产部署应走这条。边界（合格集合需链下共识、传输未认证）见该模块文档。
+//!
+//! ## 份额刷新
+//!
+//! [`refresh`] 让「成员不变、公钥不变、份额全换」：每轮生成常数项为 0 的多项式，
+//! 叠加到现有份额上。跨轮攒份额不再有效（不同轮的多项式不同），
+//! 但**旧份额仍然能签**——刷新不是撤销，要作废旧份额只能换钥匙。
 //!
 //! ## 其他边界
 //!
@@ -24,12 +30,14 @@
 //! - 公钥与份额公钥在 G1，签名在 G2
 //! - `DST` 是域分隔标签，换世界必须换 DST，否则签名可跨协议重放
 //! - 份额的 x 坐标从 **1** 开始：x=0 会直接泄漏多项式常数项（即主秘密）
+//! - 刷新的多项式常数项必须为 **0**，否则主秘密漂移、公钥改变
 
 use std::collections::BTreeSet;
 
 use bls12_381::hash_to_curve::{ExpandMsgXmd, HashToCurve};
 
 pub mod dkg;
+pub mod refresh;
 use bls12_381::{pairing, G1Affine, G1Projective, G2Affine, G2Projective, Scalar};
 use group::Curve;
 use rand_core::{RngCore, SeedableRng};
@@ -48,6 +56,18 @@ pub enum ThresholdError {
     MalformedPoint,
     /// 拉格朗日插值在某个点无解（理论上只在重复 index 时出现）。
     NonInvertible,
+    /// 门限为 1：份额就是主秘密，没有可刷新的结构。
+    CannotRefreshSingleShare,
+    /// 刷新承诺条数不对：常数项为 0，因此必须恰好 `threshold - 1` 条。
+    MalformedCommitments { got: usize, need: u16 },
+    /// 刷新增量与承诺不一致：贡献者对不同成员发了互相矛盾的求值。
+    RefreshInconsistent { index: u16 },
+    /// 份额集合不完整，缺某个成员的份额。
+    IncompleteShareSet { missing: u16 },
+    /// 没有任何刷新贡献。
+    NoRefreshDeals,
+    /// 刷新把门限公钥改了——说明多项式常数项不为 0，实现有错。
+    RefreshChangedKey,
 }
 
 impl std::fmt::Display for ThresholdError {
@@ -63,6 +83,22 @@ impl std::fmt::Display for ThresholdError {
             Self::DuplicateIndex { index } => write!(f, "duplicate share index {}", index),
             Self::MalformedPoint => write!(f, "malformed curve point"),
             Self::NonInvertible => write!(f, "non-invertible lagrange denominator"),
+            Self::CannotRefreshSingleShare => {
+                write!(f, "1-of-n shares are the secret itself; refresh would change the key")
+            }
+            Self::MalformedCommitments { got, need } => {
+                write!(f, "refresh commitments: need {}, got {}", need, got)
+            }
+            Self::RefreshInconsistent { index } => {
+                write!(f, "refresh delta for member {} contradicts its commitments", index)
+            }
+            Self::IncompleteShareSet { missing } => {
+                write!(f, "share set incomplete: missing index {}", missing)
+            }
+            Self::NoRefreshDeals => write!(f, "no refresh contributions"),
+            Self::RefreshChangedKey => {
+                write!(f, "refresh changed the threshold public key (constant term not zero)")
+            }
         }
     }
 }
@@ -210,7 +246,7 @@ pub fn verify_partial(
 
 /// 拉格朗日系数：在 x=0 处插值。
 /// `λ_i = Π_{j≠i} x_j / (x_j - x_i)`
-fn lagrange_coefficient(indices: &[u16], i: usize) -> Result<Scalar, ThresholdError> {
+pub(crate) fn lagrange_coefficient(indices: &[u16], i: usize) -> Result<Scalar, ThresholdError> {
     let xi = Scalar::from(indices[i] as u64);
     let mut numerator = Scalar::from(1u64);
     let mut denominator = Scalar::from(1u64);

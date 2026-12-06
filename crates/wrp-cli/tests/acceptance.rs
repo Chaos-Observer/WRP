@@ -1156,3 +1156,58 @@ fn t40_delegation_authorises_a_group_root_and_nothing_more() {
 
     assert!(text.contains("DELEGATE_OK"), "{}", text);
 }
+
+// ---------------------------------------------------------------- T-41
+
+#[test]
+fn t41_refresh_rotates_shares_without_moving_the_world_key() {
+    let text = run_ok("refresh");
+
+    // 公钥逐字节不变：验证方不需要更新任何锚点
+    assert_eq!(
+        require(&text, "PUBLIC_KEY_BEFORE="),
+        require(&text, "PUBLIC_KEY_AFTER="),
+        "刷新改了公钥，等于让所有已锚定的检查点与委派书一起失效：{}",
+        text
+    );
+    assert_eq!(require(&text, "PUBLIC_KEY_UNCHANGED="), "true", "{}", text);
+
+    // 每一份份额都真的换了
+    assert_eq!(require(&text, "ALL_SHARES_CHANGED="), "true", "{}", text);
+
+    // 新份额用旧公钥验证通过
+    assert_eq!(
+        require(&text, "NEW_SHARES_VERIFY_UNDER_OLD_KEY="),
+        "true",
+        "{}",
+        text
+    );
+
+    // 刷新真正的安全性质：跨轮份额不能混用
+    assert_eq!(
+        require(&text, "MIXED_SHARES_REJECTED="),
+        "true",
+        "新旧份额能混用，等于刷新挡不住跨轮攒份额：{}",
+        text
+    );
+
+    // 诚实边界：刷新**不是**撤销，旧份额仍然有效。
+    // 这条断言是故意写的——把它当成撤销会高估安全性。
+    assert_eq!(
+        require(&text, "OLD_SHARES_STILL_VALID="),
+        "true",
+        "旧份额若失效，说明主秘密变了（那是换钥匙，不是刷新）：{}",
+        text
+    );
+
+    // 集群层：旧的部分签名被拒收，租约不动
+    assert_eq!(
+        require(&text, "CLUSTER_STALE_PARTIALS_REJECTED="),
+        "true",
+        "{}",
+        text
+    );
+    assert_eq!(require(&text, "CLUSTER_HOLDER_UNCHANGED="), "true", "{}", text);
+
+    assert!(text.contains("REFRESH_OK"), "{}", text);
+}

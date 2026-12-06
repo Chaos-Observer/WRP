@@ -14,6 +14,7 @@ pub mod delegation;
 use std::collections::BTreeMap;
 use wrp_crypto::{verify_checkpoint_signature, CheckpointVerifyError, InputSigner};
 use wrp_spec::{Checkpoint, CheckpointProof, GenesisSpec, Hash32, PubKey, RegionId};
+use wrp_threshold::refresh::RefreshDeal;
 use wrp_threshold::{
     aggregate, dkg::DkgOutput, partial_sign, setup, verify_partial, PartialSignature, Share,
     ThresholdAttestation, ThresholdError, ThresholdPublicKey, ThresholdSetup,
@@ -632,6 +633,45 @@ impl RootCluster {
             .share(index)
             .ok_or(ClusterError::UnknownIdentity { who: *identity })?;
         partial_sign(share, subject).map_err(ClusterError::Threshold)
+    }
+
+    /// 生成一份刷新贡献（测试与复现用确定性种子）。
+    ///
+    /// 贡献里只有公开部分：多项式承诺 + 每个成员应得的增量。
+    /// 多项式系数不出这个函数，所以它可以安全地广播给全组。
+    pub fn refresh_deal(&self, index: u16, seed: [u8; 32]) -> Result<RefreshDeal, ClusterError> {
+        if self.identity_of(index).is_none() {
+            return Err(ClusterError::UnknownIdentity { who: [0u8; 32] });
+        }
+        wrp_threshold::refresh::deal(index, self.setup.threshold, self.setup.total, seed)
+            .map_err(ClusterError::Threshold)
+    }
+
+    /// 应用一轮份额刷新（ADR-041）。
+    ///
+    /// 成员集合与门限公钥都不变，所有份额全换。这是**主动刷新**：
+    /// 跨轮攒份额不再有效，因为每轮的多项式不同。
+    ///
+    /// 它不是撤销：旧份额仍然能签出有效签名（编码的是同一个秘密）。
+    /// 要让旧份额失效只能换钥匙，那时公钥会变。
+    ///
+    /// 刷新不影响租约与持有者——那些是治理状态，不是密钥材料。
+    pub fn refresh_shares(&mut self, deals: &[RefreshDeal]) -> Result<(), ClusterError> {
+        let refreshed = wrp_threshold::refresh::refresh(
+            &self.setup.shares,
+            deals,
+            self.setup.threshold,
+            self.setup.total,
+        )
+        .map_err(ClusterError::Threshold)?;
+
+        // `refresh` 内部已自检；这里再核对一次，因为这条不变量关系到
+        // 所有已锚定这个世界公钥的检查点——抄一次比信一次便宜。
+        if refreshed.public_key.0 != self.setup.public_key.0 {
+            return Err(ClusterError::Threshold(ThresholdError::RefreshChangedKey));
+        }
+        self.setup = refreshed;
+        Ok(())
     }
 
     /// 世界根以门限签名授权一份委派书（ADR-040）。
@@ -1483,5 +1523,114 @@ mod tests {
             c.sign_checkpoint(&mut cp, &partials, 99),
             Err(ClusterError::NoActiveLease)
         );
+    }
+
+    // ------------------------------------------------------------ 份额刷新
+
+    fn cluster_2of3() -> RootCluster {
+        RootCluster::bootstrap(&[[0x11; 32], [0x12; 32], [0x13; 32]], 2, [0x21; 32], 0, 1_000)
+            .expect("bootstrap")
+    }
+
+    fn blank_checkpoint(genesis: Hash32) -> Checkpoint {
+        Checkpoint {
+            version: Checkpoint::VERSION,
+            height: 5,
+            genesis_id: genesis,
+            region_id: RegionId::from_raw(1),
+            state_root: [0x11; 32],
+            event_root: [0u8; 32],
+            region_directory_root: [0u8; 32],
+            prev_checkpoint: [0u8; 32],
+            proof: CheckpointProof::Unsigned,
+        }
+    }
+
+    fn partials_for(
+        cluster: &RootCluster,
+        subject: &Hash32,
+        indices: &[u16],
+    ) -> Vec<PartialSignature> {
+        indices
+            .iter()
+            .filter_map(|index| {
+                let who = cluster.identity_of(*index)?;
+                cluster.partial_for_subject(&who, subject).ok()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn refreshing_the_cluster_keeps_the_world_key_and_still_signs() {
+        let mut c = cluster_2of3();
+        let world_key = c.public_key().0;
+
+        let mut spec = wrp_spec::GenesisSpec::demo();
+        spec.threshold_public_key = Some(world_key);
+        spec.threshold_m = 2;
+        spec.threshold_n = 3;
+        let genesis = spec.id();
+
+        let deals = vec![
+            c.refresh_deal(1, [0x31; 32]).expect("deal 1"),
+            c.refresh_deal(2, [0x32; 32]).expect("deal 2"),
+        ];
+        c.refresh_shares(&deals).expect("refresh");
+
+        assert_eq!(
+            c.public_key().0,
+            world_key,
+            "世界公钥一变，所有锚定它的检查点与委派书一起失效"
+        );
+
+        let mut cp = blank_checkpoint(genesis);
+        let subject = cp.signing_subject();
+        let partials = partials_for(&c, &subject, &[1, 2, 3]);
+        c.sign_checkpoint(&mut cp, &partials, 10).expect("sign");
+
+        wrp_crypto::verify_checkpoint_signature(&cp, &spec)
+            .expect("刷新后的签名必须能用**旧的**公钥验证通过");
+    }
+
+    #[test]
+    fn partials_collected_before_a_refresh_are_rejected_afterwards() {
+        let mut c = cluster_2of3();
+        let mut cp = blank_checkpoint([0x01; 32]);
+        let subject = cp.signing_subject();
+        let stale = partials_for(&c, &subject, &[1, 2, 3]);
+        assert_eq!(stale.len(), 3);
+
+        c.refresh_shares(&[c.refresh_deal(1, [0x33; 32]).expect("deal")])
+            .expect("refresh");
+
+        assert!(
+            matches!(
+                c.sign_checkpoint(&mut cp, &stale, 10),
+                Err(ClusterError::PartialMismatch { .. })
+            ),
+            "刷新后旧的部分签名必须被集群拒收——集群知道当前份额公钥，没有理由接受旧的"
+        );
+    }
+
+    #[test]
+    fn refresh_does_not_disturb_the_lease() {
+        // 租约是治理状态，份额是密钥材料。刷新只动后者。
+        let mut c = cluster_2of3();
+        let holder = c.current_holder();
+        assert!(holder.is_some());
+
+        c.refresh_shares(&[c.refresh_deal(2, [0x34; 32]).expect("deal")])
+            .expect("refresh");
+
+        assert_eq!(c.current_holder(), holder, "刷新不该换持有者");
+    }
+
+    #[test]
+    fn a_refresh_deal_from_a_non_member_is_rejected() {
+        let c = cluster_2of3();
+        assert!(matches!(
+            c.refresh_deal(9, [0x35; 32]),
+            Err(ClusterError::UnknownIdentity { .. })
+        ));
     }
 }

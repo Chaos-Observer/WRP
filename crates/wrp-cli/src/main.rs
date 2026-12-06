@@ -2354,6 +2354,155 @@ fn delegate() -> ExitCode {
     }
 }
 
+/// 份额刷新：成员不变、公钥不变、份额全换。
+///
+/// 判据分成两层，且**故意把「刷新不是撤销」打印出来**：
+/// 旧份额仍然能签出有效签名（编码的是同一个秘密）。把它当成撤销会高估安全性。
+fn refresh() -> ExitCode {
+    use wrp_root::{ClusterError, RootCluster};
+    use wrp_threshold::refresh::{deal, refresh as apply_refresh};
+    use wrp_threshold::{aggregate, partial_sign, setup, verify};
+
+    // ---- 1. 门限层：公钥不变、份额全换 --------------------------------
+    let original = match setup(2, 3, [0x71; 32]) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("SETUP_FAIL: {:?}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let world_key = original.public_key;
+
+    let deals = match (deal(1, 2, 3, [0x72; 32]), deal(2, 2, 3, [0x73; 32])) {
+        (Ok(a), Ok(b)) => vec![a, b],
+        _ => {
+            eprintln!("DEAL_FAIL");
+            return ExitCode::FAILURE;
+        }
+    };
+    let refreshed = match apply_refresh(&original.shares, &deals, 2, 3) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("REFRESH_FAIL: {:?}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+
+    println!("PUBLIC_KEY_BEFORE={}", hex(&world_key.0));
+    println!("PUBLIC_KEY_AFTER={}", hex(&refreshed.public_key.0));
+    println!("PUBLIC_KEY_UNCHANGED={}", world_key.0 == refreshed.public_key.0);
+
+    let mut all_changed = true;
+    for index in 1..=3u16 {
+        let before = original.share(index).map(|s| s.secret);
+        let after = refreshed.share(index).map(|s| s.secret);
+        if before == after {
+            all_changed = false;
+        }
+    }
+    println!("ALL_SHARES_CHANGED={}", all_changed);
+
+    let subject = [0x5a; 32];
+    let sign_with = |setup: &wrp_threshold::ThresholdSetup, indices: [u16; 2]| {
+        let parts: Vec<_> = indices
+            .iter()
+            .filter_map(|i| setup.share(*i))
+            .filter_map(|share| partial_sign(share, &subject).ok())
+            .collect();
+        aggregate(&parts, 2).ok()
+    };
+
+    // 新份额：用**旧公钥**验证通过
+    let new_ok = sign_with(&refreshed, [1, 3]).map(|s| verify(&world_key, &subject, &s));
+    println!("NEW_SHARES_VERIFY_UNDER_OLD_KEY={}", new_ok.unwrap_or(false));
+
+    // 新旧混用：必须失败（否则跨轮攒份额就能凑够门限）
+    let mixed_parts: Vec<_> = [
+        original.share(1).and_then(|s| partial_sign(s, &subject).ok()),
+        refreshed.share(2).and_then(|s| partial_sign(s, &subject).ok()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let mixed_ok = aggregate(&mixed_parts, 2)
+        .map(|s| verify(&world_key, &subject, &s))
+        .unwrap_or(true);
+    println!("MIXED_SHARES_REJECTED={}", !mixed_ok);
+
+    // 旧份额：仍然有效。这是诚实边界，不是缺陷。
+    let old_ok = sign_with(&original, [1, 2]).map(|s| verify(&world_key, &subject, &s));
+    println!("OLD_SHARES_STILL_VALID={}", old_ok.unwrap_or(false));
+
+    // ---- 2. 集群层：旧的部分签名被拒收、租约不动 ----------------------
+    let mut cluster = match RootCluster::bootstrap(
+        &[[0x81; 32], [0x82; 32], [0x83; 32]],
+        2,
+        [0x84; 32],
+        0,
+        1_000,
+    ) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("BOOTSTRAP_FAIL: {:?}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    let holder = cluster.current_holder();
+
+    let mut cp = Checkpoint {
+        version: Checkpoint::VERSION,
+        height: 7,
+        genesis_id: GenesisSpec::demo().id(),
+        region_id: RegionId::from_raw(1),
+        state_root: [0x33; 32],
+        event_root: [0u8; 32],
+        region_directory_root: [0u8; 32],
+        prev_checkpoint: [0u8; 32],
+        proof: CheckpointProof::Unsigned,
+    };
+    let cp_subject = cp.signing_subject();
+    let mut stale = Vec::new();
+    for index in 1..=3u16 {
+        if let Some(who) = cluster.identity_of(index) {
+            if let Ok(p) = cluster.partial_for_subject(&who, &cp_subject) {
+                stale.push(p);
+            }
+        }
+    }
+
+    let only_one = match cluster.refresh_deal(1, [0x85; 32]) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("CLUSTER_DEAL_FAIL: {:?}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(e) = cluster.refresh_shares(&[only_one]) {
+        eprintln!("CLUSTER_REFRESH_FAIL: {:?}", e);
+        return ExitCode::FAILURE;
+    }
+
+    let stale_rejected = matches!(
+        cluster.sign_checkpoint(&mut cp, &stale, 10),
+        Err(ClusterError::PartialMismatch { .. })
+    );
+    println!("CLUSTER_STALE_PARTIALS_REJECTED={}", stale_rejected);
+    println!("CLUSTER_HOLDER_UNCHANGED={}", cluster.current_holder() == holder);
+
+    let ok = world_key.0 == refreshed.public_key.0
+        && all_changed
+        && new_ok.unwrap_or(false)
+        && !mixed_ok
+        && stale_rejected
+        && cluster.current_holder() == holder;
+    if !ok {
+        eprintln!("REFRESH_CHECK_FAILED");
+        return ExitCode::FAILURE;
+    }
+    println!("REFRESH_OK");
+    ExitCode::SUCCESS
+}
+
 fn flood() -> ExitCode {
     use std::time::Duration;
     use wrp_p2p::{Config as P2pConfig, Message as P2pMessage, Node, RateLimits};
@@ -3238,10 +3387,11 @@ fn main() -> ExitCode {
         Some("hotregion") => hotregion(),
         Some("coalesce") => coalesce(),
         Some("delegate") => delegate(),
+        Some("refresh") => refresh(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|da|flood|slash|hotregion|coalesce|delegate|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|da|flood|slash|hotregion|coalesce|delegate|refresh|bench>"
             );
             ExitCode::FAILURE
         }
