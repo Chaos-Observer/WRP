@@ -423,12 +423,29 @@ fn bench() -> ExitCode {
 }
 
 /// 多区域世界：join → 分区 → 跨区迁移 → 归档 → 已签检查点。
+/// 演示用世界配置。
+///
+/// 集中一处，因为**同一个字面量此前复制了五份**：改一个参数要补五遍，
+/// 而且已经漏过一次（新增 `region_policy` 时三处编译失败）。
+/// 复制粘贴的配置不会报错，只会在某一天让两个演示跑在不同世界里。
+fn demo_config(checkpoint_every: u64) -> wrp_world::WorldConfig {
+    wrp_world::WorldConfig {
+        grid: wrp_region::RegionGrid::new(Fixed64(100i64 << 32)),
+        seq: wrp_seq::SequencerConfig {
+            buffer_ticks: 0,
+            checkpoint_every,
+            ..Default::default()
+        },
+        spawn_hp: 100,
+        // 演示关注迁移与快照本身，不引入 drain 等待。
+        region_policy: RegionPolicy::immediate(),
+    }
+}
+
 fn world() -> ExitCode {
     use std::sync::Arc;
     use wrp_crypto::{verify_checkpoint_signature, InputSigner, RootSigner};
-    use wrp_region::RegionGrid;
-    use wrp_seq::SequencerConfig;
-    use wrp_world::{World, WorldConfig};
+    use wrp_world::World;
 
     const ROOT_SEED: [u8; 32] = [0x31; 32];
 
@@ -440,13 +457,7 @@ fn world() -> ExitCode {
     spec.initial_root_set = vec![probe.public_key()];
     let genesis = spec.id();
 
-    let config = WorldConfig {
-        grid: RegionGrid::new(Fixed64(100i64 << 32)),
-        seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 2, ..Default::default() },
-        spawn_hp: 100,
-        // 演示关注迁移与快照本身，不引入 drain 等待。
-        region_policy: RegionPolicy::immediate(),
-    };
+    let config = demo_config(2);
     let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(genesis, 50_000_000));
     let authority = InputSigner::from_passphrase("world-authority", genesis);
     let mut world = World::new(
@@ -557,9 +568,7 @@ fn world() -> ExitCode {
 fn recover() -> ExitCode {
     use std::sync::Arc;
     use wrp_crypto::{InputSigner, RootSigner};
-    use wrp_region::RegionGrid;
-    use wrp_seq::SequencerConfig;
-    use wrp_world::{World, WorldConfig, WorldSnapshot};
+    use wrp_world::{World, WorldSnapshot};
 
     const ROOT_SEED: [u8; 32] = [0x31; 32];
 
@@ -571,13 +580,7 @@ fn recover() -> ExitCode {
     spec.initial_root_set = vec![probe.public_key()];
     let genesis = spec.id();
 
-    let config = WorldConfig {
-        grid: RegionGrid::new(Fixed64(100i64 << 32)),
-        seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 2, ..Default::default() },
-        spawn_hp: 100,
-        // 演示关注迁移与快照本身，不引入 drain 等待。
-        region_policy: RegionPolicy::immediate(),
-    };
+    let config = demo_config(2);
 
     let build = |g: wrp_spec::GenesisId| -> World {
         let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(g, 50_000_000));
@@ -1076,10 +1079,8 @@ fn dkg() -> ExitCode {
 fn worldroot() -> ExitCode {
     use std::sync::Arc;
     use wrp_crypto::{InputSigner, RootSigner};
-    use wrp_region::RegionGrid;
     use wrp_root::RootCluster;
-    use wrp_seq::SequencerConfig;
-    use wrp_world::{World, WorldConfig};
+    use wrp_world::World;
 
     const ROOT_SEED: [u8; 32] = [0x31; 32];
     const CLUSTER_SEEDS: [[u8; 32]; 3] = [[1; 32], [2; 32], [3; 32]];
@@ -1092,13 +1093,7 @@ fn worldroot() -> ExitCode {
     spec.initial_root_set = vec![probe.public_key()];
     let genesis = spec.id();
 
-    let config = WorldConfig {
-        grid: RegionGrid::new(Fixed64(100i64 << 32)),
-        seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 2, ..Default::default() },
-        spawn_hp: 100,
-        // 演示关注迁移与快照本身，不引入 drain 等待。
-        region_policy: RegionPolicy::immediate(),
-    };
+    let config = demo_config(2);
     let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(genesis, 50_000_000));
     let authority = InputSigner::from_passphrase("world-authority", genesis);
     let mut world = World::new(
@@ -1960,9 +1955,8 @@ fn slash() -> ExitCode {
 fn hotregion() -> ExitCode {
     use std::sync::Arc;
     use wrp_crypto::{InputSigner, RootSigner};
-    use wrp_region::{Axis, RegionGrid};
-    use wrp_seq::SequencerConfig;
-    use wrp_world::{World, WorldConfig};
+    use wrp_region::Axis;
+    use wrp_world::World;
 
     const ROOT_SEED: [u8; 32] = [0x41; 32];
 
@@ -1973,12 +1967,7 @@ fn hotregion() -> ExitCode {
     spec.threshold_n = 1;
     let genesis = spec.id();
 
-    let config = WorldConfig {
-        grid: RegionGrid::new(Fixed64(100i64 << 32)),
-        seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 1, ..Default::default() },
-        spawn_hp: 100,
-        region_policy: RegionPolicy::immediate(),
-    };
+    let config = demo_config(1);
     let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(genesis, 50_000_000));
     let authority = InputSigner::from_passphrase("world-authority", genesis);
     let mut world = World::new(
@@ -2072,9 +2061,8 @@ fn hotregion() -> ExitCode {
 fn coalesce() -> ExitCode {
     use std::sync::Arc;
     use wrp_crypto::{InputSigner, RootSigner};
-    use wrp_region::{Axis, RegionGrid};
-    use wrp_seq::SequencerConfig;
-    use wrp_world::{World, WorldConfig};
+    use wrp_region::Axis;
+    use wrp_world::World;
 
     const ROOT_SEED: [u8; 32] = [0x51; 32];
 
@@ -2085,12 +2073,7 @@ fn coalesce() -> ExitCode {
     spec.threshold_n = 1;
     let genesis = spec.id();
 
-    let config = WorldConfig {
-        grid: RegionGrid::new(Fixed64(100i64 << 32)),
-        seq: SequencerConfig { buffer_ticks: 0, checkpoint_every: 1, ..Default::default() },
-        spawn_hp: 100,
-        region_policy: RegionPolicy::immediate(),
-    };
+    let config = demo_config(1);
     let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(genesis, 50_000_000));
     let authority = InputSigner::from_passphrase("world-authority", genesis);
     let mut world = World::new(

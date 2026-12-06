@@ -395,16 +395,12 @@ impl Node {
                     };
                     match self.guard.record(peer, message.data.len(), std::time::Instant::now()) {
                         Verdict::Allow => {}
-                        verdict => {
-                            let reason = match verdict {
-                                Verdict::Drop(r) | Verdict::DropAndDisconnect(r) => r,
-                                Verdict::Allow => unreachable!("handled above"),
-                            };
-                            let mut disconnected = false;
-                            if matches!(verdict, Verdict::DropAndDisconnect(_)) {
-                                // 断连失败不算错误：对端可能已经自行断开。
-                                disconnected = self.swarm.disconnect_peer_id(peer).is_ok();
-                            }
+                        Verdict::Drop(reason) => {
+                            return Some(NodeEvent::Flood { peer, reason, disconnected: false })
+                        }
+                        Verdict::DropAndDisconnect(reason) => {
+                            // 断连失败不算错误：对端可能已经自行断开。
+                            let disconnected = self.swarm.disconnect_peer_id(peer).is_ok();
                             return Some(NodeEvent::Flood { peer, reason, disconnected });
                         }
                     }
