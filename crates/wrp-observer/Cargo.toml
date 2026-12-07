@@ -10,3 +10,4 @@ wrp-spec = { path = "../wrp-spec" }
 wrp-kernel = { path = "../wrp-kernel" }
 wrp-log = { path = "../wrp-log" }
 wrp-verify = { path = "../wrp-verify" }
+wrp-obs = { path = "../wrp-obs" }

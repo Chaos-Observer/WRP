@@ -92,6 +92,9 @@ pub struct Observer<'a> {
     trusted_height: Option<u64>,
     /// 已判定的具体高度（防重复审计）。
     judged: BTreeMap<u64, ()>,
+    /// 打点注册表。观察者是**生产里的审计路径**，不接的话
+    /// 指标里永远只有演示跑出来的那几个数。
+    metrics: Option<std::sync::Arc<wrp_obs::Metrics>>,
 }
 
 impl<'a> Observer<'a> {
@@ -109,7 +112,13 @@ impl<'a> Observer<'a> {
             judged_height: None,
             trusted_height: None,
             judged: BTreeMap::new(),
+            metrics: None,
         })
+    }
+
+    /// 挂载指标注册表。显式注入，与其它子系统一致。
+    pub fn attach_metrics(&mut self, metrics: &std::sync::Arc<wrp_obs::Metrics>) {
+        self.metrics = Some(metrics.clone());
     }
 
     pub fn trusted_height(&self) -> Option<u64> {
@@ -139,9 +148,11 @@ impl<'a> Observer<'a> {
             }
         }
 
-        let report = match Auditor::new(self.genesis_id, self.kernel)
-            .audit(&self.log, checkpoint)
-        {
+        let mut auditor = Auditor::new(self.genesis_id, self.kernel);
+        if let Some(metrics) = &self.metrics {
+            auditor = auditor.with_metrics(metrics);
+        }
+        let report = match auditor.audit(&self.log, checkpoint) {
             Ok(r) => r,
             // 结构不合法（版本/越界等）：不是我们能判的事，也不算欺诈。
             Err(_) => return Observation::CannotJudge { reason: "audit rejected the checkpoint" },
@@ -305,5 +316,31 @@ mod tests {
         let (log, _, _) = setup();
         let other = ReferenceKernel::new([0x77; 32], 1_000_000);
         assert!(Observer::new(&other, log).is_none());
+    }
+
+    #[test]
+    fn the_observer_counts_verdicts_because_it_is_the_production_audit_path() {
+        // 观察者才是生产里真正跑审计的地方。不接打点的话，
+        // 指标里永远只有演示脚本跑出来的数，线上造假一次也不会被计到。
+        let (log, state, kernel) = setup();
+        let metrics = std::sync::Arc::new(wrp_obs::Metrics::new());
+        let mut obs = Observer::new(&kernel, log.clone()).expect("observer");
+        obs.attach_metrics(&metrics);
+
+        let s1 = state_at(&log, &kernel, 1);
+        let c1 = cp(&log, 1, s1.root(), [0u8; 32]);
+        obs.observe(&c1);
+
+        let mut bad = cp(&log, 3, state.root(), c1.hash());
+        bad.state_root = [0xaa; 32];
+        let _ = obs.observe(&bad);
+
+        let snap = metrics.snapshot();
+        assert_eq!(snap.get("verify.verdict.valid"), Some(1));
+        assert_eq!(
+            snap.get("verify.verdict.checkpoint_lies"),
+            Some(1),
+            "观察者必须把判出的造假计入指标"
+        );
     }
 }

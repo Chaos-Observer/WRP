@@ -588,6 +588,12 @@ impl Settlement {
             nothing_to_take: metrics.counter("settle.slash.nothing_to_take"),
             total_taken: metrics.gauge("settle.slash.total_taken"),
         });
+        // 从磁盘载入的账本可能已经有扣款记录。不初始化的话，
+        // 挂载瞬间 gauge 是 0 而账本说 750——同上一轮那个自相矛盾，
+        // 只是这次发生在「重启之后」。
+        if let Some(m) = &self.metrics {
+            m.total_taken.set(self.ledger.total_slashed());
+        }
     }
 
     /// 按结论计数。`fraud` 表示裁决本身认定可罚——
@@ -1196,5 +1202,30 @@ mod tests {
         let snap = metrics.snapshot();
         assert_eq!(snap.get("settle.rulings.fraud"), Some(0), "诚实检查点不该记成欺诈裁决");
         assert_eq!(snap.get("settle.slash.nothing_to_take"), Some(1));
+    }
+
+    #[test]
+    fn attaching_metrics_after_a_slash_reports_the_existing_total() {
+        // 重启或后挂监控时，累计值必须与账本一致。
+        // 从 0 开始的话，挂载瞬间 gauge 说「一分没罚」，账本说「已罚 500」。
+        let fx = fixture();
+        let mut cp = checkpoint_at(&fx, 3, [0xaa; 32]);
+        signed_by(&mut cp, ROGUE_SEED, fx.spec.id());
+        let mut s = Settlement::new(fx.spec.clone(), IdentityMap::new(), SlashPolicy::default())
+            .expect("settlement");
+        s.deposit(rogue_key(), 1_000).expect("deposit");
+        let _ = s
+            .handle(&Challenge::new(&cp, &fx.log), &*fx.kernel)
+            .expect("first");
+
+        let metrics = std::sync::Arc::new(wrp_obs::Metrics::new());
+        s.attach_metrics(&metrics);
+
+        assert_eq!(
+            metrics.snapshot().get("settle.slash.total_taken"),
+            Some(500),
+            "挂载时累计值必须从账本初始化，否则指标与账本互相矛盾"
+        );
+        assert_eq!(metrics.snapshot().get("settle.slash.applied"), Some(0));
     }
 }
