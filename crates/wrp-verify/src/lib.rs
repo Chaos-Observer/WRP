@@ -131,18 +131,58 @@ pub struct Rollback {
 pub struct Auditor<'a> {
     genesis_id: GenesisId,
     kernel: &'a dyn RuleKernel,
+    /// 打点句柄。`None` = 不观测，不是错误。
+    metrics: Option<AuditMetrics>,
+}
+
+/// 审计侧的句柄。按判定结果分类计数——
+/// 「审了多少次」没有意义，「审出几类结果」才有。
+struct AuditMetrics {
+    valid: wrp_obs::Counter,
+    checkpoint_lies: wrp_obs::Counter,
+    log_unsound: wrp_obs::Counter,
+    evidence_mismatch: wrp_obs::Counter,
 }
 
 impl<'a> Auditor<'a> {
     pub fn new(genesis_id: GenesisId, kernel: &'a dyn RuleKernel) -> Self {
-        Self { genesis_id, kernel }
+        Self { genesis_id, kernel, metrics: None }
+    }
+
+    /// 挂载指标注册表。显式注入，不用全局单例——
+    /// 同进程里可能有多个世界，混在一起就分不清是谁在造假。
+    pub fn with_metrics(mut self, metrics: &std::sync::Arc<wrp_obs::Metrics>) -> Self {
+        self.metrics = Some(AuditMetrics {
+            valid: metrics.counter("verify.verdict.valid"),
+            checkpoint_lies: metrics.counter("verify.verdict.checkpoint_lies"),
+            log_unsound: metrics.counter("verify.verdict.log_unsound"),
+            evidence_mismatch: metrics.counter("verify.verdict.evidence_mismatch"),
+        });
+        self
+    }
+
+    /// 审计单个检查点，并按结果计数。
+    ///
+    /// 只有「审完了」才计数；结构校验失败（版本、创世、区域、高度越界）
+    /// 属于**输入不合法**，不是审计结论，混进判定计数会污染「造假率」。
+    pub fn audit(&self, log: &EventLog, checkpoint: &Checkpoint) -> Result<Report, AuditError> {
+        let report = self.audit_impl(log, checkpoint)?;
+        if let Some(m) = &self.metrics {
+            match &report.verdict {
+                Verdict::Valid => m.valid.inc(),
+                Verdict::CheckpointLies { .. } => m.checkpoint_lies.inc(),
+                Verdict::LogUnsound { .. } => m.log_unsound.inc(),
+                Verdict::EvidenceMismatch { .. } => m.evidence_mismatch.inc(),
+            }
+        }
+        Ok(report)
     }
 
     /// 审计单个检查点。
     ///
     /// 顺序是刻意的：先做**廉价的**结构校验，再做**昂贵的**重放。
     /// 否则一个畸形检查点就能让验证方白跑一遍全量历史。
-    pub fn audit(&self, log: &EventLog, checkpoint: &Checkpoint) -> Result<Report, AuditError> {
+    fn audit_impl(&self, log: &EventLog, checkpoint: &Checkpoint) -> Result<Report, AuditError> {
         if checkpoint.version != Checkpoint::VERSION {
             return Err(AuditError::WrongVersion {
                 found: checkpoint.version,
@@ -505,5 +545,46 @@ mod tests {
         assert!(!within_challenge_window(701, 100, 600));
         // 高度在未来（时钟错乱）时不 panic
         assert!(within_challenge_window(0, 100, 600));
+    }
+
+    #[test]
+    fn audit_metrics_count_by_verdict_not_by_call() {
+        let (log, _, _) = scenario();
+        let kernel = ReferenceKernel::new(log.genesis_id, 50_000_000);
+        let metrics = std::sync::Arc::new(wrp_obs::Metrics::new());
+        let auditor = Auditor::new(log.genesis_id, &kernel).with_metrics(&metrics);
+
+        let last = log.last_tick().unwrap_or(0);
+        let honest = cp_at(&log, last, state_at(&log, last).root(), [0u8; 32]);
+        let lying = cp_at(&log, last, [0xde; 32], [0u8; 32]);
+
+        auditor.audit(&log, &honest).expect("honest");
+        auditor.audit(&log, &lying).expect("lying");
+
+        let snap = metrics.snapshot();
+        assert_eq!(snap.get("verify.verdict.valid"), Some(1));
+        assert_eq!(
+            snap.get("verify.verdict.checkpoint_lies"),
+            Some(1),
+            "造假必须单独计数：与「有效」混在一起就看不出造假率"
+        );
+    }
+
+    #[test]
+    fn a_malformed_checkpoint_is_not_counted_as_a_verdict() {
+        // 结构校验失败属于输入不合法，不是审计结论。
+        // 把它计入判定，会让「造假率」被垃圾输入拉高。
+        let (log, _, _) = scenario();
+        let kernel = ReferenceKernel::new(log.genesis_id, 50_000_000);
+        let metrics = std::sync::Arc::new(wrp_obs::Metrics::new());
+        let auditor = Auditor::new(log.genesis_id, &kernel).with_metrics(&metrics);
+
+        let mut bad = cp_at(&log, 1, [0u8; 32], [0u8; 32]);
+        bad.genesis_id = [0xff; 32];
+        assert!(auditor.audit(&log, &bad).is_err());
+
+        let snap = metrics.snapshot();
+        assert_eq!(snap.get("verify.verdict.valid"), Some(0));
+        assert_eq!(snap.get("verify.verdict.checkpoint_lies"), Some(0));
     }
 }

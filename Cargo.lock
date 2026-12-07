@@ -4704,6 +4704,7 @@ dependencies = [
  "wrp-kernel",
  "wrp-log",
  "wrp-net",
+ "wrp-obs",
  "wrp-observer",
  "wrp-p2p",
  "wrp-region",
@@ -4767,6 +4768,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "wrp-obs"
+version = "0.1.0"
+
+[[package]]
 name = "wrp-observer"
 version = "0.1.0"
 dependencies = [
@@ -4786,6 +4791,7 @@ dependencies = [
  "wrp-kernel",
  "wrp-log",
  "wrp-net",
+ "wrp-obs",
  "wrp-spec",
  "wrp-verify",
 ]
@@ -4835,6 +4841,7 @@ dependencies = [
  "wrp-crypto",
  "wrp-kernel",
  "wrp-log",
+ "wrp-obs",
  "wrp-root",
  "wrp-spec",
  "wrp-verify",
@@ -4865,6 +4872,7 @@ version = "0.1.0"
 dependencies = [
  "wrp-kernel",
  "wrp-log",
+ "wrp-obs",
  "wrp-spec",
 ]
 
@@ -4875,6 +4883,7 @@ dependencies = [
  "wrp-crypto",
  "wrp-kernel",
  "wrp-log",
+ "wrp-obs",
  "wrp-region",
  "wrp-seq",
  "wrp-spec",

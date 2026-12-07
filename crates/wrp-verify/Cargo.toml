@@ -9,3 +9,4 @@ rust-version.workspace = true
 wrp-spec = { path = "../wrp-spec" }
 wrp-kernel = { path = "../wrp-kernel" }
 wrp-log = { path = "../wrp-log" }
+wrp-obs = { path = "../wrp-obs" }

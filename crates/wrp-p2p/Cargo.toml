@@ -20,6 +20,8 @@ libp2p = { version = "0.57", features = [
 ] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "io-util"] }
 futures = "0.3"
+# 打点是显式注入的值，不是全局单例：同进程多节点必须各算各的。
+wrp-obs = { path = "../wrp-obs" }
 
 [dev-dependencies]
 wrp-log = { path = "../wrp-log" }

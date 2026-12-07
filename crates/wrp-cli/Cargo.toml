@@ -24,3 +24,4 @@ wrp-threshold = { path = "../wrp-threshold" }
 rand_chacha = "0.3"
 wrp-region = { path = "../wrp-region" }
 wrp-net = { path = "../wrp-net" }
+wrp-obs = { path = "../wrp-obs" }

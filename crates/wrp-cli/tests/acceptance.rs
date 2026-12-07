@@ -1211,3 +1211,89 @@ fn t41_refresh_rotates_shares_without_moving_the_world_key() {
 
     assert!(text.contains("REFRESH_OK"), "{}", text);
 }
+
+// ---------------------------------------------------------------- T-42
+
+/// 从导出文本里取一个指标值。缺失即失败——「指标不存在」与「指标是 0」是两件事。
+fn metric(text: &str, name: &str) -> i64 {
+    text.lines()
+        .find_map(|line| {
+            let mut parts = line.split_whitespace();
+            if parts.next() == Some(name) {
+                parts.next()?.parse().ok()
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| panic!("指标 {} 不存在：\n{}", name, text))
+}
+
+#[test]
+fn t42_every_subsystem_really_counts() {
+    let text = run_ok("metrics");
+
+    // 四个子系统各自的关键计数必须都 > 0。
+    // 这条防的是「加了指标接口但没有打点」——空钩子会让这里全红。
+    assert!(metric(&text, "world.splits") >= 1, "世界分裂没计数：{}", text);
+    assert!(metric(&text, "world.merges") >= 1, "世界合并没计数：{}", text);
+    assert!(
+        metric(&text, "verify.verdict.valid") >= 1,
+        "审计的有效判定没计数：{}",
+        text
+    );
+    assert!(
+        metric(&text, "verify.verdict.checkpoint_lies") >= 1,
+        "审计判出的造假没计数：{}",
+        text
+    );
+    assert!(
+        metric(&text, "settle.slash.applied") >= 1,
+        "罚没的实际扣款没计数：{}",
+        text
+    );
+    assert!(
+        metric(&text, "p2p.flood.dropped") >= 1,
+        "入站配额丢弃没计数：{}",
+        text
+    );
+
+    // 计数必须与事实相符，不只是「大于 0」
+    assert_eq!(metric(&text, "settle.slash.total_taken"), 500, "{}", text);
+    assert_eq!(
+        metric(&text, "p2p.messages.accepted"),
+        2,
+        "单窗口放行数必须等于配额：{}",
+        text
+    );
+
+    // 指标之间不能自相矛盾：归档瞬时值 1，累计值也必须 1
+    assert_eq!(
+        metric(&text, "world.regions.archived"),
+        metric(&text, "world.regions.archived_total"),
+        "瞬时值与累计值互相矛盾，看板比没有还糟：{}",
+        text
+    );
+
+    // 导出必须按名字排序，否则 diff 出来的都是噪声
+    let block: Vec<&str> = text
+        .lines()
+        .take_while(|line| !line.starts_with("METRIC_COUNT="))
+        .filter(|line| {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            parts.len() == 2 && parts[1].parse::<i64>().is_ok()
+        })
+        .collect();
+    assert!(block.len() >= 10, "导出内容太少，疑似大部分指标没注册：{}", text);
+    let mut sorted = block.clone();
+    sorted.sort();
+    assert_eq!(block, sorted, "导出必须按名字排序：{}", text);
+
+    assert_eq!(
+        require(&text, "METRIC_COUNT=").parse::<usize>().expect("number"),
+        block.len(),
+        "声明的指标数与实际导出行数不符：{}",
+        text
+    );
+
+    assert!(text.contains("METRICS_OK"), "{}", text);
+}

@@ -198,6 +198,19 @@ pub struct Node {
     supers: BTreeSet<(i32, i32)>,
     challenge_topic: gossipsub::IdentTopic,
     guard: FloodGuard,
+    /// 打点句柄。`None` 表示没接观测——**不是错误**，是「这个节点不打算被观测」。
+    ///
+    /// 句柄在挂载时取一次并缓存：`Metrics::counter` 要拿锁，
+    /// 放在每秒上万次的入站路径上会成为新的瓶颈。
+    metrics: Option<NodeMetrics>,
+}
+
+/// 节点侧打点句柄。
+struct NodeMetrics {
+    accepted: wrp_obs::Counter,
+    rejected: wrp_obs::Counter,
+    flood_dropped: wrp_obs::Counter,
+    flood_disconnected: wrp_obs::Counter,
 }
 
 impl Node {
@@ -239,6 +252,7 @@ impl Node {
             supers: BTreeSet::new(),
             challenge_topic,
             guard: FloodGuard::new(config.limits),
+            metrics: None,
         })
     }
 
@@ -251,6 +265,19 @@ impl Node {
 
     pub fn peer_id(&self) -> PeerId {
         *self.swarm.local_peer_id()
+    }
+
+    /// 挂载指标注册表。必须在开始收发之前调用，否则早期事件不会被计数。
+    ///
+    /// 显式注入而不是全局单例：同一进程里可能有两个节点（双节点测试就是），
+    /// 全局计数器会把它们的数加在一起，读到的运维数字是假的。
+    pub fn attach_metrics(&mut self, metrics: &std::sync::Arc<wrp_obs::Metrics>) {
+        self.metrics = Some(NodeMetrics {
+            accepted: metrics.counter("p2p.messages.accepted"),
+            rejected: metrics.counter("p2p.messages.rejected"),
+            flood_dropped: metrics.counter("p2p.flood.dropped"),
+            flood_disconnected: metrics.counter("p2p.flood.disconnected"),
+        });
     }
 
     pub fn genesis_id(&self) -> GenesisId {
@@ -391,24 +418,51 @@ impl Node {
                 })) => {
                     // 配额判定必须在解码**之前**：解码与审计是攻击者想让我们付的成本。
                     let Some(peer) = message.source else {
+                        if let Some(m) = &self.metrics {
+                            m.rejected.inc();
+                        }
                         return Some(NodeEvent::Rejected("unsigned message".into()));
                     };
                     match self.guard.record(peer, message.data.len(), std::time::Instant::now()) {
                         Verdict::Allow => {}
                         Verdict::Drop(reason) => {
-                            return Some(NodeEvent::Flood { peer, reason, disconnected: false })
+                            if let Some(m) = &self.metrics {
+                                m.flood_dropped.inc();
+                            }
+                            return Some(NodeEvent::Flood { peer, reason, disconnected: false });
                         }
                         Verdict::DropAndDisconnect(reason) => {
                             // 断连失败不算错误：对端可能已经自行断开。
                             let disconnected = self.swarm.disconnect_peer_id(peer).is_ok();
+                            if let Some(m) = &self.metrics {
+                                m.flood_dropped.inc();
+                                if disconnected {
+                                    m.flood_disconnected.inc();
+                                }
+                            }
                             return Some(NodeEvent::Flood { peer, reason, disconnected });
                         }
                     }
                     match wire::decode(&message.data) {
-                        Err(e) => return Some(NodeEvent::Rejected(e.to_string())),
+                        Err(e) => {
+                            if let Some(m) = &self.metrics {
+                                m.rejected.inc();
+                            }
+                            return Some(NodeEvent::Rejected(e.to_string()));
+                        }
                         Ok(msg) => match self.validate(&msg) {
-                            Ok(()) => return Some(NodeEvent::Message(Box::new(msg))),
-                            Err(e) => return Some(NodeEvent::Rejected(e.to_string())),
+                            Ok(()) => {
+                                if let Some(m) = &self.metrics {
+                                    m.accepted.inc();
+                                }
+                                return Some(NodeEvent::Message(Box::new(msg)));
+                            }
+                            Err(e) => {
+                                if let Some(m) = &self.metrics {
+                                    m.rejected.inc();
+                                }
+                                return Some(NodeEvent::Rejected(e.to_string()));
+                            }
                         },
                     }
                 }
@@ -1033,5 +1087,55 @@ mod tests {
             }
         }
         assert!(got, "子区域在粗粒度模式下也必须能收到自己的检查点");
+    }
+
+    // ------------------------------------------------------------ 指标
+
+    #[tokio::test]
+    async fn flood_metrics_land_on_the_victims_registry_only() {
+        // 同一进程里两个节点各有各的注册表——这是「不用全局单例」的实际理由。
+        // 全局计数器会把两个节点的数加在一起，运维读到的是假数字。
+        let (log, _, _) = EventLog::demo_scenario();
+        // 收紧配额并拉长窗口：40 条必须落在同一个窗口里，才谈得上「被限住」。
+        // 默认是 64 条/秒，40 条根本不会触发。
+        let cfg = config(log.genesis_id, RegionId::from_raw(1)).with_limits(RateLimits {
+            window: Duration::from_secs(5),
+            max_messages_per_peer: 2,
+            strikes_before_disconnect: 100,
+            ..RateLimits::default()
+        });
+        let victim_metrics = std::sync::Arc::new(wrp_obs::Metrics::new());
+        let attacker_metrics = std::sync::Arc::new(wrp_obs::Metrics::new());
+
+        let mut victim = Node::from_seed([0x91; 32], cfg).expect("victim");
+        let mut attacker = Node::from_seed([0x92; 32], cfg).expect("attacker");
+        victim.attach_metrics(&victim_metrics);
+        attacker.attach_metrics(&attacker_metrics);
+        victim.subscribe().expect("subscribe victim");
+        attacker.subscribe().expect("subscribe attacker");
+
+        let addr = victim.listen(loopback(0)).await.expect("listen");
+        attacker.dial(with_peer(addr, victim.peer_id())).await.expect("dial");
+        let _ = pump(&mut attacker, &mut victim, Duration::from_millis(400)).await;
+
+        for i in 0..40u8 {
+            let cp = Message::Checkpoint(checkpoint_in(&log, RegionId::from_raw(1), [i; 32]));
+            let _ = attacker.publish(&cp);
+            let _ = pump(&mut attacker, &mut victim, FAST).await;
+        }
+
+        let victim_snap = victim_metrics.snapshot();
+        assert!(
+            victim_snap.require("p2p.flood.dropped").expect("registered") > 0,
+            "配额丢弃必须真的被计数，否则「有指标」只是有钩子"
+        );
+        assert!(victim_snap.require("p2p.messages.accepted").expect("registered") > 0);
+
+        let attacker_snap = attacker_metrics.snapshot();
+        assert_eq!(
+            attacker_snap.get("p2p.flood.dropped"),
+            Some(0),
+            "攻击者的账本里不该出现受害者的丢弃"
+        );
     }
 }

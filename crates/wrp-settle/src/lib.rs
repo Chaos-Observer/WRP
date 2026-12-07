@@ -545,6 +545,21 @@ pub struct Settlement {
     spec: GenesisSpec,
     identities: IdentityMap,
     ledger: Ledger,
+    /// 打点句柄。`None` = 不观测。
+    metrics: Option<SettleMetrics>,
+}
+
+/// 罚没侧句柄。
+///
+/// 四个计数对应四种**结论**，而不是四个代码位置：
+/// 实际扣款、重复提交、无款可扣、判定为欺诈但未能归责。
+/// 只统计「罚了几次」会掩盖「有多少次该罚而罚不到」。
+struct SettleMetrics {
+    fraud_rulings: wrp_obs::Counter,
+    applied: wrp_obs::Counter,
+    already_settled: wrp_obs::Counter,
+    nothing_to_take: wrp_obs::Counter,
+    total_taken: wrp_obs::Gauge,
 }
 
 impl Settlement {
@@ -553,7 +568,7 @@ impl Settlement {
         identities: IdentityMap,
         policy: SlashPolicy,
     ) -> Result<Self, SettleError> {
-        Ok(Self { spec, identities, ledger: Ledger::new(policy)? })
+        Ok(Self { spec, identities, ledger: Ledger::new(policy)?, metrics: None })
     }
 
     pub fn ledger(&self) -> &Ledger {
@@ -562,6 +577,36 @@ impl Settlement {
 
     pub fn deposit(&mut self, who: PubKey, amount: i64) -> Result<i64, SettleError> {
         self.ledger.deposit(who, amount)
+    }
+
+    /// 挂载指标注册表。显式注入：一个进程里可能同时跑多个账本（演示与测试）。
+    pub fn attach_metrics(&mut self, metrics: &std::sync::Arc<wrp_obs::Metrics>) {
+        self.metrics = Some(SettleMetrics {
+            fraud_rulings: metrics.counter("settle.rulings.fraud"),
+            applied: metrics.counter("settle.slash.applied"),
+            already_settled: metrics.counter("settle.slash.already_settled"),
+            nothing_to_take: metrics.counter("settle.slash.nothing_to_take"),
+            total_taken: metrics.gauge("settle.slash.total_taken"),
+        });
+    }
+
+    /// 按结论计数。`fraud` 表示裁决本身认定可罚——
+    /// 与「实际扣到钱」分开记：认定可罚但无款可扣，是两种完全不同的运维信号。
+    fn record(&self, fraud: bool, outcome: &SlashOutcome) {
+        let Some(m) = &self.metrics else {
+            return;
+        };
+        if fraud {
+            m.fraud_rulings.inc();
+        }
+        match outcome {
+            SlashOutcome::Applied { taken, .. } => {
+                m.applied.inc();
+                m.total_taken.add(*taken);
+            }
+            SlashOutcome::AlreadySettled { .. } => m.already_settled.inc(),
+            SlashOutcome::NothingToTake { .. } => m.nothing_to_take.inc(),
+        }
     }
 
     /// 处理一份双签证据：结构校验 → 归属 → 扣减。
@@ -573,6 +618,8 @@ impl Settlement {
     ) -> Result<(DoubleSignRuling, SlashOutcome), DoubleSignInvalid> {
         let ruling = adjudicate_double_sign(proof, &self.spec, &self.identities)?;
         let outcome = self.ledger.apply_double_sign(&ruling);
+        let fraud = matches!(ruling.attribution, Attribution::Fraud { .. });
+        self.record(fraud, &outcome);
         Ok((ruling, outcome))
     }
 
@@ -584,6 +631,8 @@ impl Settlement {
     ) -> Result<(Ruling, SlashOutcome), wrp_verify::AuditError> {
         let ruling = adjudicate(challenge, &self.spec, kernel, &self.identities)?;
         let outcome = self.ledger.apply(&ruling);
+        let fraud = matches!(ruling.attribution, Attribution::Fraud { .. });
+        self.record(fraud, &outcome);
         Ok((ruling, outcome))
     }
 }
@@ -1096,5 +1145,56 @@ mod tests {
         bytes.extend_from_slice(&body);
         bytes.extend_from_slice(&wrp_spec::hash_bytes(&body));
         assert!(matches!(Ledger::decode(&bytes), Err(SettleError::Corrupt(_))));
+    }
+
+    #[test]
+    fn slash_metrics_separate_rulings_from_actual_collection() {
+        let fx = fixture();
+        let mut cp = checkpoint_at(&fx, 3, [0xaa; 32]);
+        signed_by(&mut cp, ROGUE_SEED, fx.spec.id());
+        let ch = Challenge::new(&cp, &fx.log);
+
+        let metrics = std::sync::Arc::new(wrp_obs::Metrics::new());
+        let mut s = Settlement::new(fx.spec.clone(), IdentityMap::new(), SlashPolicy::default())
+            .expect("settlement");
+        s.deposit(rogue_key(), 1_000).expect("deposit");
+        s.attach_metrics(&metrics);
+
+        let _ = s.handle(&ch, &*fx.kernel).expect("first");
+        let snap = metrics.snapshot();
+        assert_eq!(snap.get("settle.rulings.fraud"), Some(1));
+        assert_eq!(snap.get("settle.slash.applied"), Some(1));
+        assert_eq!(snap.get("settle.slash.total_taken"), Some(500));
+
+        // 重复提交：扣款额不能跟着涨，否则监控会以为罚了两倍
+        let _ = s.handle(&ch, &*fx.kernel).expect("duplicate");
+        let snap = metrics.snapshot();
+        assert_eq!(snap.get("settle.slash.already_settled"), Some(1));
+        assert_eq!(
+            snap.get("settle.slash.total_taken"),
+            Some(500),
+            "重复提交把总额加上去，等于指标在说谎"
+        );
+    }
+
+    #[test]
+    fn an_honest_checkpoint_counts_as_nothing_to_take_not_as_a_ruling() {
+        let fx = fixture();
+        let mut cp = checkpoint_at(&fx, 3, fx.state.root());
+        signed_by(&mut cp, HONEST_SEED, fx.spec.id());
+
+        let metrics = std::sync::Arc::new(wrp_obs::Metrics::new());
+        let mut s = Settlement::new(fx.spec.clone(), IdentityMap::new(), SlashPolicy::default())
+            .expect("settlement");
+        s.deposit(honest_key(), 1_000).expect("deposit");
+        s.attach_metrics(&metrics);
+
+        let _ = s
+            .handle(&Challenge::new(&cp, &fx.log), &*fx.kernel)
+            .expect("honest");
+
+        let snap = metrics.snapshot();
+        assert_eq!(snap.get("settle.rulings.fraud"), Some(0), "诚实检查点不该记成欺诈裁决");
+        assert_eq!(snap.get("settle.slash.nothing_to_take"), Some(1));
     }
 }

@@ -48,6 +48,20 @@ pub struct MergeReceipt {
     pub tick: u64,
 }
 
+/// 世界侧句柄：瞬时值描述「现在多大」，计数器描述「发生过多少次」。
+///
+/// 两者不能互相替代：区域活跃数掉到 0 可能是正常归档，也可能是事故，
+/// 只有配上「归档总数」和「分裂/合并次数」才能分辨。
+struct WorldMetrics {
+    regions_active: wrp_obs::Gauge,
+    regions_archived: wrp_obs::Gauge,
+    players: wrp_obs::Gauge,
+    archived_total: wrp_obs::Counter,
+    splits: wrp_obs::Counter,
+    merges: wrp_obs::Counter,
+    tick: wrp_obs::Gauge,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SplitReceipt {
     pub parent: RegionId,
@@ -441,6 +455,8 @@ pub struct World {
     next_ticket: u64,
     tick: u64,
     system_seq: u64,
+    /// 打点句柄。`None` = 不观测。
+    metrics: Option<WorldMetrics>,
     /// 上一个世界检查点的哈希；创世为全零。用于世界级承诺链。
     world_head: wrp_spec::Hash32,
 }
@@ -472,7 +488,35 @@ impl World {
             next_ticket: 0,
             tick: 0,
             system_seq: 0,
+            metrics: None,
             world_head: [0u8; 32],
+        }
+    }
+
+    /// 挂载指标注册表。显式注入：一个进程里可能同时跑多个世界。
+    pub fn attach_metrics(&mut self, metrics: &std::sync::Arc<wrp_obs::Metrics>) {
+        self.metrics = Some(WorldMetrics {
+            regions_active: metrics.gauge("world.regions.active"),
+            regions_archived: metrics.gauge("world.regions.archived"),
+            players: metrics.gauge("world.players"),
+            archived_total: metrics.counter("world.regions.archived_total"),
+            splits: metrics.counter("world.splits"),
+            merges: metrics.counter("world.merges"),
+            tick: metrics.gauge("world.tick"),
+        });
+        self.publish_gauges();
+    }
+
+    /// 瞬时值在每次推进后重算。它们必须反映**当前**，不能累加——
+    /// 累加出来的是「历史上曾经活跃过多少区域」，那是另一个指标。
+    fn publish_gauges(&self) {
+        if let Some(m) = &self.metrics {
+            m.regions_active.set(self.active.len() as i64);
+            m.regions_archived.set(self.archived.len() as i64);
+            m.players.set(self.players.len() as i64);
+            // tick 用瞬时值而不是计数器：split/merge 也会推进时间，
+            // 用「advance 调用次数」当 tick 会与实际高度不一致。
+            m.tick.set(self.tick as i64);
         }
     }
 
@@ -813,6 +857,11 @@ impl World {
             }
         }
 
+        if let Some(m) = &self.metrics {
+            m.splits.inc();
+        }
+        self.publish_gauges();
+
         Ok(SplitReceipt {
             parent,
             low: parent,
@@ -911,6 +960,14 @@ impl World {
             }
         }
 
+        if let Some(m) = &self.metrics {
+            m.merges.inc();
+            // 合并也归档了一个区域。不记的话，`archived` 是 1 而 `archived_total` 是 0——
+            // 两个指标互相矛盾，看板比没有还糟。
+            m.archived_total.add(1);
+        }
+        self.publish_gauges();
+
         Ok(MergeReceipt {
             parent,
             folded: route.high,
@@ -1004,6 +1061,11 @@ impl World {
             self.pending_archive.remove(region);
             self.lifecycles.remove(region);
         }
+
+        if let Some(m) = &self.metrics {
+            m.archived_total.add(to_archive.len() as u64);
+        }
+        self.publish_gauges();
 
         Ok(WorldTick { tick: self.tick, regions: outcomes, archived: to_archive, splits })
     }
@@ -2263,5 +2325,28 @@ mod tests {
             world.merge_region(parent),
             Err(WorldError::RegionNotActive { .. })
         ));
+    }
+
+    #[test]
+    fn world_metrics_track_regions_through_split_and_merge() {
+        let (mut world, _, _, parent) = crowded();
+        let metrics = std::sync::Arc::new(wrp_obs::Metrics::new());
+        world.attach_metrics(&metrics);
+
+        // 挂载时先报当前状态：一个「刚接上监控就显示 0 个区域」的世界
+        // 会让看板在头一分钟里撒谎。
+        assert_eq!(metrics.snapshot().get("world.regions.active"), Some(1));
+        assert_eq!(metrics.snapshot().get("world.players"), Some(2));
+
+        let _ = world.split_region(parent, Axis::X).expect("split");
+        let snap = metrics.snapshot();
+        assert_eq!(snap.get("world.splits"), Some(1));
+        assert_eq!(snap.get("world.regions.active"), Some(2));
+
+        let _ = world.merge_region(parent).expect("merge");
+        let snap = metrics.snapshot();
+        assert_eq!(snap.get("world.merges"), Some(1));
+        assert_eq!(snap.get("world.regions.active"), Some(1));
+        assert_eq!(snap.get("world.regions.archived"), Some(1));
     }
 }

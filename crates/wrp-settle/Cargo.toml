@@ -12,5 +12,7 @@ wrp-crypto = { path = "../wrp-crypto" }
 wrp-verify = { path = "../wrp-verify" }
 wrp-root = { path = "../wrp-root" }
 
+wrp-obs = { path = "../wrp-obs" }
+
 [dev-dependencies]
 wrp-log = { path = "../wrp-log" }

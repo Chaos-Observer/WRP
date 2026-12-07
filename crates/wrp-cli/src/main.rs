@@ -2503,6 +2503,259 @@ fn refresh() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// 可观测导出：一个注册表，四个子系统都往它里面打点。
+///
+/// 判据不是「有指标接口」，而是**每个子系统真的在计数**：
+/// 世界分裂/合并、审计判出造假、罚没实际扣款、入站配额丢弃。
+/// 只加空钩子的实现会让这里的断言全红——这正是本轮要防的失败。
+fn metrics() -> ExitCode {
+    use std::sync::Arc;
+    use std::time::Duration;
+    use wrp_crypto::{InputSigner, RootSigner};
+    use wrp_region::Axis;
+    use wrp_settle::{IdentityMap, SlashPolicy, Settlement};
+    use wrp_verify::{Auditor, Challenge};
+    use wrp_world::World;
+
+    let registry = Arc::new(wrp_obs::Metrics::new());
+
+    // ---- 1. 世界：分区 → 分裂 → 合并 ---------------------------------
+    const ROOT_SEED: [u8; 32] = [0x61; 32];
+    let mut spec = GenesisSpec::demo();
+    spec.initial_root_set = vec![RootSigner::from_seed(ROOT_SEED, spec.id()).public_key()];
+    spec.threshold_m = 1;
+    spec.threshold_n = 1;
+    let genesis = spec.id();
+    let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(genesis, 50_000_000));
+    let authority = InputSigner::from_passphrase("world-authority", genesis);
+    let mut world = World::new(
+        genesis,
+        demo_config(1),
+        kernel,
+        authority,
+        Some(RootSigner::from_seed(ROOT_SEED, genesis)),
+    );
+    world.attach_metrics(&registry);
+
+    let alice = InputSigner::from_passphrase("alice", genesis);
+    let bob = InputSigner::from_passphrase("bob", genesis);
+    let a = match world.join(alice.public_key(), (Fixed64(10i64 << 32), Fixed64(10i64 << 32))) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("JOIN_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(e) = world.join(bob.public_key(), (Fixed64(20i64 << 32), Fixed64(20i64 << 32))) {
+        eprintln!("JOIN_FAIL: {}", e);
+        return ExitCode::FAILURE;
+    }
+    if let Err(e) = world.advance() {
+        eprintln!("ADVANCE_FAIL: {}", e);
+        return ExitCode::FAILURE;
+    }
+    let split = match world.split_region(a.region, Axis::X) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("SPLIT_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(e) = world.merge_region(a.region) {
+        eprintln!("MERGE_FAIL: {}", e);
+        return ExitCode::FAILURE;
+    }
+    println!("WORLD_CHILD_REGION={}", split.high);
+
+    // ---- 2. 审计：一份诚实、一份说谎 --------------------------------
+    let (log, state, _) = EventLog::demo_scenario();
+    let audit_kernel = ReferenceKernel::new(log.genesis_id, 50_000_000);
+    let auditor = Auditor::new(log.genesis_id, &audit_kernel).with_metrics(&registry);
+    let last = log.last_tick().unwrap_or(0);
+    let honest = Checkpoint {
+        version: Checkpoint::VERSION,
+        height: last,
+        genesis_id: log.genesis_id,
+        region_id: log.region_id,
+        state_root: state.root(),
+        event_root: log.event_root_until(last),
+        region_directory_root: [0u8; 32],
+        prev_checkpoint: [0u8; 32],
+        proof: CheckpointProof::Unsigned,
+    };
+    let mut lying = honest.clone();
+    lying.state_root = [0xde; 32];
+    if auditor.audit(&log, &honest).is_err() || auditor.audit(&log, &lying).is_err() {
+        eprintln!("AUDIT_FAIL");
+        return ExitCode::FAILURE;
+    }
+    println!("AUDIT_DONE=true");
+
+    // ---- 3. 罚没：一份可罚的挑战 ------------------------------------
+    const ROGUE: [u8; 32] = [0x91; 32];
+    const HONEST: [u8; 32] = [0x92; 32];
+    let mut settle_spec = GenesisSpec::demo();
+    let rogue_signer = RootSigner::from_seed(ROGUE, settle_spec.id());
+    let honest_signer = RootSigner::from_seed(HONEST, settle_spec.id());
+    settle_spec.initial_root_set = vec![rogue_signer.public_key(), honest_signer.public_key()];
+    settle_spec.threshold_m = 1;
+    settle_spec.threshold_n = 2;
+    let settle_genesis = settle_spec.id();
+    let settle_kernel = ReferenceKernel::new(settle_genesis, 10_000_000);
+    let mut settle_log = EventLog::new(settle_genesis, RegionId::from_raw(1));
+    let mut st = State::empty();
+    for tick in 1..=3u64 {
+        let inputs = vec![wrp_kernel::SignedInput {
+            actor: [0x01; 32],
+            seq_no: tick,
+            payload: InputPayload::Spawn {
+                entity_id: tick,
+                x: Fixed64(0),
+                y: Fixed64(0),
+                hp: 10,
+            },
+        }];
+        st = match settle_log.append_tick(&settle_kernel, &st, &inputs, tick) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("APPEND_FAIL: {:?}", e);
+                return ExitCode::FAILURE;
+            }
+        };
+    }
+    let mut rogue_cp = Checkpoint {
+        version: Checkpoint::VERSION,
+        height: 3,
+        genesis_id: settle_genesis,
+        region_id: RegionId::from_raw(1),
+        state_root: [0xaa; 32],
+        event_root: settle_log.event_root_until(3),
+        region_directory_root: [0u8; 32],
+        prev_checkpoint: [0u8; 32],
+        proof: CheckpointProof::Unsigned,
+    };
+    rogue_signer.sign_checkpoint(&mut rogue_cp);
+
+    let mut settlement =
+        match Settlement::new(settle_spec.clone(), IdentityMap::new(), SlashPolicy::default()) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("SETTLE_INIT_FAIL: {}", e);
+                return ExitCode::FAILURE;
+            }
+        };
+    if let Err(e) = settlement.deposit(rogue_signer.public_key(), 1_000) {
+        eprintln!("DEPOSIT_FAIL: {}", e);
+        return ExitCode::FAILURE;
+    }
+    settlement.attach_metrics(&registry);
+    let _ = settlement.handle(&Challenge::new(&rogue_cp, &settle_log), &settle_kernel);
+    println!("SLASH_DONE=true");
+
+    // ---- 4. 传输：两节点刷屏 ----------------------------------------
+    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("RUNTIME_FAIL: {}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let p2p_ok = runtime.block_on(async {
+        use wrp_p2p::{Config as P2pConfig, Message as P2pMessage, Node, RateLimits};
+
+        let (plog, _, _) = EventLog::demo_scenario();
+        let cfg = P2pConfig::new(plog.genesis_id, RegionId::from_raw(1))
+            .with_heartbeat(Duration::from_millis(60))
+            .with_limits(RateLimits {
+                window: Duration::from_secs(5),
+                max_messages_per_peer: 2,
+                strikes_before_disconnect: 100,
+                ..RateLimits::default()
+            });
+        let mut victim = match Node::from_seed([0xa1; 32], cfg) {
+            Ok(n) => n,
+            Err(_) => return false,
+        };
+        let mut attacker = match Node::from_seed([0xa2; 32], cfg) {
+            Ok(n) => n,
+            Err(_) => return false,
+        };
+        victim.attach_metrics(&registry);
+        if victim.subscribe().is_err() || attacker.subscribe().is_err() {
+            return false;
+        }
+        let addr = match victim.listen(wrp_p2p::loopback(0)).await {
+            Ok(a) => a,
+            Err(_) => return false,
+        };
+        if attacker
+            .dial(wrp_p2p::with_peer(addr, victim.peer_id()))
+            .await
+            .is_err()
+        {
+            return false;
+        }
+        let _ = tokio::join!(
+            attacker.drive_events_for(Duration::from_millis(400)),
+            victim.drive_events_for(Duration::from_millis(400))
+        );
+
+        for i in 0..20u8 {
+            let cp = Checkpoint {
+                version: Checkpoint::VERSION,
+                height: 1,
+                genesis_id: plog.genesis_id,
+                region_id: RegionId::from_raw(1),
+                state_root: [i; 32],
+                event_root: plog.event_root_until(1),
+                region_directory_root: [0u8; 32],
+                prev_checkpoint: [0u8; 32],
+                proof: CheckpointProof::Unsigned,
+            };
+            let _ = attacker.publish(&P2pMessage::Checkpoint(cp));
+            let _ = tokio::join!(
+                attacker.drive_events_for(Duration::from_millis(60)),
+                victim.drive_events_for(Duration::from_millis(60))
+            );
+        }
+        true
+    });
+    if !p2p_ok {
+        eprintln!("P2P_FAIL");
+        return ExitCode::FAILURE;
+    }
+
+    // ---- 5. 导出 ----------------------------------------------------
+    let snapshot = registry.snapshot();
+    print!("{}", snapshot.to_text());
+    println!("METRIC_COUNT={}", snapshot.len());
+
+    // 每个子系统都必须**真的**计到数。少一个就说明那处只是空钩子。
+    let required: [(&str, i64); 6] = [
+        ("world.splits", 1),
+        ("world.merges", 1),
+        ("verify.verdict.valid", 1),
+        ("verify.verdict.checkpoint_lies", 1),
+        ("settle.slash.applied", 1),
+        ("p2p.flood.dropped", 1),
+    ];
+    let mut ok = true;
+    for (name, min) in required {
+        let value = snapshot.get(name).unwrap_or(-1);
+        println!("CHECK {}={}", name, value);
+        if value < min {
+            ok = false;
+        }
+    }
+    if !ok {
+        eprintln!("METRICS_CHECK_FAILED");
+        return ExitCode::FAILURE;
+    }
+    println!("METRICS_OK");
+    ExitCode::SUCCESS
+}
+
 fn flood() -> ExitCode {
     use std::time::Duration;
     use wrp_p2p::{Config as P2pConfig, Message as P2pMessage, Node, RateLimits};
@@ -3388,10 +3641,11 @@ fn main() -> ExitCode {
         Some("coalesce") => coalesce(),
         Some("delegate") => delegate(),
         Some("refresh") => refresh(),
+        Some("metrics") => metrics(),
         Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|da|flood|slash|hotregion|coalesce|delegate|refresh|bench>"
+                "usage: wrp-cli <vector|replay|tamper|wasm|checkpoint|proof|split|net|seq|world|recover|root|threshold|cluster|dkg|worldroot|thresholdcp|challenge|p2p|watch|da|flood|slash|hotregion|coalesce|delegate|refresh|metrics|bench>"
             );
             ExitCode::FAILURE
         }

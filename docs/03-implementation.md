@@ -509,6 +509,28 @@ verify_delegated_checkpoint(cp, delegation, attestation, spec, now_tick):
 （不同轮多项式不同，混用插值出的不是主秘密）。集群层会拒收刷新前的部分签名，
 但外部验证方无法区分——同一个公钥。
 
+### 5.15 可观测导出
+
+```
+let registry = Arc::new(Metrics::new());
+
+world.attach_metrics(&registry);          // world.regions.active / splits / merges
+Auditor::new(g, &k).with_metrics(&reg)    // verify.verdict.{valid,checkpoint_lies,...}
+settlement.attach_metrics(&registry);     // settle.slash.{applied,already_settled,...}
+victim.attach_metrics(&registry);         // p2p.flood.dropped / messages.accepted
+
+registry.snapshot().to_text()             // 按名字排序，一行 `name value`
+```
+
+**指标是值，不是全局单例**：同进程多节点必须各算各的（双节点测试就是）。
+句柄在挂载时取一次并缓存——`Metrics::counter` 要拿锁，放在每秒上万次的入站路径上会成为瓶颈。
+
+计数器答「发生过多少次」，gauge 答「现在多大」，两者不能互相替代。
+导出按名字排序，逐字节稳定，便于 diff。
+
+验收（T-42）不只看「有指标」，而是看**四个子系统各自的关键计数确实变了**：
+分裂/合并、审计判出造假、罚没实际扣款、配额丢弃。只加空钩子会让断言全红。
+
 ## 6. 错误语义与 fail-safe
 
 | 错误 | 触发 | 行为 | 是否告警 |
@@ -580,6 +602,7 @@ verify_delegated_checkpoint(cp, delegation, attestation, spec, now_tick):
 | T-31 | 数据可用性 | 3 份副本丢 1 份仍可读；坏副本被识别并跳过；健康份数低于法定值时明确拒绝服务；从幸存副本重建的状态根与检查点及实时状态一致 | `da` |
 | T-32 | 入站配额 | 40 条突发单窗口只放行配额值 4 条；超限逐条上报 Flood；单次突发只丢不断连；持续刷屏才断连；刷屏后新接入的正常节点照常送达 | `flood` |
 | T-29 | 双签罚没 | 同一签名者在同一高度签两个结果 → 归责并实际扣减押金；换提交顺序不产生第二笔；两个不同签名者不算双签、不扣款；同一份检查点提交两次被结构校验拒绝 | `slash` |
+| T-42 | 可观测导出 | 世界/审计/罚没/传输四个子系统各自的关键计数均 > 0；扣款总额与放行条数符合事实；归档瞬时值与累计值不矛盾；导出按名字排序且行数与声明一致 | `metrics` |
 | T-41 | 份额刷新 | 刷新后公钥逐字节不变；每份份额都变；新份额用旧公钥验证通过；新旧份额混用被拒；旧份额仍有效（诚实边界）；集群拒收刷新前的部分签名；租约不变 | `refresh` |
 | T-40 | 跨区域根委派 | 世界根 2-of-3 签发委派书；组根在授权区域与窗口内签的检查点通过；越界区域/过期窗口/他组签名/篡改体全部被拒；验证只需创世+委派书+证明 | `delegate` |
 | T-39 | 订阅预算 | 900 区域 / 预算 100 → 降级到大区、topic 数落回预算内；决策层结论原样传到传输层；同大区邻居可互通、不同大区不互通；子区域在粗粒度下仍精确可达 | `net` / p2p |
@@ -629,9 +652,11 @@ verify_delegated_checkpoint(cp, delegation, attestation, spec, now_tick):
 | P0.35 `wrp-root` 委派验证 | 先授权后签名、窗口、锚点校验 | 完成 | 8 项测试，T-40 |
 | P0.37 `wrp-threshold` 刷新 | 零常数多项式、Feldman 承诺、公钥自检 | 完成 | 14 项测试 |
 | P0.38 `wrp-root` 集群刷新 | `refresh_deal` / `refresh_shares`、拒收旧部分签名 | 完成 | 4 项测试，T-41 |
-| P0.39 验收 CLI | 29 个子命令 | 完成 | 39 项验收测试 |
+| P0.40 `wrp-obs` | 指标注册表、确定性导出、并发安全 | 完成 | 8 项测试 |
+| P0.41 四子系统打点 | p2p / verify / settle / world 显式注入 | 完成 | 5 项测试，T-42 |
+| P0.42 验收 CLI | 30 个子命令 | 完成 | 40 项验收测试 |
 
-合计 **386 项测试，0 失败**（含外部示例世界）。
+合计 **401 项测试，0 失败**（含外部示例世界）。
 
 ### 9.1 实装偏差记录（必须显式，不许淡化）
 
@@ -769,7 +794,11 @@ verify_delegated_checkpoint(cp, delegation, attestation, spec, now_tick):
     重新 DKG，那时公钥会变、所有锚点都要更新。刷新只保证「跨轮攒份额无效」。
     另外刷新的贡献需要认证传输（谁发的），当前由调用方保证——传输层不认签名。
 
-28. **区域生命周期只接了归档判定**（ADR-033）。`warmup_ticks` 不阻塞输入
+28. **可观测只有计数与瞬时值**（ADR-042）。没有直方图/计时器（延迟分布需要分桶与边界约定），
+    没有推送式导出器，没有跨进程聚合。指标不参与任何判定——只观察，绝不改变行为。
+    按 peer/区域细分被**刻意排除**：那会造成基数爆炸，需要细分时应导事件而不是建计数器。
+
+29. **区域生命周期只接了归档判定**（ADR-033）。`warmup_ticks` 不阻塞输入
     （区域状态是同步载入的，没有异步加载可等）；`splits` 只是请求，
     真正的分裂要切开状态、两半各自出检查点、父区域停掉，是一次跨区域事务，未实装。
     `drain_ticks == 0` 保留旧语义（空即归档），默认值是 30。
