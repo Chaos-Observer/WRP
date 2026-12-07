@@ -31,11 +31,15 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+pub mod hist;
+pub use hist::{Histogram, HistogramSample, LATENCY_BUCKETS_US};
+
 /// 指标注册表。用 `Arc` 共享，显式注入到需要打点的子系统。
 #[derive(Default)]
 pub struct Metrics {
     counters: Mutex<BTreeMap<&'static str, Arc<AtomicU64>>>,
     gauges: Mutex<BTreeMap<&'static str, Arc<AtomicI64>>>,
+    histograms: Mutex<BTreeMap<&'static str, Arc<hist::HistInner>>>,
 }
 
 impl Metrics {
@@ -66,6 +70,17 @@ impl Metrics {
         Gauge { name, value }
     }
 
+    /// 取得一个直方图句柄。桶边界是全局常量，不接受每个直方图自配——
+    /// 各配一套会让两台机器的导出对不上。
+    pub fn histogram(&self, name: &'static str) -> Histogram {
+        let mut map = self.histograms.lock().expect("metrics mutex poisoned");
+        let inner = map
+            .entry(name)
+            .or_insert_with(|| Arc::new(hist::HistInner::new()))
+            .clone();
+        Histogram::new(name, inner)
+    }
+
     /// 取一份快照。已注册但从未被写过的指标也会出现，值为 0——
     /// 「这个指标存在且为 0」与「这个指标根本不存在」是两件事。
     pub fn snapshot(&self) -> Snapshot {
@@ -83,7 +98,17 @@ impl Metrics {
             }
         }
         samples.sort_by(|a, b| a.0.cmp(b.0));
-        Snapshot { samples }
+
+        let mut histograms = Vec::new();
+        {
+            let map = self.histograms.lock().expect("metrics mutex poisoned");
+            for (name, inner) in map.iter() {
+                histograms.push(Histogram::new(name, inner.clone()).sample());
+            }
+        }
+        histograms.sort_by(|a, b| a.name.cmp(b.name));
+
+        Snapshot { samples, histograms }
     }
 }
 
@@ -141,6 +166,7 @@ impl Gauge {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {
     samples: Vec<(&'static str, i64)>,
+    histograms: Vec<HistogramSample>,
 }
 
 impl Snapshot {
@@ -162,12 +188,27 @@ impl Snapshot {
         self.samples.iter().copied()
     }
 
+    /// 计数器 + 瞬时值的条数。直方图另算，见 [`Self::exported_lines`]。
     pub fn len(&self) -> usize {
         self.samples.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.samples.is_empty()
+        self.samples.is_empty() && self.histograms.is_empty()
+    }
+
+    /// 某个直方图的快照。名字不存在返回 `None`。
+    pub fn histogram(&self, name: &str) -> Option<&HistogramSample> {
+        self.histograms.iter().find(|h| h.name == name)
+    }
+
+    pub fn histograms(&self) -> impl Iterator<Item = &HistogramSample> + '_ {
+        self.histograms.iter()
+    }
+
+    /// 导出总行数（计数器 + 瞬时值 + 每个直方图的 le/count/sum/max）。
+    pub fn exported_lines(&self) -> usize {
+        self.samples.len() + self.histograms.iter().map(|h| h.buckets.len() + 3).sum::<usize>()
     }
 
     /// 确定性文本导出：一行一个指标，按名字排序。
@@ -176,9 +217,29 @@ impl Snapshot {
     /// 不是给某个特定监控系统喂数据。接 Prometheus 之类只需再加一个格式函数，
     /// 而不是把导出格式定死在这里。
     pub fn to_text(&self) -> String {
-        let mut out = String::with_capacity(self.samples.len() * 40);
-        for (name, value) in &self.samples {
-            out.push_str(name);
+        let mut lines: Vec<(String, i64)> = self
+            .samples
+            .iter()
+            .map(|(name, value)| (name.to_string(), *value))
+            .collect();
+
+        for histogram in &self.histograms {
+            for (bound, running) in histogram.cumulative() {
+                let key = match bound {
+                    Some(bound) => format!("{}.le{}", histogram.name, bound),
+                    None => format!("{}.le_inf", histogram.name),
+                };
+                lines.push((key, running as i64));
+            }
+            lines.push((format!("{}.count", histogram.name), histogram.count as i64));
+            lines.push((format!("{}.sum_us", histogram.name), histogram.sum_us as i64));
+            lines.push((format!("{}.max_us", histogram.name), histogram.max_us as i64));
+        }
+
+        lines.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut out = String::with_capacity(lines.len() * 40);
+        for (name, value) in lines {
+            out.push_str(&name);
             out.push(' ');
             out.push_str(&value.to_string());
             out.push('\n');

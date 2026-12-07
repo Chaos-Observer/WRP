@@ -142,6 +142,8 @@ struct AuditMetrics {
     checkpoint_lies: wrp_obs::Counter,
     log_unsound: wrp_obs::Counter,
     evidence_mismatch: wrp_obs::Counter,
+    /// 审计耗时。这是**全量重放**的代价，随高度线性增长。
+    duration: wrp_obs::Histogram,
 }
 
 impl<'a> Auditor<'a> {
@@ -157,6 +159,7 @@ impl<'a> Auditor<'a> {
             checkpoint_lies: metrics.counter("verify.verdict.checkpoint_lies"),
             log_unsound: metrics.counter("verify.verdict.log_unsound"),
             evidence_mismatch: metrics.counter("verify.verdict.evidence_mismatch"),
+            duration: metrics.histogram("verify.audit.duration_us"),
         });
         self
     }
@@ -166,16 +169,23 @@ impl<'a> Auditor<'a> {
     /// 只有「审完了」才计数；结构校验失败（版本、创世、区域、高度越界）
     /// 属于**输入不合法**，不是审计结论，混进判定计数会污染「造假率」。
     pub fn audit(&self, log: &EventLog, checkpoint: &Checkpoint) -> Result<Report, AuditError> {
-        let report = self.audit_impl(log, checkpoint)?;
+        let started = std::time::Instant::now();
+        let result = self.audit_impl(log, checkpoint);
         if let Some(m) = &self.metrics {
-            match &report.verdict {
-                Verdict::Valid => m.valid.inc(),
-                Verdict::CheckpointLies { .. } => m.checkpoint_lies.inc(),
-                Verdict::LogUnsound { .. } => m.log_unsound.inc(),
-                Verdict::EvidenceMismatch { .. } => m.evidence_mismatch.inc(),
+            // 耗时为**所有调用**计时，包括结构校验失败的那些：
+            // 工作确实发生了。因此 duration.count 会略大于各判定计数之和，
+            // 这个差就是「被拒绝的输入」的数量——不是 bug，是刻意分开的。
+            m.duration.observe_duration(started.elapsed());
+            if let Ok(report) = &result {
+                match &report.verdict {
+                    Verdict::Valid => m.valid.inc(),
+                    Verdict::CheckpointLies { .. } => m.checkpoint_lies.inc(),
+                    Verdict::LogUnsound { .. } => m.log_unsound.inc(),
+                    Verdict::EvidenceMismatch { .. } => m.evidence_mismatch.inc(),
+                }
             }
         }
-        Ok(report)
+        result
     }
 
     /// 审计单个检查点。
@@ -585,6 +595,35 @@ mod tests {
 
         let snap = metrics.snapshot();
         assert_eq!(snap.get("verify.verdict.valid"), Some(0));
+        assert_eq!(snap.get("verify.verdict.checkpoint_lies"), Some(0));
+    }
+
+    #[test]
+    fn audit_duration_is_measured_on_every_call_including_rejected_input() {
+        let (log, _, _) = scenario();
+        let kernel = ReferenceKernel::new(log.genesis_id, 50_000_000);
+        let metrics = std::sync::Arc::new(wrp_obs::Metrics::new());
+        let auditor = Auditor::new(log.genesis_id, &kernel).with_metrics(&metrics);
+
+        let last = log.last_tick().unwrap_or(0);
+        let honest = cp_at(&log, last, state_at(&log, last).root(), [0u8; 32]);
+        auditor.audit(&log, &honest).expect("honest");
+
+        let mut rejected = honest.clone();
+        rejected.genesis_id = [0xff; 32];
+        assert!(auditor.audit(&log, &rejected).is_err());
+
+        let snap = metrics.snapshot();
+        let histogram = snap.histogram("verify.audit.duration_us").expect("直方图必须存在");
+        assert_eq!(
+            histogram.count, 2,
+            "两次调用都要计时：被拒绝的输入同样跑了结构校验，工作确实发生了"
+        );
+        assert!(histogram.max_us >= 1);
+        assert!(histogram.quantile(1.0).expect("q").ge(&1));
+
+        // 判定计数只有 1，与 duration.count 的差 = 被拒绝的输入数。这是刻意分开的。
+        assert_eq!(snap.get("verify.verdict.valid"), Some(1));
         assert_eq!(snap.get("verify.verdict.checkpoint_lies"), Some(0));
     }
 }

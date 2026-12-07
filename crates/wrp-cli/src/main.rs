@@ -2729,7 +2729,8 @@ fn metrics() -> ExitCode {
     // ---- 5. 导出 ----------------------------------------------------
     let snapshot = registry.snapshot();
     print!("{}", snapshot.to_text());
-    println!("METRIC_COUNT={}", snapshot.len());
+    // 导出总行数（含直方图的 le/count/sum/max）
+    println!("METRIC_COUNT={}", snapshot.exported_lines());
 
     // 每个子系统都必须**真的**计到数。少一个就说明那处只是空钩子。
     let required: [(&str, i64); 6] = [
@@ -2748,6 +2749,32 @@ fn metrics() -> ExitCode {
             ok = false;
         }
     }
+
+    // 直方图：不仅要有，还要**真的观测过**、能算出分位。
+    // 只注册不观测的直方图，导出里全是 0，和没有一样。
+    let mut p99_audit = 0u64;
+    for (name, key) in [
+        ("verify.audit.duration_us", "AUDIT_LATENCY"),
+        ("world.advance.duration_us", "WORLD_ADVANCE_LATENCY"),
+    ] {
+        let Some(histogram) = snapshot.histogram(name) else {
+            println!("{}_COUNT=-1", key);
+            ok = false;
+            continue;
+        };
+        let p99 = histogram.quantile(0.99).unwrap_or(0);
+        println!("{}_COUNT={}", key, histogram.count);
+        println!("{}_MAX_US={}", key, histogram.max_us);
+        // 分位数只能给到桶上界，所以这里明确标注 UB（upper bound）
+        println!("{}_P99_UB_US={}", key, p99);
+        if histogram.count == 0 || p99 == 0 || histogram.max_us == 0 {
+            ok = false;
+        }
+        if key == "AUDIT_LATENCY" {
+            p99_audit = p99;
+        }
+    }
+    println!("P99_AUDIT_US={}", p99_audit);
     if !ok {
         eprintln!("METRICS_CHECK_FAILED");
         return ExitCode::FAILURE;

@@ -60,6 +60,8 @@ struct WorldMetrics {
     splits: wrp_obs::Counter,
     merges: wrp_obs::Counter,
     tick: wrp_obs::Gauge,
+    /// 一次 advance 的耗时。tick 预算 5ms 的实测依据就在这里。
+    advance: wrp_obs::Histogram,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -503,6 +505,7 @@ impl World {
             splits: metrics.counter("world.splits"),
             merges: metrics.counter("world.merges"),
             tick: metrics.gauge("world.tick"),
+            advance: metrics.histogram("world.advance.duration_us"),
         });
         self.publish_gauges();
     }
@@ -977,7 +980,20 @@ impl World {
         })
     }
 
+    /// 推进一步，并记录耗时。
+    ///
+    /// 记为**所有调用**的耗时（包括失败的那些）：失败前也照样跑了规则。
+    /// 因此 `count` 等于 `advance` 被调用的次数，不是「成功推进的 tick 数」。
     pub fn advance(&mut self) -> Result<WorldTick, WorldError> {
+        let started = std::time::Instant::now();
+        let result = self.advance_inner();
+        if let Some(m) = &self.metrics {
+            m.advance.observe_duration(started.elapsed());
+        }
+        result
+    }
+
+    fn advance_inner(&mut self) -> Result<WorldTick, WorldError> {
         self.tick += 1;
         let target = self.tick;
         let regions: Vec<RegionId> = self.active.keys().copied().collect();
@@ -2348,5 +2364,25 @@ mod tests {
         assert_eq!(snap.get("world.merges"), Some(1));
         assert_eq!(snap.get("world.regions.active"), Some(1));
         assert_eq!(snap.get("world.regions.archived"), Some(1));
+    }
+
+    #[test]
+    fn advance_duration_is_measured_so_the_tick_budget_can_be_checked() {
+        // tick 预算是 5ms，但此前只有 wall-clock 的 benchmark 脚本，
+        // 运行中的节点自己看不到自己慢在哪。
+        let (mut world, _, alice) = world();
+        let metrics = std::sync::Arc::new(wrp_obs::Metrics::new());
+        world.attach_metrics(&metrics);
+
+        world.join(alice.public_key(), pos(10, 10)).unwrap();
+        world.advance().unwrap();
+
+        let snap = metrics.snapshot();
+        let histogram = snap
+            .histogram("world.advance.duration_us")
+            .expect("直方图必须存在");
+        assert_eq!(histogram.count, 1);
+        assert!(histogram.max_us >= 1, "亚微秒会被记成 1µs，不能是 0");
+        assert!(histogram.quantile(1.0).is_some());
     }
 }

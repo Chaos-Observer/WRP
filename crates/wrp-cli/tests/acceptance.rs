@@ -1297,3 +1297,72 @@ fn t42_every_subsystem_really_counts() {
 
     assert!(text.contains("METRICS_OK"), "{}", text);
 }
+
+// ---------------------------------------------------------------- T-43
+
+#[test]
+fn t43_latency_histograms_are_observed_and_exported_consistently() {
+    let text = run_ok("metrics");
+
+    // 两次审计（一次诚实、一次说谎）都必须被计时
+    assert_eq!(
+        require(&text, "AUDIT_LATENCY_COUNT="),
+        "2",
+        "计时必须覆盖每一次审计：{}",
+        text
+    );
+    assert!(
+        require(&text, "AUDIT_LATENCY_MAX_US=").parse::<u64>().expect("n") >= 1,
+        "亚微秒也要记成 1µs，不能是 0：{}",
+        text
+    );
+
+    // 分位数只能给到桶上界，且必须落在某个真实存在的桶上（或等于最大值）
+    let p99: u64 = require(&text, "AUDIT_LATENCY_P99_UB_US=")
+        .parse()
+        .expect("n");
+    assert!(p99 >= 1, "{}", text);
+    let max: u64 = require(&text, "AUDIT_LATENCY_MAX_US=").parse().expect("n");
+    assert!(
+        p99 >= max.min(p99) && (p99 == max || wrp_obs::LATENCY_BUCKETS_US.contains(&p99)),
+        "p99 必须是一个真实的桶上界或等于最大值，实际 {} / max {}：{}",
+        p99,
+        max,
+        text
+    );
+
+    // 世界推进也必须在计时
+    assert!(
+        require(&text, "WORLD_ADVANCE_LATENCY_COUNT=")
+            .parse::<u64>()
+            .expect("n")
+            >= 1,
+        "advance 没被计时：{}",
+        text
+    );
+
+    // 导出里必须是**累计**语义：le 单调不减，le_inf 等于 count
+    let mut previous = 0i64;
+    for bound in wrp_obs::LATENCY_BUCKETS_US {
+        let name = format!("verify.audit.duration_us.le{}", bound);
+        let value = metric(&text, &name);
+        assert!(value >= previous, "{} 的累计计数下降了：{}", name, text);
+        previous = value;
+    }
+    assert_eq!(
+        metric(&text, "verify.audit.duration_us.le_inf"),
+        metric(&text, "verify.audit.duration_us.count"),
+        "le_inf 必须等于总观测数：{}",
+        text
+    );
+
+    // max 不可能超过 sum（只有一个观测时相等）
+    assert!(
+        metric(&text, "verify.audit.duration_us.max_us")
+            <= metric(&text, "verify.audit.duration_us.sum_us"),
+        "max 超过 sum 说明聚合写错了：{}",
+        text
+    );
+
+    assert!(text.contains("METRICS_OK"), "{}", text);
+}
