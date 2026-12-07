@@ -1,0 +1,507 @@
+//! 文档断言的可执行检查。
+//!
+//! ## 为什么把这个放在测试里
+//!
+//! 两轮审查各抓出一批「文档写着的事实已经不成立」的条目：ADR-016 明写
+//! 「`RegionRuntime` 不接入 World」而它早就接上了；偏差清单里六条「未实装」
+//! 全部已实装；实现册开头还写着「尚未写一行代码」，下面躺着两万行。
+//!
+//! 这些都不是笔误，是**结构性的**：文档是 append-only 的，功能是往前走的，
+//! 两者只会越差越远。靠每轮人工 grep 只能买到一轮的干净。
+//!
+//! 所以把能在文本上判定的规则变成断言。**判不了的不要假装能判**——
+//! 比如「这条边界描述是否仍然准确」，机器读不懂语义，就不写进来。
+//!
+//! ## 规则与理由
+//!
+//! | 检查 | 抓什么 |
+//! |---|---|
+//! | ADR 状态完整 | 新增 ADR 忘了写 `**状态**`（ADR-016 就是漏的） |
+//! | ADR 编号连续 | 删/重编号留下的空洞 |
+//! | ADR 引用可解析 | 引用了不存在的 ADR（写错编号或删了没改引用） |
+//! | ADR 内不写测试计数 | 计数每轮过期；ADR 是决策记录不是报表 |
+//! | 全局只有一处计数 | 同一个数写在两处，就多一处会错的地方 |
+//! | 组件矩阵 ↔ 磁盘 | 新 crate 没进矩阵，或矩阵里留着已删的 crate |
+//! | 测试编号连续 | T-NN 跳号、重复 |
+//! | 范围短语与实际一致 | §9 写「T-01..T-35」而实际已到 T-42 |
+//!
+//! ## 每条检查都有负样本
+//!
+//! 只写正样本（真实文档通过）是不够的：一个永远返回 `Ok` 的检查器也「通过」。
+//! 所以每条检查都配一个合成坏样本，断言它**必须报错**。
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+// ---------------------------------------------------------------- 纯函数
+
+/// 按 `### ADR-NNN` 切块。块体到下一个 `### ` 或 `## ` 为止。
+fn adr_blocks(text: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let mut current: Option<String> = None;
+    let mut body = String::new();
+
+    fn flush(
+        current: &mut Option<String>,
+        body: &mut String,
+        out: &mut BTreeMap<String, String>,
+    ) {
+        if let Some(id) = current.take() {
+            out.insert(id, std::mem::take(body));
+        }
+    }
+
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("### ADR-") {
+            flush(&mut current, &mut body, &mut out);
+            let id = rest.split_whitespace().next().unwrap_or("").trim();
+            current = Some(format!("ADR-{id}"));
+        } else if line.starts_with("## ") || line.starts_with("### ") {
+            flush(&mut current, &mut body, &mut out);
+        } else if current.is_some() {
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    flush(&mut current, &mut body, &mut out);
+    out
+}
+
+/// 扫描文本里所有 `ADR-NNN` 引用。
+fn adr_refs(text: &str) -> BTreeSet<String> {
+    let bytes = text.as_bytes();
+    let mut out = BTreeSet::new();
+    let mut i = 0;
+    while i + 7 <= bytes.len() {
+        if &bytes[i..i + 4] == b"ADR-" {
+            // 命中 ASCII，因此 i+4 一定是字符边界。
+            let digits: String = text[i + 4..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .take(3)
+                .collect();
+            if digits.len() == 3 {
+                out.insert(format!("ADR-{digits}"));
+            }
+            i += 4;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+fn adr_number(id: &str) -> Result<u32, String> {
+    id.trim_start_matches("ADR-")
+        .parse::<u32>()
+        .map_err(|_| format!("ADR 编号不是三位数字：{}", id))
+}
+
+fn check_adr_status(text: &str) -> Result<(), String> {
+    let blocks = adr_blocks(text);
+    if blocks.is_empty() {
+        return Err("没有找到任何 `### ADR-` 标题".into());
+    }
+    let missing: Vec<&String> = blocks
+        .iter()
+        .filter(|(_, body)| !body.contains("**状态**"))
+        .map(|(id, _)| id)
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!("以下 ADR 缺 `**状态**` 行：{:?}", missing));
+    }
+    Ok(())
+}
+
+fn check_adr_numbering(text: &str) -> Result<(), String> {
+    let blocks = adr_blocks(text);
+    let mut nums: Vec<u32> = blocks.keys().map(|id| adr_number(id)).collect::<Result<_, _>>()?;
+    nums.sort_unstable();
+    for (index, number) in nums.iter().enumerate() {
+        if *number != index as u32 + 1 {
+            return Err(format!(
+                "ADR 编号不连续：期望 ADR-{:03}，实际 ADR-{:03}",
+                index + 1,
+                number
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_adr_references(text: &str) -> Result<(), String> {
+    let defined: BTreeSet<String> = adr_blocks(text).into_keys().collect();
+    let referenced = adr_refs(text);
+    let dangling: Vec<&String> = referenced
+        .iter()
+        .filter(|reference| !defined.contains(*reference))
+        .collect();
+    if !dangling.is_empty() {
+        return Err(format!("引用了不存在的 ADR：{:?}", dangling));
+    }
+    Ok(())
+}
+
+/// 测试计数：`N 项测试` 或 `N 项验收测试`。
+fn test_totals(text: &str) -> Vec<u64> {
+    let mut out = Vec::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if !chars[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < chars.len() && chars[i].is_ascii_digit() {
+            i += 1;
+        }
+        let number: String = chars[start..i].iter().collect();
+        let rest: String = chars[i..].iter().take(8).collect();
+        if rest.starts_with(" 项测试") || rest.starts_with(" 项验收测试") {
+            if let Ok(value) = number.parse::<u64>() {
+                out.push(value);
+            }
+        }
+    }
+    out
+}
+
+/// 一个文件里**恰好**允许一处测试计数。多于一处就是在抄数。
+fn single_test_total(text: &str, name: &str) -> Result<u64, String> {
+    let totals = test_totals(text);
+    match totals.len() {
+        0 => Err(format!("{} 没有测试计数", name)),
+        1 => Ok(totals[0]),
+        n => Err(format!(
+            "{} 有 {} 处测试计数 {:?}；计数只允许有一处来源",
+            name, n, totals
+        )),
+    }
+}
+
+fn check_no_counts_in_adrs(text: &str) -> Result<(), String> {
+    let blocks = adr_blocks(text);
+    let offending: Vec<&String> = blocks
+        .iter()
+        .filter(|(_, body)| !test_totals(body).is_empty())
+        .map(|(id, _)| id)
+        .collect();
+    if !offending.is_empty() {
+        return Err(format!(
+            "以下 ADR 内写了测试计数（ADR 是决策记录，不是报表）：{:?}",
+            offending
+        ));
+    }
+    Ok(())
+}
+
+/// 组件矩阵里出现的 crate 名（首列 `` `wrp-xxx` ``）。
+fn matrix_crates(text: &str) -> BTreeSet<String> {
+    text.lines()
+        .filter(|line| line.starts_with("| `wrp-"))
+        .filter_map(|line| {
+            let cell = line.split('|').nth(1)?;
+            let name = cell.trim().trim_start_matches('`');
+            let name = name.split('`').next()?;
+            if name.starts_with("wrp-") {
+                Some(name.to_string())
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// 不在矩阵里的 crate。`wrp-cli` 是演示二进制，不是框架组件。
+const MATRIX_EXEMPT: &[&str] = &["wrp-cli"];
+
+fn check_crate_matrix(text: &str, on_disk: &BTreeSet<String>) -> Result<(), String> {
+    let documented = matrix_crates(text);
+    let mut problems = Vec::new();
+
+    for krate in on_disk {
+        if MATRIX_EXEMPT.contains(&krate.as_str()) {
+            continue;
+        }
+        if !documented.contains(krate) {
+            problems.push(format!("crate {} 在磁盘上但不在组件矩阵里", krate));
+        }
+    }
+    for name in &documented {
+        if !on_disk.contains(name) {
+            problems.push(format!("组件矩阵里的 {} 在磁盘上不存在", name));
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("；"))
+    }
+}
+
+/// 测试矩阵里的 T-NN 编号。
+fn t_ids(text: &str) -> Vec<u32> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix("| T-") else {
+            continue;
+        };
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if let Ok(n) = digits.parse::<u32>() {
+            out.push(n);
+        }
+    }
+    out
+}
+
+fn check_test_ids(text: &str) -> Result<u32, String> {
+    let mut ids = t_ids(text);
+    if ids.is_empty() {
+        return Err("测试矩阵里没有 T-NN 行".into());
+    }
+    ids.sort_unstable();
+    let total = ids.len();
+    ids.dedup();
+    if ids.len() != total {
+        return Err("测试矩阵里有重复的 T-NN".into());
+    }
+    for (index, id) in ids.iter().enumerate() {
+        if *id != index as u32 + 1 {
+            return Err(format!(
+                "测试编号不连续：期望 T-{:02}，实际 T-{:02}",
+                index + 1,
+                id
+            ));
+        }
+    }
+    Ok(*ids.last().expect("non-empty"))
+}
+
+/// 「T-01..T-NN」范围短语必须与矩阵实际最大编号一致。
+///
+/// **逐处校验，不是只看第一处**：同一份文档里这句话可能出现多次（页首、§9），
+/// 只验第一处等于默认其余几处不会漂移——而它们正是最容易忘记改的地方。
+fn check_range_phrase(text: &str, max_id: u32) -> Result<(), String> {
+    let needle = "T-01..T-";
+    let mut checked = 0usize;
+    let mut cursor = 0usize;
+    let mut bad = Vec::new();
+    while let Some(offset) = text[cursor..].find(needle) {
+        let at = cursor + offset;
+        let tail = &text[at + needle.len()..];
+        let digits: String = tail.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if let Ok(n) = digits.parse::<u32>() {
+            checked += 1;
+            if n != max_id {
+                bad.push(n);
+            }
+        }
+        cursor = at + needle.len();
+    }
+    if bad.is_empty() {
+        let _ = checked;
+        return Ok(());
+    }
+    let shown: Vec<String> = bad.iter().map(|n| format!("T-{:02}", n)).collect();
+    Err(format!(
+        "范围短语 {:?} 与矩阵最大编号 T-{:02} 不一致（共查了 {} 处）",
+        shown, max_id, checked
+    ))
+}
+
+// ---------------------------------------------------------------- 真实文档
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn doc(relative: &str) -> String {
+    let path = repo_root().join(relative);
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("读不到 {}：{}", path.display(), e))
+}
+
+fn crates_on_disk() -> BTreeSet<String> {
+    let dir = repo_root().join("crates");
+    let mut out = BTreeSet::new();
+    for entry in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("读不到 crates/：{}", e)) {
+        let entry = entry.expect("dir entry");
+        if !entry.file_type().expect("file type").is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with("wrp-") {
+            out.insert(name);
+        }
+    }
+    out
+}
+
+#[test]
+fn the_real_documentation_passes_every_check() {
+    let architecture = doc("docs/01-architecture.md");
+    let tech = doc("docs/02-tech-stack.md");
+    let implementation = doc("docs/03-implementation.md");
+    let readme = doc("README.md");
+
+    fn record(failures: &mut Vec<String>, label: &str, result: Result<(), String>) {
+        if let Err(e) = result {
+            failures.push(format!("[{}] {}", label, e));
+        }
+    }
+
+    let mut failures = Vec::new();
+
+    record(&mut failures, "ADR 状态完整", check_adr_status(&architecture));
+    record(&mut failures, "ADR 编号连续", check_adr_numbering(&architecture));
+    record(&mut failures, "ADR 引用可解析", check_adr_references(&architecture));
+    record(&mut failures, "ADR 不写测试计数", check_no_counts_in_adrs(&architecture));
+    record(
+        &mut failures,
+        "组件矩阵与磁盘一致",
+        check_crate_matrix(&architecture, &crates_on_disk()),
+    );
+
+    // 01 / 02 不应出现测试计数（只在实现册与 README 各一处）
+    for (name, text) in [("01-architecture.md", &architecture), ("02-tech-stack.md", &tech)] {
+        let totals = test_totals(text);
+        if !totals.is_empty() {
+            failures.push(format!("[计数唯一] {} 出现测试计数 {:?}", name, totals));
+        }
+    }
+
+    let max_id = match check_test_ids(&implementation) {
+        Ok(n) => Some(n),
+        Err(e) => {
+            failures.push(format!("[测试编号连续] {}", e));
+            None
+        }
+    };
+    if let Some(max) = max_id {
+        record(&mut failures, "范围短语一致", check_range_phrase(&implementation, max));
+    }
+
+    // 计数只允许一处来源；两处必须相等
+    match (
+        single_test_total(&implementation, "03-implementation.md"),
+        single_test_total(&readme, "README.md"),
+    ) {
+        (Ok(a), Ok(b)) if a == b => {}
+        (Ok(a), Ok(b)) => failures.push(format!(
+            "[计数一致] 实现册写 {}，README 写 {}",
+            a, b
+        )),
+        (Err(e), _) | (_, Err(e)) => failures.push(format!("[计数唯一] {}", e)),
+    }
+
+    // 非平凡性：检查器必须**真的看到了东西**。
+    // 没有这一段的后果是：解析器悄悄失效（比如矩阵换了表头格式），
+    // 所有检查都对着空集合通过——绿色的、什么也没查的测试。
+    let adr_count = adr_blocks(&architecture).len();
+    assert!(adr_count >= 40, "只解析到 {} 个 ADR，解析器可能失效", adr_count);
+
+    let documented = matrix_crates(&architecture);
+    assert!(
+        documented.len() >= 15,
+        "组件矩阵只解析到 {} 行，解析器可能失效",
+        documented.len()
+    );
+
+    let ids = t_ids(&implementation);
+    assert!(ids.len() >= 35, "测试矩阵只解析到 {} 行 T-NN", ids.len());
+
+    assert!(
+        implementation.contains("T-01..T-"),
+        "范围短语不存在，check_range_phrase 等于没检查"
+    );
+
+    let counts = test_totals(&implementation);
+    assert_eq!(counts.len(), 1, "实现册的计数不唯一：{:?}", counts);
+
+    assert!(failures.is_empty(), "文档检查失败：\n{}", failures.join("\n"));
+}
+
+// ---------------------------------------------------------------- 负样本
+
+#[test]
+fn the_checker_rejects_an_adr_without_a_status_line() {
+    let bad = "### ADR-001 没有状态\n- **Decision**：做点什么。\n";
+    assert!(check_adr_status(bad).is_err(), "缺状态行必须被抓到");
+}
+
+#[test]
+fn the_checker_rejects_a_gap_in_adr_numbering() {
+    let bad = "### ADR-001 甲\n- **状态**：ok\n\n### ADR-003 丙\n- **状态**：ok\n";
+    let err = check_adr_numbering(bad).expect_err("跳号必须被抓到");
+    assert!(err.contains("ADR-002"), "错误信息要指出缺哪一号：{}", err);
+}
+
+#[test]
+fn the_checker_rejects_a_dangling_adr_reference() {
+    let bad = "### ADR-001 甲\n- **状态**：ok\n\n见 ADR-099。\n";
+    assert!(check_adr_references(bad).is_err(), "悬空引用必须被抓到");
+}
+
+#[test]
+fn the_checker_rejects_a_test_count_inside_an_adr() {
+    let bad = "### ADR-001 甲\n- **状态**：ok，已实装（14 项测试）。\n";
+    assert!(check_no_counts_in_adrs(bad).is_err(), "ADR 里的计数必须被抓到");
+}
+
+#[test]
+fn the_checker_rejects_a_second_test_count() {
+    let bad = "合计 **403 项测试，0 失败**。\n另见 401 项测试。\n";
+    assert!(
+        single_test_total(bad, "synthetic").is_err(),
+        "同一个数写两处必须被抓到"
+    );
+    // 只有一处时允许
+    assert_eq!(single_test_total("合计 **403 项测试。", "synthetic"), Ok(403));
+}
+
+#[test]
+fn the_checker_rejects_an_undocumented_crate() {
+    let matrix = "| `wrp-spec` | a | b | c | d | 已实装 |\n";
+    let mut disk = BTreeSet::new();
+    disk.insert("wrp-spec".to_string());
+    disk.insert("wrp-brandnew".to_string());
+    let err = check_crate_matrix(matrix, &disk).expect_err("新 crate 没写进矩阵必须被抓到");
+    assert!(err.contains("wrp-brandnew"), "{}", err);
+
+    // 反向：矩阵里留着已删的 crate
+    let mut disk2 = BTreeSet::new();
+    disk2.insert("wrp-spec".to_string());
+    let stale = "| `wrp-spec` | a | b | c | d | 已实装 |\n| `wrp-gone` | a | b | c | d | 已实装 |\n";
+    let err2 = check_crate_matrix(stale, &disk2).expect_err("幽灵 crate 必须被抓到");
+    assert!(err2.contains("wrp-gone"), "{}", err2);
+}
+
+#[test]
+fn the_checker_rejects_a_gap_in_test_ids() {
+    let bad = "| T-01 | a |\n| T-03 | c |\n";
+    let err = check_test_ids(bad).expect_err("跳号必须被抓到");
+    assert!(err.contains("T-02"), "{}", err);
+
+    let dup = "| T-01 | a |\n| T-01 | a |\n";
+    assert!(check_test_ids(dup).is_err(), "重复编号必须被抓到");
+}
+
+#[test]
+fn the_checker_rejects_a_stale_range_phrase() {
+    let text = "截至本轮，T-01..T-35 全部实装。";
+    let err = check_range_phrase(text, 42).expect_err("范围过期必须被抓到");
+    assert!(err.contains("T-35") && err.contains("T-42"), "{}", err);
+
+    assert!(check_range_phrase("截至本轮，T-01..T-42 全部实装。", 42).is_ok());
+    // 没有范围短语时不报错（不是所有文档都有）
+    assert!(check_range_phrase("无关文本。", 42).is_ok());
+}
+
+#[test]
+fn the_checker_checks_every_range_phrase_not_just_the_first() {
+    // 只验第一处的实现会漏掉第二处——而第二处正是最容易忘记改的。
+    let text = "开头的 T-01..T-42 是对的。\n后面的 T-01..T-35 已经过期。";
+    let err = check_range_phrase(text, 42).expect_err("第二处过期必须被抓到");
+    assert!(err.contains("T-35"), "{}", err);
+}
