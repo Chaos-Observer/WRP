@@ -16,7 +16,49 @@ use wrp_kernel::{Entity, InputPayload, ReferenceKernel, RuleKernel, State};
 use wrp_log::{EventLog, ReplayError};
 use wrp_net::{plan_topics, BandwidthModel, TopicLevel};
 use wrp_region::{merge_states, plan_split, split_states, RegionPolicy};
-use wrp_spec::{hex, Checkpoint, CheckpointProof, Fixed64, GenesisSpec, RegionId};
+use wrp_spec::{
+    hex, Checkpoint, CheckpointProof, Fixed64, GenesisId, GenesisSpec, Hash32, RegionId,
+};
+/// 打印错误并以失败退出。
+///
+/// 原来每处都写「`eprintln!` 一行 + `return ExitCode::FAILURE` 一行」，
+/// 全文件有 176 处。展开成语句而不是表达式，所以既能放在 `if` 块里，
+/// 也能放在 `match` 分支里。
+macro_rules! fail {
+    ($($arg:tt)*) => {{
+        eprintln!($($arg)*);
+        return ExitCode::FAILURE;
+    }};
+}
+
+/// `Result` 取值，失败即打印并以失败退出。
+///
+/// 原来每个取值的 `match` 都是四行（`Ok`/`Err` 各一行 + 头尾），全文件 116 处。
+/// 展开后错误文本与手写完全一致——`concat!` 拼的是同一个格式串。
+macro_rules! must {
+    ($expr:expr, $label:literal) => {{
+        match $expr {
+            Ok(value) => value,
+            Err(error) => fail!(concat!($label, ": {}"), error),
+        }
+    }};
+    (debug $expr:expr, $label:literal) => {{
+        match $expr {
+            Ok(value) => value,
+            Err(error) => fail!(concat!($label, ": {:?}"), error),
+        }
+    }};
+}
+
+/// `Option` 取值，`None` 即打印并以失败退出。没有可打印的错误值。
+macro_rules! must_some {
+    ($expr:expr, $label:literal) => {{
+        match $expr {
+            Some(value) => value,
+            None => fail!($label),
+        }
+    }};
+}
 
 fn vector() {
     let (log, state, _kernel) = EventLog::demo_scenario();
@@ -38,8 +80,7 @@ fn replay() -> ExitCode {
     match log.replay(&kernel, &State::empty(), 3) {
         Ok(rebuilt) => {
             if rebuilt.root() != state.root() {
-                eprintln!("REPLAY_FAIL: final root mismatch");
-                return ExitCode::FAILURE;
+                fail!("REPLAY_FAIL: final root mismatch");
             }
             println!("REPLAY_OK final={}", hex(&state.root()));
             ExitCode::SUCCESS
@@ -79,13 +120,7 @@ fn tamper() -> ExitCode {
 fn wasm() -> ExitCode {
     let (genesis, batches) = EventLog::demo_inputs();
     let reference = ReferenceKernel::new(genesis, 1_000_000);
-    let wasm_kernel = match wrp_kernel::wasm_kernel::WasmKernel::new(genesis, 50_000_000) {
-        Ok(k) => k,
-        Err(e) => {
-            eprintln!("WASM_INIT_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let wasm_kernel = must!(wrp_kernel::wasm_kernel::WasmKernel::new(genesis, 50_000_000), "WASM_INIT_FAIL");
 
     let mut ref_state = State::empty();
     let mut wasm_state = State::empty();
@@ -111,13 +146,7 @@ fn checkpoint() -> ExitCode {
     let bytes = cp.canonical_bytes();
     println!("CHECKPOINT_BYTES={}", bytes.len());
 
-    let decoded = match Checkpoint::from_bytes(&bytes) {
-        Some(c) => c,
-        None => {
-            eprintln!("CHECKPOINT_DECODE_FAIL");
-            return ExitCode::FAILURE;
-        }
-    };
+    let decoded = must_some!(Checkpoint::from_bytes(&bytes), "CHECKPOINT_DECODE_FAIL");
     println!("CHECKPOINT_HEIGHT={}", decoded.height);
     println!("CHECKPOINT_STATE_ROOT={}", hex(&decoded.state_root));
     println!("CHECKPOINT_HASH={}", hex(&decoded.hash()));
@@ -126,8 +155,7 @@ fn checkpoint() -> ExitCode {
         Ok(resumed) => {
             println!("RESUMED_ROOT={}", hex(&resumed.root()));
             if resumed.root() != state.root() {
-                eprintln!("CHECKPOINT_RESUME_MISMATCH");
-                return ExitCode::FAILURE;
+                fail!("CHECKPOINT_RESUME_MISMATCH");
             }
             println!("CHECKPOINT_OK");
             ExitCode::SUCCESS
@@ -146,10 +174,7 @@ fn proof() -> ExitCode {
     for id in state.entities.keys() {
         match state.prove(*id) {
             Some(p) if p.verify(root) => verified += 1,
-            _ => {
-                eprintln!("PROOF_FAIL entity={}", id);
-                return ExitCode::FAILURE;
-            }
+            _ => fail!("PROOF_FAIL entity={}", id),
         }
     }
     println!("STATE_ROOT={}", hex(&root));
@@ -160,8 +185,7 @@ fn proof() -> ExitCode {
     forged.entity.hp = -1;
     println!("FORGED_REJECTED={}", !forged.verify(root));
     if forged.verify(root) {
-        eprintln!("PROOF_ACCEPTS_FORGERY");
-        return ExitCode::FAILURE;
+        fail!("PROOF_ACCEPTS_FORGERY");
     }
     println!("PROOF_OK");
     ExitCode::SUCCESS
@@ -190,21 +214,9 @@ fn split() -> ExitCode {
     let state = spread_state(100);
     let original = state.root();
 
-    let plan = match plan_split(&state, wrp_region::Axis::X, Fixed64(5i64 << 32)) {
-        Some(p) => p,
-        None => {
-            eprintln!("SPLIT_PLAN_FAIL");
-            return ExitCode::FAILURE;
-        }
-    };
+    let plan = must_some!(plan_split(&state, wrp_region::Axis::X, Fixed64(5i64 << 32)), "SPLIT_PLAN_FAIL");
     let (low, high) = split_states(&state, &plan);
-    let merged = match merge_states(&low, &high) {
-        Ok(m) => m,
-        Err(e) => {
-            eprintln!("SPLIT_MERGE_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let merged = must!(merge_states(&low, &high), "SPLIT_MERGE_FAIL");
 
     println!("ORIGINAL_ROOT={}", hex(&original));
     println!("LOW_ENTITIES={}", low.len());
@@ -213,8 +225,7 @@ fn split() -> ExitCode {
     println!("MERGED_ROOT={}", hex(&merged.root()));
 
     if merged.root() != original {
-        eprintln!("SPLIT_MERGE_DIVERGED");
-        return ExitCode::FAILURE;
+        fail!("SPLIT_MERGE_DIVERGED");
     }
     println!("SPLIT_OK");
     ExitCode::SUCCESS
@@ -252,12 +263,10 @@ fn net() -> ExitCode {
     println!("TRANSPORT_GRANULARITY={}", transport);
 
     if plan.topics.len() > 100 {
-        eprintln!("TOPIC_BUDGET_EXCEEDED");
-        return ExitCode::FAILURE;
+        fail!("TOPIC_BUDGET_EXCEEDED");
     }
     if transport != level {
-        eprintln!("PLAN_NOT_PROPAGATED");
-        return ExitCode::FAILURE;
+        fail!("PLAN_NOT_PROPAGATED");
     }
     println!("NET_OK");
     ExitCode::SUCCESS
@@ -271,13 +280,7 @@ fn seq() -> ExitCode {
     const ROOT_SEED: [u8; 32] = [0x21; 32];
 
     // 构造 root set 只含本签名者的世界（单签阶段）
-    let mut spec = GenesisSpec::demo();
-    spec.initial_root_set = vec![[0u8; 32]];
-    spec.threshold_m = 1;
-    spec.threshold_n = 1;
-    let probe = RootSigner::from_seed(ROOT_SEED, spec.id());
-    spec.initial_root_set = vec![probe.public_key()];
-    let genesis = spec.id();
+    let (spec, genesis) = single_root_spec(ROOT_SEED);
 
     let config = SequencerConfig { buffer_ticks: 1, checkpoint_every: 2, ..Default::default() };
     let mut region_a = Sequencer::new(
@@ -341,10 +344,7 @@ fn seq() -> ExitCode {
 
     match verify_checkpoint_signature(&cp, &spec) {
         Ok(()) => println!("SIGNATURE_OK=true"),
-        Err(e) => {
-            eprintln!("SIGNATURE_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
+        Err(e) => fail!("SIGNATURE_FAIL: {}", e),
     }
 
     let mut forged = cp.clone();
@@ -353,8 +353,7 @@ fn seq() -> ExitCode {
     println!("FORGED_REJECTED={}", forged_rejected);
 
     if !forged_rejected || region_a.state().len() != 2 {
-        eprintln!("SEQ_CHECK_FAILED");
-        return ExitCode::FAILURE;
+        fail!("SEQ_CHECK_FAILED");
     }
     println!("SEQ_OK");
     ExitCode::SUCCESS
@@ -462,30 +461,15 @@ fn demo_config(checkpoint_every: u64) -> wrp_world::WorldConfig {
 }
 
 fn world() -> ExitCode {
-    use std::sync::Arc;
-    use wrp_crypto::{verify_checkpoint_signature, InputSigner, RootSigner};
-    use wrp_world::World;
+
+    use wrp_crypto::{verify_checkpoint_signature, InputSigner};
 
     const ROOT_SEED: [u8; 32] = [0x31; 32];
 
-    let mut spec = GenesisSpec::demo();
-    spec.initial_root_set = vec![[0u8; 32]];
-    spec.threshold_m = 1;
-    spec.threshold_n = 1;
-    let probe = RootSigner::from_seed(ROOT_SEED, spec.id());
-    spec.initial_root_set = vec![probe.public_key()];
-    let genesis = spec.id();
+    let (spec, genesis) = single_root_spec(ROOT_SEED);
 
     let config = demo_config(2);
-    let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(genesis, 50_000_000));
-    let authority = InputSigner::from_passphrase("world-authority", genesis);
-    let mut world = World::new(
-        genesis,
-        config,
-        kernel,
-        authority,
-        Some(RootSigner::from_seed(ROOT_SEED, genesis)),
-    );
+    let (mut world, _kernel) = demo_world(genesis, config, ROOT_SEED);
 
     let alice = InputSigner::from_passphrase("alice", genesis);
     let bob = InputSigner::from_passphrase("bob", genesis);
@@ -521,20 +505,11 @@ fn world() -> ExitCode {
     println!("ACTIVE_REGIONS={}", world.active_regions().len());
     println!("ARCHIVED_REGIONS={}", world.archived_regions().len());
 
-    let cp = match world.region_checkpoint(mig.to) {
-        Some(cp) => cp,
-        None => {
-            eprintln!("NO_CHECKPOINT");
-            return ExitCode::FAILURE;
-        }
-    };
+    let cp = must_some!(world.region_checkpoint(mig.to), "NO_CHECKPOINT");
     println!("CHECKPOINT_HEIGHT={}", cp.height);
     match verify_checkpoint_signature(&cp, &spec) {
         Ok(()) => println!("CHECKPOINT_SIGNED=true"),
-        Err(e) => {
-            eprintln!("CHECKPOINT_UNSIGNED: {}", e);
-            return ExitCode::FAILURE;
-        }
+        Err(e) => fail!("CHECKPOINT_UNSIGNED: {}", e),
     }
 
     let moved = world
@@ -544,8 +519,7 @@ fn world() -> ExitCode {
     println!("SESSION_MOVED={}", moved);
 
     if !mig.migrated || !moved || world.active_regions().len() != 1 {
-        eprintln!("WORLD_CHECK_FAILED");
-        return ExitCode::FAILURE;
+        fail!("WORLD_CHECK_FAILED");
     }
 
     // 两阶段迁移：begin 之后必须能观测到双份，abort 必须回到原样
@@ -575,8 +549,7 @@ fn world() -> ExitCode {
     println!("ABORT_KEPT_SOURCE={}", kept_source);
 
     if duplicates.len() != 1 || !kept_source || world.open_tickets() != 0 {
-        eprintln!("TWO_PHASE_CHECK_FAILED");
-        return ExitCode::FAILURE;
+        fail!("TWO_PHASE_CHECK_FAILED");
     }
 
     println!("WORLD_OK");
@@ -591,13 +564,7 @@ fn recover() -> ExitCode {
 
     const ROOT_SEED: [u8; 32] = [0x31; 32];
 
-    let mut spec = GenesisSpec::demo();
-    spec.initial_root_set = vec![[0u8; 32]];
-    spec.threshold_m = 1;
-    spec.threshold_n = 1;
-    let probe = RootSigner::from_seed(ROOT_SEED, spec.id());
-    spec.initial_root_set = vec![probe.public_key()];
-    let genesis = spec.id();
+    let (_spec, genesis) = single_root_spec(ROOT_SEED);
 
     let config = demo_config(2);
 
@@ -619,13 +586,7 @@ fn recover() -> ExitCode {
     let bytes = world.snapshot().encode();
     println!("SNAPSHOT_BYTES={}", bytes.len());
 
-    let decoded = match WorldSnapshot::decode(&bytes) {
-        Some(s) => s,
-        None => {
-            eprintln!("SNAPSHOT_DECODE_FAIL");
-            return ExitCode::FAILURE;
-        }
-    };
+    let decoded = must_some!(WorldSnapshot::decode(&bytes), "SNAPSHOT_DECODE_FAIL");
 
     // 模拟进程重启：内核、authority、signer 全部重建，只靠快照
     let mut restored = match World::restore(
@@ -636,10 +597,7 @@ fn recover() -> ExitCode {
         Some(RootSigner::from_seed(ROOT_SEED, genesis)),
     ) {
         Ok(w) => w,
-        Err(e) => {
-            eprintln!("RESTORE_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
+        Err(e) => fail!("RESTORE_FAIL: {}", e),
     };
 
     println!("RESTORED_TICK={}", restored.tick());
@@ -656,8 +614,7 @@ fn recover() -> ExitCode {
     println!("TICK_SYNC={}", restored.tick() == world.tick());
 
     if before != after || !continued || restored.tick() != world.tick() {
-        eprintln!("RECOVER_MISMATCH");
-        return ExitCode::FAILURE;
+        fail!("RECOVER_MISMATCH");
     }
     println!("RECOVER_OK");
     ExitCode::SUCCESS
@@ -682,13 +639,7 @@ fn root() -> ExitCode {
         SEEDS.iter().map(|s| RootSigner::from_seed(*s, genesis)).collect();
     let candidates = CandidateSet::new(signers.iter().map(|s| s.public_key()).collect());
 
-    let mut state = match RootState::bootstrap(candidates, 0, 100) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("BOOTSTRAP_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let mut state = must!(RootState::bootstrap(candidates, 0, 100), "BOOTSTRAP_FAIL");
     let first = state.current_holder().expect("bootstrap grants a holder");
     println!("ROOT_HOLDER={}", wrp_root::short(&first));
     println!("CANDIDATES={}", state.candidates().len());
@@ -696,34 +647,17 @@ fn root() -> ExitCode {
 
     match state.tick(100) {
         RootEvent::Expired { at, .. } => println!("EXPIRED_AT={}", at),
-        other => {
-            eprintln!("NO_EXPIRY: {:?}", other);
-            return ExitCode::FAILURE;
-        }
+        other => fail!("NO_EXPIRY: {:?}", other),
     }
     println!("HOLDER_NONE={}", state.current_holder().is_none());
     println!("READ_ONLY={}", !state.role().accepts_checkpoint(100));
 
-    let lease = match state.takeover_next(100) {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("TAKEOVER_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let lease = must!(state.takeover_next(100), "TAKEOVER_FAIL");
     println!("TAKEOVER_TO={}", wrp_root::short(&lease.holder));
     println!("GENERATION={}", lease.generation);
 
-    let make_cp = |height: u64, state_root: u8| Checkpoint {
-        version: Checkpoint::VERSION,
-        height,
-        genesis_id: genesis,
-        region_id: RegionId::from_raw(0),
-        state_root: [state_root; 32],
-        event_root: [0x10; 32],
-        region_directory_root: [0u8; 32],
-        prev_checkpoint: [0u8; 32],
-        proof: CheckpointProof::Unsigned,
+    let make_cp = |height: u64, state_root: u8| {
+        checkpoint_at(genesis, RegionId::from_raw(0), height, [state_root; 32], [0x10; 32], [0u8; 32])
     };
 
     // 旧持有者签的检查点必须被拒
@@ -746,18 +680,14 @@ fn root() -> ExitCode {
 
     let (detected, proof_valid) = match state.observe_checkpoint(&b) {
         ObserveOutcome::DoubleSigned(proof) => (true, proof.verify(&spec).is_ok()),
-        other => {
-            eprintln!("NO_DOUBLE_SIGN: {:?}", other);
-            return ExitCode::FAILURE;
-        }
+        other => fail!("NO_DOUBLE_SIGN: {:?}", other),
     };
     println!("FIRST_SEEN={}", first_seen);
     println!("DOUBLE_SIGN_DETECTED={}", detected);
     println!("PROOF_VALID={}", proof_valid);
 
     if !old_rejected || !detected || !proof_valid {
-        eprintln!("ROOT_CHECK_FAILED");
-        return ExitCode::FAILURE;
+        fail!("ROOT_CHECK_FAILED");
     }
     println!("ROOT_OK");
     ExitCode::SUCCESS
@@ -768,13 +698,7 @@ fn threshold() -> ExitCode {
     use wrp_threshold::{aggregate, attest, partial_sign, setup, verify, ThresholdError};
 
     const SEED: [u8; 32] = [7u8; 32];
-    let setup = match setup(2, 3, SEED) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("SETUP_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let setup = must!(setup(2, 3, SEED), "SETUP_FAIL");
     println!("THRESHOLD={}-of-{}", setup.threshold, setup.total);
     println!("PUBKEY={}", hex(&setup.public_key.0[..8]));
 
@@ -801,13 +725,7 @@ fn threshold() -> ExitCode {
 
     // 对检查点哈希出具门限证明
     let subject = wrp_spec::hash_bytes(b"sample-checkpoint");
-    let attestation = match attest(&setup, subject, &[1, 3]) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("ATTEST_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let attestation = must!(attest(&setup, subject, &[1, 3]), "ATTEST_FAIL");
     println!("ATTESTATION_OK={}", attestation.verify());
     println!("PARTICIPANTS={}", attestation.participants.len());
 
@@ -819,8 +737,7 @@ fn threshold() -> ExitCode {
         && !wrong
         && attestation.verify();
     if !ok {
-        eprintln!("THRESHOLD_CHECK_FAILED");
-        return ExitCode::FAILURE;
+        fail!("THRESHOLD_CHECK_FAILED");
     }
     println!("THRESHOLD_OK");
     ExitCode::SUCCESS
@@ -832,13 +749,7 @@ fn cluster() -> ExitCode {
 
     const SEEDS: [[u8; 32]; 3] = [[1; 32], [2; 32], [3; 32]];
 
-    let mut c = match RootCluster::bootstrap(&SEEDS, 2, [7; 32], 0, 100) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("BOOTSTRAP_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let mut c = must!(RootCluster::bootstrap(&SEEDS, 2, [7; 32], 0, 100), "BOOTSTRAP_FAIL");
     println!("CLUSTER={}-of-{}", c.threshold(), c.size());
 
     let make_cp = |height: u64, state_root: u8| Checkpoint {
@@ -869,13 +780,7 @@ fn cluster() -> ExitCode {
         c.partial_for(&holder, &cp).expect("holder partial"),
         c.partial_for(&other, &cp).expect("cosigner partial"),
     ];
-    let attestation = match c.assemble(&cp, &partials, 10) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("ASSEMBLE_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let attestation = must!(c.assemble(&cp, &partials, 10), "ASSEMBLE_FAIL");
     println!("ATTEST_OK={}", c.verify_attestation(&cp, &attestation));
 
     // 绕过持有者：其余候选私下合签
@@ -907,13 +812,7 @@ fn cluster() -> ExitCode {
     println!("EXPIRED_REJECTED={}", expired_rejected);
 
     // 接管后由新持有者发起
-    let lease = match c.takeover_next(100) {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("TAKEOVER_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let lease = must!(c.takeover_next(100), "TAKEOVER_FAIL");
     let cp2 = make_cp(11, 0xb2);
     let peer = pick_other(&c, lease.holder);
     let fresh = vec![
@@ -933,8 +832,7 @@ fn cluster() -> ExitCode {
         || !expired_rejected
         || !takeover_ok
     {
-        eprintln!("CLUSTER_CHECK_FAILED");
-        return ExitCode::FAILURE;
+        fail!("CLUSTER_CHECK_FAILED");
     }
     println!("CLUSTER_OK");
     ExitCode::SUCCESS
@@ -952,22 +850,10 @@ fn dkg() -> ExitCode {
     const SEEDS: [[u8; 32]; 3] = [[1; 32], [2; 32], [3; 32]];
     const SUBJECT: &[u8] = b"dkg-checkpoint";
 
-    let config = match DkgConfig::new(2, 3) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("DKG_CONFIG_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let config = must!(DkgConfig::new(2, 3), "DKG_CONFIG_FAIL");
     println!("DKG={}-of-{}", config.threshold, config.total);
 
-    let outputs = match simulate(config, [0x31; 32]) {
-        Ok(o) => o,
-        Err(e) => {
-            eprintln!("DKG_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let outputs = must!(simulate(config, [0x31; 32]), "DKG_FAIL");
 
     // 1. 三方各自算出的联合公钥必须一致——这是「没有 dealer」的核心证据
     let agreement = outputs.iter().all(|o| o.public_key == outputs[0].public_key);
@@ -996,24 +882,9 @@ fn dkg() -> ExitCode {
     // 4. 作弊：承诺用 f、份额用别的值——接收方必须当场发现
     let mut rng_a = rand_chacha::ChaCha20Rng::from_seed([0x51; 32]);
     let mut rng_b = rand_chacha::ChaCha20Rng::from_seed([0x52; 32]);
-    let alice = match DkgParticipant::new(config, 1, &mut rng_a) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("DKG_PARTICIPANT_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
-    let mut bob = match DkgParticipant::new(config, 2, &mut rng_b) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("DKG_PARTICIPANT_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
-    if let Err(e) = bob.accept_commitment(&alice.commitment()) {
-        eprintln!("DKG_COMMIT_FAIL: {}", e);
-        return ExitCode::FAILURE;
-    }
+    let alice = must!(DkgParticipant::new(config, 1, &mut rng_a), "DKG_PARTICIPANT_FAIL");
+    let mut bob = must!(DkgParticipant::new(config, 2, &mut rng_b), "DKG_PARTICIPANT_FAIL");
+    if let Err(e) = bob.accept_commitment(&alice.commitment()) { fail!("DKG_COMMIT_FAIL: {}", e); }
     let mut lie: DkgShare = match alice
         .deal_shares()
         .ok()
@@ -1039,33 +910,11 @@ fn dkg() -> ExitCode {
         .copied()
         .zip(outputs.iter().cloned())
         .collect();
-    let cluster = match RootCluster::from_dkg(&assignments, config.threshold, 0, 100) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("DKG_CLUSTER_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let cluster = must!(RootCluster::from_dkg(&assignments, config.threshold, 0, 100), "DKG_CLUSTER_FAIL");
 
-    let checkpoint = Checkpoint {
-        version: Checkpoint::VERSION,
-        height: 9,
-        genesis_id: [0x77; 32],
-        region_id: RegionId::from_raw(0),
-        state_root: [0x3c; 32],
-        event_root: [0x10; 32],
-        region_directory_root: [0u8; 32],
-        prev_checkpoint: [0u8; 32],
-        proof: CheckpointProof::Unsigned,
-    };
+    let checkpoint = checkpoint_at([0x77; 32], RegionId::from_raw(0), 9, [0x3c; 32], [0x10; 32], [0u8; 32]);
     // 持有者是「最小公钥」，不一定是索引 1——DKG 的身份是声明的，不能假设两者重合。
-    let holder = match cluster.state().current_holder() {
-        Some(h) => h,
-        None => {
-            eprintln!("DKG_CLUSTER_FAIL: no holder");
-            return ExitCode::FAILURE;
-        }
-    };
+    let holder = must_some!(cluster.state().current_holder(), "DKG_CLUSTER_FAIL: no holder");
     let peer = (1..=3)
         .map(|i| cluster.identity_of(i).expect("identity"))
         .find(|pk| *pk != holder)
@@ -1087,8 +936,7 @@ fn dkg() -> ExitCode {
         || !cheat_detected
         || !signed
     {
-        eprintln!("DKG_CHECK_FAILED");
-        return ExitCode::FAILURE;
+        fail!("DKG_CHECK_FAILED");
     }
     println!("DKG_OK");
     ExitCode::SUCCESS
@@ -1096,32 +944,17 @@ fn dkg() -> ExitCode {
 
 /// 世界目录：一个 32 字节的世界根覆盖全部区域，并能出具区域成员证明。
 fn worldroot() -> ExitCode {
-    use std::sync::Arc;
-    use wrp_crypto::{InputSigner, RootSigner};
+
+    use wrp_crypto::InputSigner;
     use wrp_root::RootCluster;
-    use wrp_world::World;
 
     const ROOT_SEED: [u8; 32] = [0x31; 32];
     const CLUSTER_SEEDS: [[u8; 32]; 3] = [[1; 32], [2; 32], [3; 32]];
 
-    let mut spec = GenesisSpec::demo();
-    spec.initial_root_set = vec![[0u8; 32]];
-    spec.threshold_m = 1;
-    spec.threshold_n = 1;
-    let probe = RootSigner::from_seed(ROOT_SEED, spec.id());
-    spec.initial_root_set = vec![probe.public_key()];
-    let genesis = spec.id();
+    let (_spec, genesis) = single_root_spec(ROOT_SEED);
 
     let config = demo_config(2);
-    let kernel: Arc<dyn RuleKernel> = Arc::new(ReferenceKernel::new(genesis, 50_000_000));
-    let authority = InputSigner::from_passphrase("world-authority", genesis);
-    let mut world = World::new(
-        genesis,
-        config,
-        kernel,
-        authority,
-        Some(RootSigner::from_seed(ROOT_SEED, genesis)),
-    );
+    let (mut world, _kernel) = demo_world(genesis, config, ROOT_SEED);
 
     let alice = InputSigner::from_passphrase("alice", genesis);
     let bob = InputSigner::from_passphrase("bob", genesis);
@@ -1135,13 +968,7 @@ fn worldroot() -> ExitCode {
         world.advance().expect("advance");
     }
 
-    let wc = match world.world_checkpoint() {
-        Ok(wc) => wc,
-        Err(e) => {
-            eprintln!("WORLD_CHECKPOINT_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let wc = must!(world.world_checkpoint(), "WORLD_CHECKPOINT_FAIL");
     let directory = world.directory().expect("directory");
     println!("WORLD_HEIGHT={}", wc.height);
     println!("REGIONS_IN_DIRECTORY={}", directory.len());
@@ -1149,10 +976,7 @@ fn worldroot() -> ExitCode {
 
     let proof_a = match world.region_proof(a.region) {
         Ok(Some(p)) => p,
-        _ => {
-            eprintln!("MISSING_PROOF_FOR_REGION_A");
-            return ExitCode::FAILURE;
-        }
+        _ => fail!("MISSING_PROOF_FOR_REGION_A"),
     };
     let proof_b = world.region_proof(b.region).expect("proof b").expect("region b present");
     let proof_a_ok = proof_a.verify(&wc.directory_root);
@@ -1179,13 +1003,7 @@ fn worldroot() -> ExitCode {
         cluster.partial_for_subject(&holder, &subject).expect("holder partial"),
         cluster.partial_for_subject(&peer, &subject).expect("peer partial"),
     ];
-    let attestation = match cluster.assemble_subject(subject, &partials, wc.height) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("WORLD_ATTEST_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let attestation = must!(cluster.assemble_subject(subject, &partials, wc.height), "WORLD_ATTEST_FAIL");
     let attested = attestation.verify() && attestation.meets(2);
     println!("WORLD_ATTESTED={}", attested);
     println!("ATTEST_PARTICIPANTS={}", attestation.participants.len());
@@ -1193,21 +1011,14 @@ fn worldroot() -> ExitCode {
     // 推两个 tick 到下一个出块周期，世界根应当变化
     world.advance().expect("advance");
     world.advance().expect("advance");
-    let next = match world.world_checkpoint() {
-        Ok(wc) => wc,
-        Err(e) => {
-            eprintln!("WORLD_CHECKPOINT_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let next = must!(world.world_checkpoint(), "WORLD_CHECKPOINT_FAIL");
     let chained = next.prev_world_checkpoint == wc.hash();
     println!("WORLD_CHAINED={}", chained);
     let rollback_rejected = !proof_a.verify(&next.directory_root);
     println!("ROLLBACK_REJECTED={}", rollback_rejected);
 
     if !proof_a_ok || !proof_b_ok || !tampered_ok || !attested || !chained || !rollback_rejected {
-        eprintln!("WORLDROOT_CHECK_FAILED");
-        return ExitCode::FAILURE;
+        fail!("WORLDROOT_CHECK_FAILED");
     }
     println!("WORLDROOT_OK");
     ExitCode::SUCCESS
@@ -1222,13 +1033,7 @@ fn thresholdcp() -> ExitCode {
     const CLUSTER_SEEDS: [[u8; 32]; 3] = [[1; 32], [2; 32], [3; 32]];
 
     // 1. 集群先有密钥，创世再锚定它的公钥（顺序反了就没法锚定）
-    let cluster = match RootCluster::bootstrap(&CLUSTER_SEEDS, 2, [7; 32], 0, 1000) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("CLUSTER_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let cluster = must!(RootCluster::bootstrap(&CLUSTER_SEEDS, 2, [7; 32], 0, 1000), "CLUSTER_FAIL");
     let mut spec = GenesisSpec::demo();
     spec.threshold_m = 2;
     spec.threshold_n = 3;
@@ -1254,26 +1059,14 @@ fn thresholdcp() -> ExitCode {
             InputPayload::Spawn { entity_id: 1, x: Fixed64::ZERO, y: Fixed64::ZERO, hp: 100 },
         ))
         .expect("verify");
-    if let Err(e) = region.submit(spawn, 0) {
-        eprintln!("SUBMIT_FAIL: {:?}", e);
-        return ExitCode::FAILURE;
-    }
-    if let Err(e) = region.advance_to(1) {
-        eprintln!("ADVANCE_FAIL: {:?}", e);
-        return ExitCode::FAILURE;
-    }
+    if let Err(e) = region.submit(spawn, 0) { fail!("SUBMIT_FAIL: {:?}", e); }
+    if let Err(e) = region.advance_to(1) { fail!("ADVANCE_FAIL: {:?}", e); }
     let mut cp = region.make_checkpoint();
     println!("CHECKPOINT_TAG={}", cp.proof.tag());
     println!("UNSIGNED_BEFORE={}", !cp.is_signed());
 
     // 3. 持有者 + 一个候选合签，证明直接写进检查点
-    let holder = match cluster.state().current_holder() {
-        Some(h) => h,
-        None => {
-            eprintln!("NO_HOLDER");
-            return ExitCode::FAILURE;
-        }
-    };
+    let holder = must_some!(cluster.state().current_holder(), "NO_HOLDER");
     let peer = (1..=3)
         .map(|i| cluster.identity_of(i).expect("identity"))
         .find(|pk| *pk != holder)
@@ -1282,10 +1075,7 @@ fn thresholdcp() -> ExitCode {
         cluster.partial_for(&holder, &cp).expect("holder partial"),
         cluster.partial_for(&peer, &cp).expect("peer partial"),
     ];
-    if let Err(e) = cluster.sign_checkpoint(&mut cp, &partials, 1) {
-        eprintln!("SIGN_FAIL: {}", e);
-        return ExitCode::FAILURE;
-    }
+    if let Err(e) = cluster.sign_checkpoint(&mut cp, &partials, 1) { fail!("SIGN_FAIL: {}", e); }
     println!("CHECKPOINT_TAG_AFTER={}", cp.proof.tag());
     println!("PROOF_PARTICIPANTS={}", match &cp.proof {
         CheckpointProof::Bls { participants, .. } => participants.len(),
@@ -1342,8 +1132,7 @@ fn thresholdcp() -> ExitCode {
         || !subfloor_rejected
         || !roundtrip
     {
-        eprintln!("THRESHOLDCP_CHECK_FAILED");
-        return ExitCode::FAILURE;
+        fail!("THRESHOLDCP_CHECK_FAILED");
     }
     println!("THRESHOLDCP_OK");
     ExitCode::SUCCESS
@@ -1372,13 +1161,7 @@ fn challenge() -> ExitCode {
 
     // 1. 诚实检查点必须通过
     let honest = cp_at(3, state.root(), [0u8; 32]);
-    let report = match auditor.audit(&log, &honest) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("AUDIT_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let report = must!(auditor.audit(&log, &honest), "AUDIT_FAIL");
     println!("HONEST_VERDICT={}", report.verdict.label());
 
     // 2. 状态根造假：必须判为 lies，并报出真实根
@@ -1461,8 +1244,7 @@ fn challenge() -> ExitCode {
         || rollback.trusted_height != Some(2)
         || rollback.rejected_height != 3
     {
-        eprintln!("CHALLENGE_CHECK_FAILED");
-        return ExitCode::FAILURE;
+        fail!("CHALLENGE_CHECK_FAILED");
     }
     println!("CHALLENGE_OK");
     ExitCode::SUCCESS
@@ -1488,48 +1270,21 @@ fn p2p(args: &[String]) -> ExitCode {
     // 两个角色默认用不同种子：同种子会得到同一个 PeerId，互相拨号会被当成「拨自己」。
     let default_seed = if role == "send" { "14" } else { "13" };
     let seed_hex = arg_value(args, "--seed").unwrap_or_else(|| default_seed.repeat(32));
-    let seed = match from_hex(&seed_hex).and_then(|b| <[u8; 32]>::try_from(b).ok()) {
-        Some(s) => s,
-        None => {
-            eprintln!("BAD_SEED");
-            return ExitCode::FAILURE;
-        }
-    };
+    let seed = must_some!(from_hex(&seed_hex).and_then(|b| <[u8; 32]>::try_from(b).ok()), "BAD_SEED");
 
     // 两个进程用同一个演示世界：创世与区域都由 demo 固定，不靠参数传递。
     let (log, state, _kernel) = EventLog::demo_scenario();
     let cfg = P2pConfig::new(log.genesis_id, log.region_id);
 
-    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
-        Ok(rt) => rt,
-        Err(e) => {
-            eprintln!("RUNTIME_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let runtime = must!(tokio::runtime::Builder::new_multi_thread().enable_all().build(), "RUNTIME_FAIL");
 
     match role {
         "listen" => runtime.block_on(async move {
             use std::io::Write;
 
-            let mut node = match Node::from_seed(seed, cfg) {
-                Ok(n) => n,
-                Err(e) => {
-                    eprintln!("NODE_FAIL: {}", e);
-                    return ExitCode::FAILURE;
-                }
-            };
-            if let Err(e) = node.subscribe() {
-                eprintln!("SUBSCRIBE_FAIL: {}", e);
-                return ExitCode::FAILURE;
-            }
-            let addr = match node.listen(wrp_p2p::loopback(port)).await {
-                Ok(a) => a,
-                Err(e) => {
-                    eprintln!("LISTEN_FAIL: {}", e);
-                    return ExitCode::FAILURE;
-                }
-            };
+            let mut node = must!(Node::from_seed(seed, cfg), "NODE_FAIL");
+            if let Err(e) = node.subscribe() { fail!("SUBSCRIBE_FAIL: {}", e); }
+            let addr = must!(node.listen(wrp_p2p::loopback(port)).await, "LISTEN_FAIL");
             println!("LISTEN={}", wrp_p2p::with_peer(addr, node.peer_id()));
             let _ = std::io::stdout().flush();
 
@@ -1556,60 +1311,27 @@ fn p2p(args: &[String]) -> ExitCode {
             }
 
             if got_checkpoint.is_none() {
-                eprintln!("NO_CHECKPOINT");
-                return ExitCode::FAILURE;
+                fail!("NO_CHECKPOINT");
             }
             if !got_challenge {
-                eprintln!("NO_CHALLENGE");
-                return ExitCode::FAILURE;
+                fail!("NO_CHALLENGE");
             }
             println!("P2P_RECEIVE_OK");
             ExitCode::SUCCESS
         }),
         "send" => runtime.block_on(async move {
-            let addr_text = match arg_value(args, "--addr") {
-                Some(a) => a,
-                None => {
-                    eprintln!("MISSING_ADDR");
-                    return ExitCode::FAILURE;
-                }
-            };
+            let addr_text = must_some!(arg_value(args, "--addr"), "MISSING_ADDR");
             let addr = match wrp_p2p::parse_addr(&addr_text) {
                 Ok(a) => a,
-                Err(e) => {
-                    eprintln!("BAD_ADDR: {} (input={:?} len={})", e, addr_text, addr_text.len());
-                    return ExitCode::FAILURE;
-                }
+                Err(e) => fail!("BAD_ADDR: {} (input={:?} len={})", e, addr_text, addr_text.len()),
             };
 
-            let mut node = match Node::from_seed(seed, cfg) {
-                Ok(n) => n,
-                Err(e) => {
-                    eprintln!("NODE_FAIL: {}", e);
-                    return ExitCode::FAILURE;
-                }
-            };
-            if let Err(e) = node.subscribe() {
-                eprintln!("SUBSCRIBE_FAIL: {}", e);
-                return ExitCode::FAILURE;
-            }
-            if let Err(e) = node.dial(addr).await {
-                eprintln!("DIAL_FAIL: {}", e);
-                return ExitCode::FAILURE;
-            }
+            let mut node = must!(Node::from_seed(seed, cfg), "NODE_FAIL");
+            if let Err(e) = node.subscribe() { fail!("SUBSCRIBE_FAIL: {}", e); }
+            if let Err(e) = node.dial(addr).await { fail!("DIAL_FAIL: {}", e); }
 
             let height = log.last_tick().unwrap_or(0);
-            let cp = Checkpoint {
-                version: Checkpoint::VERSION,
-                height,
-                genesis_id: log.genesis_id,
-                region_id: log.region_id,
-                state_root: state.root(),
-                event_root: log.event_root_until(height),
-                region_directory_root: [0u8; 32],
-                prev_checkpoint: [0u8; 32],
-                proof: CheckpointProof::Unsigned,
-            };
+            let cp = checkpoint_at(log.genesis_id, log.region_id, height, state.root(), log.event_root_until(height), [0u8; 32]);
             // 让握手与 mesh 成形；gossipsub 的 graft 要等心跳
             node.drive_for(Duration::from_millis(1500)).await;
 
@@ -1622,8 +1344,7 @@ fn p2p(args: &[String]) -> ExitCode {
                 node.drive_for(Duration::from_millis(200)).await;
             }
             if !sent {
-                eprintln!("PUBLISH_FAIL: no peers");
-                return ExitCode::FAILURE;
+                fail!("PUBLISH_FAIL: no peers");
             }
             println!("SENT_CHECKPOINT={}", hex(&cp.hash()));
             node.drive_for(Duration::from_millis(600)).await;
@@ -1644,8 +1365,7 @@ fn p2p(args: &[String]) -> ExitCode {
                 node.drive_for(Duration::from_millis(200)).await;
             }
             if !sent_challenge {
-                eprintln!("PUBLISH_CHALLENGE_FAIL: no peers");
-                return ExitCode::FAILURE;
+                fail!("PUBLISH_CHALLENGE_FAIL: no peers");
             }
             println!("SENT_CHALLENGE={}", hex(&forged.hash()));
             node.drive_for(Duration::from_secs(2)).await;
@@ -1704,24 +1424,11 @@ fn slash() -> ExitCode {
         }];
         state = match log.append_tick(&kernel, &state, &inputs, tick) {
             Ok(s) => s,
-            Err(e) => {
-                eprintln!("APPEND_FAIL: {:?}", e);
-                return ExitCode::FAILURE;
-            }
+            Err(e) => fail!("APPEND_FAIL: {:?}", e),
         };
     }
 
-    let base = Checkpoint {
-        version: Checkpoint::VERSION,
-        height: 3,
-        genesis_id: genesis,
-        region_id: RegionId::from_raw(1),
-        state_root: state.root(),
-        event_root: log.event_root_until(3),
-        region_directory_root: [0u8; 32],
-        prev_checkpoint: [0u8; 32],
-        proof: CheckpointProof::Unsigned,
-    };
+    let base = checkpoint_at(genesis, RegionId::from_raw(1), 3, state.root(), log.event_root_until(3), [0u8; 32]);
 
     // 诚实检查点（签名者 = honest）
     let mut honest_cp = base.clone();
@@ -1736,18 +1443,11 @@ fn slash() -> ExitCode {
     let mut unsigned_cp = base.clone();
     unsigned_cp.state_root = [0xbb; 32];
 
-    let mut settlement = match Settlement::new(spec.clone(), IdentityMap::new(), SlashPolicy::default()) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("SETTLE_INIT_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let mut settlement = must!(Settlement::new(spec.clone(), IdentityMap::new(), SlashPolicy::default()), "SETTLE_INIT_FAIL");
     if settlement.deposit(rogue_signer.public_key(), STAKE).is_err()
         || settlement.deposit(honest_signer.public_key(), STAKE).is_err()
     {
-        eprintln!("DEPOSIT_FAIL");
-        return ExitCode::FAILURE;
+        fail!("DEPOSIT_FAIL");
     }
 
     // 裁决结果用紧凑名字输出：数组形式的 Debug 既不可读，也没法做稳定断言。
@@ -1781,47 +1481,26 @@ fn slash() -> ExitCode {
     println!("SLASH_RATIO_BPS={}", settlement.ledger().policy().slash_bps);
 
     // ---- 1. 诚实检查点：谁都不罚 ----------------------------------------
-    let (r1, _) = match settlement.handle(&Challenge::new(&honest_cp, &log), &kernel) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("ADJUDICATE_FAIL: {:?}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let (r1, _) = must!(debug settlement.handle(&Challenge::new(&honest_cp, &log), &kernel), "ADJUDICATE_FAIL");
     println!("HONEST_VERDICT={}", verdict_name(&r1.verdict));
     println!("HONEST_ATTRIBUTION={}", attribution_name(&r1.attribution));
     println!("HONEST_BALANCE_AFTER={}", settlement.ledger().balance(&honest_signer.public_key()));
 
     // ---- 2. 签名过的假检查点：罚签名者 ----------------------------------
     let rogue_challenge = Challenge::new(&rogue_cp, &log);
-    let (r2, o2) = match settlement.handle(&rogue_challenge, &kernel) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("ADJUDICATE_FAIL: {:?}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let (r2, o2) = must!(debug settlement.handle(&rogue_challenge, &kernel), "ADJUDICATE_FAIL");
     println!("ROGUE_VERDICT={}", verdict_name(&r2.verdict));
     println!("ROGUE_ATTRIBUTION_IS_FRAUD={}", matches!(r2.attribution, Attribution::Fraud { .. }));
     let taken = match o2 {
         SlashOutcome::Applied { taken, .. } => taken,
-        other => {
-            eprintln!("EXPECTED_APPLIED: {:?}", other);
-            return ExitCode::FAILURE;
-        }
+        other => fail!("EXPECTED_APPLIED: {:?}", other),
     };
     println!("ROGUE_SLASHED={}", taken);
     println!("ROGUE_BALANCE_AFTER={}", settlement.ledger().balance(&rogue_signer.public_key()));
     println!("HONEST_BALANCE_UNTOUCHED={}", settlement.ledger().balance(&honest_signer.public_key()) == STAKE);
 
     // ---- 3. 重复提交同一份证据：不重扣 ----------------------------------
-    let (_, o3) = match settlement.handle(&rogue_challenge, &kernel) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("ADJUDICATE_FAIL: {:?}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let (_, o3) = must!(debug settlement.handle(&rogue_challenge, &kernel), "ADJUDICATE_FAIL");
     let double_rejected = matches!(o3, SlashOutcome::AlreadySettled { .. });
     println!("DOUBLE_SUBMIT_REJECTED={}", double_rejected);
     println!(
@@ -1846,20 +1525,11 @@ fn slash() -> ExitCode {
         }];
         alt_state = match alt.append_tick(&kernel, &alt_state, &inputs, tick) {
             Ok(s) => s,
-            Err(e) => {
-                eprintln!("APPEND_FAIL: {:?}", e);
-                return ExitCode::FAILURE;
-            }
+            Err(e) => fail!("APPEND_FAIL: {:?}", e),
         };
     }
     let framing = Challenge { checkpoint: honest_cp.clone(), log: alt.encode() };
-    let (r4, o4) = match settlement.handle(&framing, &kernel) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("ADJUDICATE_FAIL: {:?}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let (r4, o4) = must!(debug settlement.handle(&framing, &kernel), "ADJUDICATE_FAIL");
     println!("FRAMING_VERDICT={}", verdict_name(&r4.verdict));
     println!("FRAMING_NO_SLASH={}", matches!(o4, SlashOutcome::NothingToTake { .. }));
     println!(
@@ -1868,13 +1538,7 @@ fn slash() -> ExitCode {
     );
 
     // ---- 5. 未签名：没有责任人 ------------------------------------------
-    let (r5, o5) = match settlement.handle(&Challenge::new(&unsigned_cp, &log), &kernel) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("ADJUDICATE_FAIL: {:?}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let (r5, o5) = must!(debug settlement.handle(&Challenge::new(&unsigned_cp, &log), &kernel), "ADJUDICATE_FAIL");
     println!(
         "UNSIGNED_ATTRIBUTION={}",
         matches!(r5.attribution, Attribution::Unattributable(Unattributable::Unsigned))
@@ -1894,23 +1558,14 @@ fn slash() -> ExitCode {
         second: ds_second,
     };
 
-    let (ds_ruling, ds_outcome) = match settlement.handle_double_sign(&proof) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("DOUBLE_SIGN_INVALID: {:?}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let (ds_ruling, ds_outcome) = must!(debug settlement.handle_double_sign(&proof), "DOUBLE_SIGN_INVALID");
     println!(
         "DOUBLE_SIGN_ATTRIBUTION={}",
         attribution_name(&ds_ruling.attribution)
     );
     let ds_taken = match ds_outcome {
         SlashOutcome::Applied { taken, .. } => taken,
-        other => {
-            eprintln!("EXPECTED_DOUBLE_SIGN_APPLIED: {:?}", other);
-            return ExitCode::FAILURE;
-        }
+        other => fail!("EXPECTED_DOUBLE_SIGN_APPLIED: {:?}", other),
     };
     println!("DOUBLE_SIGN_SLASHED={}", ds_taken);
     println!(
@@ -1923,10 +1578,7 @@ fn slash() -> ExitCode {
     // ---- 7. 持久化：重启后账本与去重表都要还在 ----------------------------
     let mut path = std::env::temp_dir();
     path.push(format!("wrp-slash-{}.ledger", std::process::id()));
-    if let Err(e) = settlement.ledger().save(&path) {
-        eprintln!("LEDGER_SAVE_FAIL: {}", e);
-        return ExitCode::FAILURE;
-    }
+    if let Err(e) = settlement.ledger().save(&path) { fail!("LEDGER_SAVE_FAIL: {}", e); }
     let reloaded = match wrp_settle::Ledger::load(&path) {
         Ok(l) => l,
         Err(e) => {
@@ -1960,8 +1612,7 @@ fn slash() -> ExitCode {
         && reloaded_double_rejected
         && reloaded.balance(&rogue_signer.public_key()) == 250;
     if !ok {
-        eprintln!("SLASH_CHECK_FAILED");
-        return ExitCode::FAILURE;
+        fail!("SLASH_CHECK_FAILED");
     }
     println!("SLASH_OK");
     ExitCode::SUCCESS
@@ -2001,34 +1652,13 @@ fn hotregion() -> ExitCode {
     let bob = InputSigner::from_passphrase("bob", genesis);
     let carol = InputSigner::from_passphrase("carol", genesis);
 
-    let a = match world.join(alice.public_key(), (Fixed64(10i64 << 32), Fixed64(10i64 << 32))) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("JOIN_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
-    let _b = match world.join(bob.public_key(), (Fixed64(20i64 << 32), Fixed64(20i64 << 32))) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("JOIN_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
-    if let Err(e) = world.advance() {
-        eprintln!("ADVANCE_FAIL: {}", e);
-        return ExitCode::FAILURE;
-    }
+    let a = must!(world.join(alice.public_key(), (Fixed64(10i64 << 32), Fixed64(10i64 << 32))), "JOIN_FAIL");
+    let _b = must!(world.join(bob.public_key(), (Fixed64(20i64 << 32), Fixed64(20i64 << 32))), "JOIN_FAIL");
+    if let Err(e) = world.advance() { fail!("ADVANCE_FAIL: {}", e); }
     println!("PARENT_REGION={}", a.region);
     println!("ENTITIES_BEFORE={}", world.active_region_state(a.region).map(|s| s.len()).unwrap_or(0));
 
-    let receipt = match world.split_region(a.region, Axis::X) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("SPLIT_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let receipt = must!(world.split_region(a.region, Axis::X), "SPLIT_FAIL");
     println!("CHILD_REGION={}", receipt.high);
     println!("CHILD_IS_CHILD_KIND={}", receipt.high.is_child());
     println!("MOVED_PLAYERS={}", receipt.moved_players);
@@ -2043,8 +1673,7 @@ fn hotregion() -> ExitCode {
     let mut auditable = true;
     for region in [receipt.parent, receipt.high] {
         let Some((log, root)) = world.region_log_and_root(region) else {
-            eprintln!("REGION_MISSING: {}", region);
-            return ExitCode::FAILURE;
+            fail!("REGION_MISSING: {}", region);
         };
         let height = log.last_tick().unwrap_or(0);
         match log.replay(&*kernel, &State::empty(), height) {
@@ -2055,19 +1684,12 @@ fn hotregion() -> ExitCode {
     println!("BOTH_HALVES_AUDITABLE={}", auditable);
 
     // 路由：新玩家在高半边落地必须进子区域
-    let joined = match world.join(carol.public_key(), (Fixed64(90i64 << 32), Fixed64(90i64 << 32))) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("JOIN_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let joined = must!(world.join(carol.public_key(), (Fixed64(90i64 << 32), Fixed64(90i64 << 32))), "JOIN_FAIL");
     println!("NEW_PLAYER_REGION={}", joined.region);
     println!("NEW_PLAYER_IN_CHILD={}", joined.region == receipt.high);
 
     if parent_len + child_len != 2 || !auditable || joined.region != receipt.high {
-        eprintln!("HOTREGION_CHECK_FAILED");
-        return ExitCode::FAILURE;
+        fail!("HOTREGION_CHECK_FAILED");
     }
     println!("HOTREGION_OK");
     ExitCode::SUCCESS
@@ -2105,51 +1727,18 @@ fn coalesce() -> ExitCode {
 
     let alice = InputSigner::from_passphrase("alice", genesis);
     let bob = InputSigner::from_passphrase("bob", genesis);
-    let a = match world.join(alice.public_key(), (Fixed64(10i64 << 32), Fixed64(10i64 << 32))) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("JOIN_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
-    let _ = match world.join(bob.public_key(), (Fixed64(20i64 << 32), Fixed64(20i64 << 32))) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("JOIN_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
-    if let Err(e) = world.advance() {
-        eprintln!("ADVANCE_FAIL: {}", e);
-        return ExitCode::FAILURE;
-    }
+    let a = must!(world.join(alice.public_key(), (Fixed64(10i64 << 32), Fixed64(10i64 << 32))), "JOIN_FAIL");
+    let _ = must!(world.join(bob.public_key(), (Fixed64(20i64 << 32), Fixed64(20i64 << 32))), "JOIN_FAIL");
+    if let Err(e) = world.advance() { fail!("ADVANCE_FAIL: {}", e); }
 
-    let before = match world.region_root(a.region) {
-        Some(r) => r,
-        None => {
-            eprintln!("ROOT_MISSING");
-            return ExitCode::FAILURE;
-        }
-    };
+    let before = must_some!(world.region_root(a.region), "ROOT_MISSING");
     println!("ROOT_BEFORE={}", hex(&before));
 
-    let split = match world.split_region(a.region, Axis::X) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("SPLIT_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let split = must!(world.split_region(a.region, Axis::X), "SPLIT_FAIL");
     println!("CHILD_REGION={}", split.high);
     println!("SPLIT_ENTITIES={}", world.active_region_state(split.high).map(|s| s.len()).unwrap_or(0));
 
-    let merged = match world.merge_region(a.region) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("MERGE_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let merged = must!(world.merge_region(a.region), "MERGE_FAIL");
     println!("MERGED_ENTITIES={}", merged.entities);
     println!("REPLAYED_EVENTS={}", merged.replayed_events);
     println!("CHILD_ARCHIVED={}", world.archived_regions().contains(&split.high));
@@ -2175,8 +1764,7 @@ fn coalesce() -> ExitCode {
     );
 
     if after != before || !auditable || !world.archived_regions().contains(&split.high) {
-        eprintln!("COALESCE_CHECK_FAILED");
-        return ExitCode::FAILURE;
+        fail!("COALESCE_CHECK_FAILED");
     }
     println!("COALESCE_OK");
     ExitCode::SUCCESS
@@ -2195,13 +1783,7 @@ fn delegate() -> ExitCode {
     const WORLD_IDS: [[u8; 32]; 3] = [[0x21; 32], [0x22; 32], [0x23; 32]];
 
     // 1. 世界根：3 个成员、2-of-3
-    let cluster = match RootCluster::bootstrap(&WORLD_IDS, 2, [0x5a; 32], 0, 1_000) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("BOOTSTRAP_FAIL: {:?}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let cluster = must!(debug RootCluster::bootstrap(&WORLD_IDS, 2, [0x5a; 32], 0, 1_000), "BOOTSTRAP_FAIL");
     let world_key = cluster.public_key().0;
 
     // 2. 创世锚定世界根公钥——没有这一步，任何人都能自带一套钥匙自称世界根
@@ -2212,13 +1794,7 @@ fn delegate() -> ExitCode {
     let genesis = spec.id();
 
     // 3. 区域组根：另一个 2-of-3 门限
-    let group = match setup(2, 3, [0x6b; 32]) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("GROUP_SETUP_FAIL: {:?}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let group = must!(debug setup(2, 3, [0x6b; 32]), "GROUP_SETUP_FAIL");
 
     // 4. 世界根授权：1、2 号区域，窗口 [10, 100]
     let delegation = match Delegation::new(
@@ -2231,26 +1807,14 @@ fn delegate() -> ExitCode {
         100,
     ) {
         Ok(d) => d,
-        Err(e) => {
-            eprintln!("DELEGATION_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
+        Err(e) => fail!("DELEGATION_FAIL: {}", e),
     };
 
-    let holder = match cluster.current_holder() {
-        Some(h) => h,
-        None => {
-            eprintln!("NO_HOLDER");
-            return ExitCode::FAILURE;
-        }
-    };
+    let holder = must_some!(cluster.current_holder(), "NO_HOLDER");
     let subject = delegation.signing_subject();
     let mut partials = match cluster.partial_for_subject(&holder, &subject) {
         Ok(p) => vec![p],
-        Err(e) => {
-            eprintln!("PARTIAL_FAIL: {:?}", e);
-            return ExitCode::FAILURE;
-        }
+        Err(e) => fail!("PARTIAL_FAIL: {:?}", e),
     };
     // 再找一位成员合签（不能与持有者重复）
     for index in 1..=3u16 {
@@ -2264,13 +1828,7 @@ fn delegate() -> ExitCode {
             }
         }
     }
-    let attestation = match cluster.authorize_delegation(&delegation, &partials, 0) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("AUTHORIZE_FAIL: {:?}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let attestation = must!(debug cluster.authorize_delegation(&delegation, &partials, 0), "AUTHORIZE_FAIL");
 
     println!("WORLD_KEY={}", hex(&world_key));
     println!("DELEGATE_KEY={}", hex(&group.public_key.0));
@@ -2280,17 +1838,7 @@ fn delegate() -> ExitCode {
 
     // 5. 组根签一份区域检查点
     let sign_with_group = |region: u64, root: [u8; 32]| -> Checkpoint {
-        let mut cp = Checkpoint {
-            version: Checkpoint::VERSION,
-            height: 50,
-            genesis_id: genesis,
-            region_id: RegionId::from_raw(region),
-            state_root: root,
-            event_root: [0u8; 32],
-            region_directory_root: [0u8; 32],
-            prev_checkpoint: [0u8; 32],
-            proof: CheckpointProof::Unsigned,
-        };
+        let mut cp = checkpoint_at(genesis, RegionId::from_raw(region), 50, root, [0u8; 32], [0u8; 32]);
         let subject = cp.signing_subject();
         let mut parts = Vec::new();
         for index in [1u16, 3] {
@@ -2383,29 +1931,14 @@ fn refresh() -> ExitCode {
     use wrp_threshold::{aggregate, partial_sign, setup, verify};
 
     // ---- 1. 门限层：公钥不变、份额全换 --------------------------------
-    let original = match setup(2, 3, [0x71; 32]) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("SETUP_FAIL: {:?}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let original = must!(debug setup(2, 3, [0x71; 32]), "SETUP_FAIL");
     let world_key = original.public_key;
 
     let deals = match (deal(1, 2, 3, [0x72; 32]), deal(2, 2, 3, [0x73; 32])) {
         (Ok(a), Ok(b)) => vec![a, b],
-        _ => {
-            eprintln!("DEAL_FAIL");
-            return ExitCode::FAILURE;
-        }
+        _ => fail!("DEAL_FAIL"),
     };
-    let refreshed = match apply_refresh(&original.shares, &deals, 2, 3) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("REFRESH_FAIL: {:?}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let refreshed = must!(debug apply_refresh(&original.shares, &deals, 2, 3), "REFRESH_FAIL");
 
     println!("PUBLIC_KEY_BEFORE={}", hex(&world_key.0));
     println!("PUBLIC_KEY_AFTER={}", hex(&refreshed.public_key.0));
@@ -2461,24 +1994,11 @@ fn refresh() -> ExitCode {
         1_000,
     ) {
         Ok(c) => c,
-        Err(e) => {
-            eprintln!("BOOTSTRAP_FAIL: {:?}", e);
-            return ExitCode::FAILURE;
-        }
+        Err(e) => fail!("BOOTSTRAP_FAIL: {:?}", e),
     };
     let holder = cluster.current_holder();
 
-    let mut cp = Checkpoint {
-        version: Checkpoint::VERSION,
-        height: 7,
-        genesis_id: GenesisSpec::demo().id(),
-        region_id: RegionId::from_raw(1),
-        state_root: [0x33; 32],
-        event_root: [0u8; 32],
-        region_directory_root: [0u8; 32],
-        prev_checkpoint: [0u8; 32],
-        proof: CheckpointProof::Unsigned,
-    };
+    let mut cp = checkpoint_at(GenesisSpec::demo().id(), RegionId::from_raw(1), 7, [0x33; 32], [0u8; 32], [0u8; 32]);
     let cp_subject = cp.signing_subject();
     let mut stale = Vec::new();
     for index in 1..=3u16 {
@@ -2489,17 +2009,8 @@ fn refresh() -> ExitCode {
         }
     }
 
-    let only_one = match cluster.refresh_deal(1, [0x85; 32]) {
-        Ok(d) => d,
-        Err(e) => {
-            eprintln!("CLUSTER_DEAL_FAIL: {:?}", e);
-            return ExitCode::FAILURE;
-        }
-    };
-    if let Err(e) = cluster.refresh_shares(&[only_one]) {
-        eprintln!("CLUSTER_REFRESH_FAIL: {:?}", e);
-        return ExitCode::FAILURE;
-    }
+    let only_one = must!(debug cluster.refresh_deal(1, [0x85; 32]), "CLUSTER_DEAL_FAIL");
+    if let Err(e) = cluster.refresh_shares(&[only_one]) { fail!("CLUSTER_REFRESH_FAIL: {:?}", e); }
 
     let stale_rejected = matches!(
         cluster.sign_checkpoint(&mut cp, &stale, 10),
@@ -2515,8 +2026,7 @@ fn refresh() -> ExitCode {
         && stale_rejected
         && cluster.current_holder() == holder;
     if !ok {
-        eprintln!("REFRESH_CHECK_FAILED");
-        return ExitCode::FAILURE;
+        fail!("REFRESH_CHECK_FAILED");
     }
     println!("REFRESH_OK");
     ExitCode::SUCCESS
@@ -2558,32 +2068,11 @@ fn metrics() -> ExitCode {
 
     let alice = InputSigner::from_passphrase("alice", genesis);
     let bob = InputSigner::from_passphrase("bob", genesis);
-    let a = match world.join(alice.public_key(), (Fixed64(10i64 << 32), Fixed64(10i64 << 32))) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("JOIN_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
-    if let Err(e) = world.join(bob.public_key(), (Fixed64(20i64 << 32), Fixed64(20i64 << 32))) {
-        eprintln!("JOIN_FAIL: {}", e);
-        return ExitCode::FAILURE;
-    }
-    if let Err(e) = world.advance() {
-        eprintln!("ADVANCE_FAIL: {}", e);
-        return ExitCode::FAILURE;
-    }
-    let split = match world.split_region(a.region, Axis::X) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("SPLIT_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
-    if let Err(e) = world.merge_region(a.region) {
-        eprintln!("MERGE_FAIL: {}", e);
-        return ExitCode::FAILURE;
-    }
+    let a = must!(world.join(alice.public_key(), (Fixed64(10i64 << 32), Fixed64(10i64 << 32))), "JOIN_FAIL");
+    if let Err(e) = world.join(bob.public_key(), (Fixed64(20i64 << 32), Fixed64(20i64 << 32))) { fail!("JOIN_FAIL: {}", e); }
+    if let Err(e) = world.advance() { fail!("ADVANCE_FAIL: {}", e); }
+    let split = must!(world.split_region(a.region, Axis::X), "SPLIT_FAIL");
+    if let Err(e) = world.merge_region(a.region) { fail!("MERGE_FAIL: {}", e); }
     println!("WORLD_CHILD_REGION={}", split.high);
 
     // ---- 2. 审计：一份诚实、一份说谎 --------------------------------
@@ -2591,22 +2080,11 @@ fn metrics() -> ExitCode {
     let audit_kernel = ReferenceKernel::new(log.genesis_id, 50_000_000);
     let auditor = Auditor::new(log.genesis_id, &audit_kernel).with_metrics(&registry);
     let last = log.last_tick().unwrap_or(0);
-    let honest = Checkpoint {
-        version: Checkpoint::VERSION,
-        height: last,
-        genesis_id: log.genesis_id,
-        region_id: log.region_id,
-        state_root: state.root(),
-        event_root: log.event_root_until(last),
-        region_directory_root: [0u8; 32],
-        prev_checkpoint: [0u8; 32],
-        proof: CheckpointProof::Unsigned,
-    };
+    let honest = checkpoint_at(log.genesis_id, log.region_id, last, state.root(), log.event_root_until(last), [0u8; 32]);
     let mut lying = honest.clone();
     lying.state_root = [0xde; 32];
     if auditor.audit(&log, &honest).is_err() || auditor.audit(&log, &lying).is_err() {
-        eprintln!("AUDIT_FAIL");
-        return ExitCode::FAILURE;
+        fail!("AUDIT_FAIL");
     }
     println!("AUDIT_DONE=true");
 
@@ -2636,49 +2114,24 @@ fn metrics() -> ExitCode {
         }];
         st = match settle_log.append_tick(&settle_kernel, &st, &inputs, tick) {
             Ok(s) => s,
-            Err(e) => {
-                eprintln!("APPEND_FAIL: {:?}", e);
-                return ExitCode::FAILURE;
-            }
+            Err(e) => fail!("APPEND_FAIL: {:?}", e),
         };
     }
-    let mut rogue_cp = Checkpoint {
-        version: Checkpoint::VERSION,
-        height: 3,
-        genesis_id: settle_genesis,
-        region_id: RegionId::from_raw(1),
-        state_root: [0xaa; 32],
-        event_root: settle_log.event_root_until(3),
-        region_directory_root: [0u8; 32],
-        prev_checkpoint: [0u8; 32],
-        proof: CheckpointProof::Unsigned,
-    };
+    let mut rogue_cp = checkpoint_at(settle_genesis, RegionId::from_raw(1), 3, [0xaa; 32], settle_log.event_root_until(3), [0u8; 32]);
     rogue_signer.sign_checkpoint(&mut rogue_cp);
 
     let mut settlement =
         match Settlement::new(settle_spec.clone(), IdentityMap::new(), SlashPolicy::default()) {
             Ok(s) => s,
-            Err(e) => {
-                eprintln!("SETTLE_INIT_FAIL: {}", e);
-                return ExitCode::FAILURE;
-            }
+            Err(e) => fail!("SETTLE_INIT_FAIL: {}", e),
         };
-    if let Err(e) = settlement.deposit(rogue_signer.public_key(), 1_000) {
-        eprintln!("DEPOSIT_FAIL: {}", e);
-        return ExitCode::FAILURE;
-    }
+    if let Err(e) = settlement.deposit(rogue_signer.public_key(), 1_000) { fail!("DEPOSIT_FAIL: {}", e); }
     settlement.attach_metrics(&registry);
     let _ = settlement.handle(&Challenge::new(&rogue_cp, &settle_log), &settle_kernel);
     println!("SLASH_DONE=true");
 
     // ---- 4. 传输：两节点刷屏 ----------------------------------------
-    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
-        Ok(rt) => rt,
-        Err(e) => {
-            eprintln!("RUNTIME_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let runtime = must!(tokio::runtime::Builder::new_multi_thread().enable_all().build(), "RUNTIME_FAIL");
 
     let p2p_ok = runtime.block_on(async {
         use wrp_p2p::{Config as P2pConfig, Message as P2pMessage, Node, RateLimits};
@@ -2721,17 +2174,7 @@ fn metrics() -> ExitCode {
         );
 
         for i in 0..20u8 {
-            let cp = Checkpoint {
-                version: Checkpoint::VERSION,
-                height: 1,
-                genesis_id: plog.genesis_id,
-                region_id: RegionId::from_raw(1),
-                state_root: [i; 32],
-                event_root: plog.event_root_until(1),
-                region_directory_root: [0u8; 32],
-                prev_checkpoint: [0u8; 32],
-                proof: CheckpointProof::Unsigned,
-            };
+            let cp = checkpoint_at(plog.genesis_id, RegionId::from_raw(1), 1, [i; 32], plog.event_root_until(1), [0u8; 32]);
             let _ = attacker.publish(&P2pMessage::Checkpoint(cp));
             let _ = tokio::join!(
                 attacker.drive_events_for(Duration::from_millis(60)),
@@ -2741,8 +2184,7 @@ fn metrics() -> ExitCode {
         true
     });
     if !p2p_ok {
-        eprintln!("P2P_FAIL");
-        return ExitCode::FAILURE;
+        fail!("P2P_FAIL");
     }
 
     // ---- 5. 导出 ----------------------------------------------------
@@ -2795,8 +2237,7 @@ fn metrics() -> ExitCode {
     }
     println!("P99_AUDIT_US={}", p99_audit);
     if !ok {
-        eprintln!("METRICS_CHECK_FAILED");
-        return ExitCode::FAILURE;
+        fail!("METRICS_CHECK_FAILED");
     }
     println!("METRICS_OK");
     ExitCode::SUCCESS
@@ -2822,59 +2263,23 @@ fn flood() -> ExitCode {
         .with_heartbeat(Duration::from_millis(100))
         .with_limits(limits);
 
-    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
-        Ok(rt) => rt,
-        Err(e) => {
-            eprintln!("RUNTIME_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let runtime = must!(tokio::runtime::Builder::new_multi_thread().enable_all().build(), "RUNTIME_FAIL");
 
     runtime.block_on(async move {
         let last = log.last_tick().unwrap_or(0);
-        let cp_at = |height: u64| Checkpoint {
-            version: Checkpoint::VERSION,
-            height,
-            genesis_id: log.genesis_id,
-            region_id: log.region_id,
-            state_root: [0x5a; 32],
-            event_root: log.event_root_until(last),
-            region_directory_root: [0u8; 32],
-            prev_checkpoint: [0u8; 32],
-            proof: CheckpointProof::Unsigned,
-        };
+        let cp_at = |height: u64| checkpoint_at(log.genesis_id, log.region_id, height, [0x5a; 32], log.event_root_until(last), [0u8; 32]);
 
-        let mut victim = match Node::from_seed([0x61; 32], cfg) {
-            Ok(n) => n,
-            Err(e) => {
-                eprintln!("NODE_FAIL: {}", e);
-                return ExitCode::FAILURE;
-            }
-        };
-        let mut attacker = match Node::from_seed([0x62; 32], cfg) {
-            Ok(n) => n,
-            Err(e) => {
-                eprintln!("NODE_FAIL: {}", e);
-                return ExitCode::FAILURE;
-            }
-        };
+        let mut victim = must!(Node::from_seed([0x61; 32], cfg), "NODE_FAIL");
+        let mut attacker = must!(Node::from_seed([0x62; 32], cfg), "NODE_FAIL");
         if victim.subscribe().is_err() || attacker.subscribe().is_err() {
-            eprintln!("SUBSCRIBE_FAIL");
-            return ExitCode::FAILURE;
+            fail!("SUBSCRIBE_FAIL");
         }
-        let addr = match victim.listen(wrp_p2p::loopback(0)).await {
-            Ok(a) => a,
-            Err(e) => {
-                eprintln!("LISTEN_FAIL: {}", e);
-                return ExitCode::FAILURE;
-            }
-        };
+        let addr = must!(victim.listen(wrp_p2p::loopback(0)).await, "LISTEN_FAIL");
         if let Err(e) = attacker
             .dial(wrp_p2p::with_peer(addr.clone(), victim.peer_id()))
             .await
         {
-            eprintln!("DIAL_FAIL: {}", e);
-            return ExitCode::FAILURE;
+            fail!("DIAL_FAIL: {}", e);
         }
         let _ = tokio::join!(
             attacker.drive_for(Duration::from_millis(600)),
@@ -2939,23 +2344,15 @@ fn flood() -> ExitCode {
         println!("VICTIM_DISCONNECTED_UNDER_SUSTAINED={}", disconnected);
 
         // ---- 阶段 3：新来的正常节点必须照常送达 --------------------------------
-        let mut honest = match Node::from_seed([0x63; 32], cfg) {
-            Ok(n) => n,
-            Err(e) => {
-                eprintln!("NODE_FAIL: {}", e);
-                return ExitCode::FAILURE;
-            }
-        };
+        let mut honest = must!(Node::from_seed([0x63; 32], cfg), "NODE_FAIL");
         if honest.subscribe().is_err() {
-            eprintln!("SUBSCRIBE_FAIL");
-            return ExitCode::FAILURE;
+            fail!("SUBSCRIBE_FAIL");
         }
         if let Err(e) = honest
             .dial(wrp_p2p::with_peer(addr, victim.peer_id()))
             .await
         {
-            eprintln!("DIAL_FAIL: {}", e);
-            return ExitCode::FAILURE;
+            fail!("DIAL_FAIL: {}", e);
         }
         let _ = tokio::join!(
             honest.drive_for(Duration::from_millis(600)),
@@ -2990,8 +2387,7 @@ fn flood() -> ExitCode {
         println!("FLOOD_REPORTED={}", reported);
 
         if !capped || !reported || !honest_delivered {
-            eprintln!("FLOOD_CHECK_FAILED");
-            return ExitCode::FAILURE;
+            fail!("FLOOD_CHECK_FAILED");
         }
         println!("FLOOD_OK");
         ExitCode::SUCCESS
@@ -3010,66 +2406,24 @@ fn watch() -> ExitCode {
     let cfg = P2pConfig::new(log.genesis_id, log.region_id)
         .with_heartbeat(Duration::from_millis(100));
 
-    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
-        Ok(rt) => rt,
-        Err(e) => {
-            eprintln!("RUNTIME_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let runtime = must!(tokio::runtime::Builder::new_multi_thread().enable_all().build(), "RUNTIME_FAIL");
 
     runtime.block_on(async move {
-        let cp_at = |height: u64, root: [u8; 32], prev: [u8; 32]| Checkpoint {
-            version: Checkpoint::VERSION,
-            height,
-            genesis_id: log.genesis_id,
-            region_id: log.region_id,
-            state_root: root,
-            event_root: log.event_root_until(height),
-            region_directory_root: [0u8; 32],
-            prev_checkpoint: prev,
-            proof: CheckpointProof::Unsigned,
-        };
+        let cp_at = |height: u64, root: [u8; 32], prev: [u8; 32]| checkpoint_at(log.genesis_id, log.region_id, height, root, log.event_root_until(height), prev);
 
-        let mut observer = match Observer::new(&kernel, log.clone()) {
-            Some(o) => o,
-            None => {
-                eprintln!("OBSERVER_INIT_FAIL");
-                return ExitCode::FAILURE;
-            }
-        };
+        let mut observer = must_some!(Observer::new(&kernel, log.clone()), "OBSERVER_INIT_FAIL");
 
-        let mut watcher = match Node::from_seed([0x31; 32], cfg) {
-            Ok(n) => n,
-            Err(e) => {
-                eprintln!("NODE_FAIL: {}", e);
-                return ExitCode::FAILURE;
-            }
-        };
-        let mut publisher = match Node::from_seed([0x32; 32], cfg) {
-            Ok(n) => n,
-            Err(e) => {
-                eprintln!("NODE_FAIL: {}", e);
-                return ExitCode::FAILURE;
-            }
-        };
+        let mut watcher = must!(Node::from_seed([0x31; 32], cfg), "NODE_FAIL");
+        let mut publisher = must!(Node::from_seed([0x32; 32], cfg), "NODE_FAIL");
         if watcher.subscribe().is_err() || publisher.subscribe().is_err() {
-            eprintln!("SUBSCRIBE_FAIL");
-            return ExitCode::FAILURE;
+            fail!("SUBSCRIBE_FAIL");
         }
-        let addr = match watcher.listen(wrp_p2p::loopback(0)).await {
-            Ok(a) => a,
-            Err(e) => {
-                eprintln!("LISTEN_FAIL: {}", e);
-                return ExitCode::FAILURE;
-            }
-        };
+        let addr = must!(watcher.listen(wrp_p2p::loopback(0)).await, "LISTEN_FAIL");
         if let Err(e) = publisher
             .dial(wrp_p2p::with_peer(addr, watcher.peer_id()))
             .await
         {
-            eprintln!("DIAL_FAIL: {}", e);
-            return ExitCode::FAILURE;
+            fail!("DIAL_FAIL: {}", e);
         }
         // 握手 + 订阅传播 + mesh 成形。此刻还没有业务消息，丢弃是安全的。
         let _ = tokio::join!(
@@ -3085,13 +2439,7 @@ fn watch() -> ExitCode {
                 .unwrap_or_else(|| "none".to_string())
         );
 
-        let s1 = match log.replay(&kernel, &State::empty(), 1) {
-            Ok(s) => s,
-            Err(e) => {
-                eprintln!("REPLAY_FAIL: {:?}", e);
-                return ExitCode::FAILURE;
-            }
-        };
+        let s1 = must!(debug log.replay(&kernel, &State::empty(), 1), "REPLAY_FAIL");
 
         // ---- 阶段 1：诚实检查点建立可信基线 ----------------------------------
         // 注意：这段必须「边收边判」，不能先 drive_for 再去看历史——
@@ -3104,8 +2452,7 @@ fn watch() -> ExitCode {
         )
         .await
         {
-            eprintln!("PUBLISH_HONEST_FAIL");
-            return ExitCode::FAILURE;
+            fail!("PUBLISH_HONEST_FAIL");
         }
 
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
@@ -3123,8 +2470,7 @@ fn watch() -> ExitCode {
             }
         }
         if observer.trusted_height() != Some(1) {
-            eprintln!("OBSERVER_TRUST_NOT_ESTABLISHED");
-            return ExitCode::FAILURE;
+            fail!("OBSERVER_TRUST_NOT_ESTABLISHED");
         }
 
         // ---- 阶段 2：伪造状态根 → 审计 → 广播证据 ----------------------------
@@ -3138,8 +2484,7 @@ fn watch() -> ExitCode {
         )
         .await
         {
-            eprintln!("PUBLISH_FORGED_FAIL");
-            return ExitCode::FAILURE;
+            fail!("PUBLISH_FORGED_FAIL");
         }
 
         let mut fraud = false;
@@ -3201,8 +2546,7 @@ fn watch() -> ExitCode {
         println!("ROLLBACK_TRUSTED={}", observer.trusted_height().unwrap_or(0));
 
         if !fraud || !evidence_sent || !reverified || observer.trusted_height() != Some(1) {
-            eprintln!("WATCH_CHECK_FAILED");
-            return ExitCode::FAILURE;
+            fail!("WATCH_CHECK_FAILED");
         }
         println!("WATCH_OK");
         ExitCode::SUCCESS
@@ -3238,20 +2582,8 @@ fn da() -> ExitCode {
     let root = std::env::temp_dir().join(format!("wrp-da-cli-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
 
-    let config = match DaConfig::new(3, 2) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("DA_CONFIG_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
-    let store = match ReplicaStore::open(&root, config) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("DA_OPEN_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let config = must!(DaConfig::new(3, 2), "DA_CONFIG_FAIL");
+    let store = must!(ReplicaStore::open(&root, config), "DA_OPEN_FAIL");
     println!("REPLICAS={}", config.replicas);
     println!("REQUIRED={}", config.required);
 
@@ -3259,24 +2591,8 @@ fn da() -> ExitCode {
     let mut prev = [0u8; 32];
     let mut bundles = Vec::new();
     for height in 1..=3u64 {
-        let s = match log.replay(&kernel, &State::empty(), height) {
-            Ok(s) => s,
-            Err(e) => {
-                eprintln!("REPLAY_FAIL: {:?}", e);
-                return ExitCode::FAILURE;
-            }
-        };
-        let cp = Checkpoint {
-            version: Checkpoint::VERSION,
-            height,
-            genesis_id: log.genesis_id,
-            region_id: log.region_id,
-            state_root: s.root(),
-            event_root: log.event_root_until(height),
-            region_directory_root: [0u8; 32],
-            prev_checkpoint: prev,
-            proof: CheckpointProof::Unsigned,
-        };
+        let s = must!(debug log.replay(&kernel, &State::empty(), height), "REPLAY_FAIL");
+        let cp = checkpoint_at(log.genesis_id, log.region_id, height, s.root(), log.event_root_until(height), prev);
         prev = cp.hash();
         bundles.push(Bundle { checkpoint: cp, log: log.clone() });
     }
@@ -3301,45 +2617,29 @@ fn da() -> ExitCode {
 
     // 2. 删掉一份副本，仍能读（3 份里丢 1 份 = 2 份，达到 required）
     if fs::remove_file(path_of(0)).is_err() {
-        eprintln!("DELETE_REPLICA_FAIL");
-        return ExitCode::FAILURE;
+        fail!("DELETE_REPLICA_FAIL");
     }
     let survived_loss = store.get(region, top).is_ok();
     println!("SURVIVES_ONE_LOSS={}", survived_loss);
 
     // 3. 修回去，再单独演示「坏副本」——否则两件事叠在一起，健康数会掉到 1
     if store.put(&bundles[2]).is_err() {
-        eprintln!("RESTORE_FAIL");
-        return ExitCode::FAILURE;
+        fail!("RESTORE_FAIL");
     }
-    let mut bytes = match fs::read(path_of(2)) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("READ_REPLICA_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let mut bytes = must!(fs::read(path_of(2)), "READ_REPLICA_FAIL");
     let last = bytes.len() - 1;
     bytes[last] ^= 0xff;
     if fs::write(path_of(2), &bytes).is_err() {
-        eprintln!("CORRUPT_REPLICA_FAIL");
-        return ExitCode::FAILURE;
+        fail!("CORRUPT_REPLICA_FAIL");
     }
     println!("CORRUPT_REPLICA_STATE={:?}", store.read_one(2, region, top));
-    let read = match store.get(region, top) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("GET_AFTER_CORRUPTION_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let read = must!(store.get(region, top), "GET_AFTER_CORRUPTION_FAIL");
     println!("CORRUPT_DETECTED={}", !read.corrupt.is_empty());
     println!("HEALTHY_AFTER_CORRUPTION={}", read.healthy);
 
     // 4. 健康副本降到 1 < required 2：必须拒绝服务，而不是「尽力而为」
     if fs::remove_file(path_of(1)).is_err() {
-        eprintln!("DELETE_REPLICA_FAIL");
-        return ExitCode::FAILURE;
+        fail!("DELETE_REPLICA_FAIL");
     }
     let quorum_refused = matches!(
         store.get(region, top),
@@ -3360,20 +2660,13 @@ fn da() -> ExitCode {
 
     // 5. 修复：健康副本已经归零，从手里的 bundle 重新写满（运维动作，不是自动修复）
     if store.put(&bundles[2]).is_err() {
-        eprintln!("REPAIR_FAIL");
-        return ExitCode::FAILURE;
+        fail!("REPAIR_FAIL");
     }
     let repaired = store.get(region, top).is_ok();
     println!("REPAIRED={}", repaired);
 
     // 6. 从存储重建：重放到检查点高度，状态根必须与检查点一致
-    let (rebuilt, rebuilt_state) = match store.rebuild(region, &kernel) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("REBUILD_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let (rebuilt, rebuilt_state) = must!(store.rebuild(region, &kernel), "REBUILD_FAIL");
     let root_match = rebuilt_state.root() == rebuilt.checkpoint.state_root;
     println!("REBUILT_HEIGHT={}", rebuilt.checkpoint.height);
     println!("REBUILT_ROOT_MATCH={}", root_match);
@@ -3391,8 +2684,7 @@ fn da() -> ExitCode {
         || !root_match
         || !same_as_live
     {
-        eprintln!("DA_CHECK_FAILED");
-        return ExitCode::FAILURE;
+        fail!("DA_CHECK_FAILED");
     }
     println!("DA_OK");
     ExitCode::SUCCESS
@@ -3437,21 +2729,9 @@ fn node(args: &[String]) -> ExitCode {
         .and_then(|v| v.parse().ok())
         .unwrap_or(3);
     let seed_hex = arg_value(args, "--seed").unwrap_or_else(|| "07".repeat(32));
-    let seed = match from_hex(&seed_hex).and_then(|b| <[u8; 32]>::try_from(b).ok()) {
-        Some(s) => s,
-        None => {
-            eprintln!("BAD_SEED");
-            return ExitCode::FAILURE;
-        }
-    };
+    let seed = must_some!(from_hex(&seed_hex).and_then(|b| <[u8; 32]>::try_from(b).ok()), "BAD_SEED");
 
-    let setup = match wrp_threshold::setup(threshold, total, seed) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("SETUP_FAIL: {}", e);
-            return ExitCode::FAILURE;
-        }
-    };
+    let setup = must!(wrp_threshold::setup(threshold, total, seed), "SETUP_FAIL");
     let subject = wrp_spec::hash_bytes(b"cluster-checkpoint");
 
     match role {
@@ -3462,59 +2742,28 @@ fn node(args: &[String]) -> ExitCode {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(1);
 
-            let listener = match TcpListener::bind("127.0.0.1:0") {
-                Ok(l) => l,
-                Err(e) => {
-                    eprintln!("BIND_FAIL: {}", e);
-                    return ExitCode::FAILURE;
-                }
-            };
+            let listener = must!(TcpListener::bind("127.0.0.1:0"), "BIND_FAIL");
             let port = match listener.local_addr() {
                 Ok(a) => a.port(),
-                Err(e) => {
-                    eprintln!("ADDR_FAIL: {}", e);
-                    return ExitCode::FAILURE;
-                }
+                Err(e) => fail!("ADDR_FAIL: {}", e),
             };
             // 必须先刷出端口，父进程要靠它拉起 worker。
             println!("PORT={}", port);
             let _ = std::io::stdout().flush();
 
-            let own_share = match setup.share(leader_index) {
-                Some(s) => s,
-                None => {
-                    eprintln!("NO_LOCAL_SHARE");
-                    return ExitCode::FAILURE;
-                }
-            };
-            let own_partial = match wrp_threshold::partial_sign(own_share, &subject) {
-                Ok(p) => p,
-                Err(e) => {
-                    eprintln!("PARTIAL_FAIL: {}", e);
-                    return ExitCode::FAILURE;
-                }
-            };
+            let own_share = must_some!(setup.share(leader_index), "NO_LOCAL_SHARE");
+            let own_partial = must!(wrp_threshold::partial_sign(own_share, &subject), "PARTIAL_FAIL");
 
-            let (stream, _) = match listener.accept() {
-                Ok(v) => v,
-                Err(e) => {
-                    eprintln!("ACCEPT_FAIL: {}", e);
-                    return ExitCode::FAILURE;
-                }
-            };
+            let (stream, _) = must!(listener.accept(), "ACCEPT_FAIL");
             let mut reader = match stream.try_clone() {
                 Ok(s) => BufReader::new(s),
-                Err(_) => {
-                    eprintln!("CLONE_FAIL");
-                    return ExitCode::FAILURE;
-                }
+                Err(_) => fail!("CLONE_FAIL"),
             };
             let mut writer = stream;
 
             let mut line = String::new();
             if reader.read_line(&mut line).is_err() {
-                eprintln!("HELLO_FAIL");
-                return ExitCode::FAILURE;
+                fail!("HELLO_FAIL");
             }
             let worker_index: u16 = line
                 .trim()
@@ -3528,23 +2777,13 @@ fn node(args: &[String]) -> ExitCode {
 
             line.clear();
             if reader.read_line(&mut line).is_err() {
-                eprintln!("PARTIAL_READ_FAIL");
-                return ExitCode::FAILURE;
+                fail!("PARTIAL_READ_FAIL");
             }
             let fields: Vec<&str> = line.trim().split(' ').collect();
-            let remote_bytes = match from_hex(fields.get(2).copied().unwrap_or("")) {
-                Some(b) => b,
-                None => {
-                    eprintln!("PARTIAL_DECODE_FAIL");
-                    return ExitCode::FAILURE;
-                }
-            };
+            let remote_bytes = must_some!(from_hex(fields.get(2).copied().unwrap_or("")), "PARTIAL_DECODE_FAIL");
             let remote_sig: [u8; 96] = match remote_bytes.try_into() {
                 Ok(s) => s,
-                Err(_) => {
-                    eprintln!("PARTIAL_LEN_FAIL");
-                    return ExitCode::FAILURE;
-                }
+                Err(_) => fail!("PARTIAL_LEN_FAIL"),
             };
             let _ = writeln!(writer, "BYE");
 
@@ -3552,19 +2791,12 @@ fn node(args: &[String]) -> ExitCode {
                 own_partial,
                 wrp_threshold::PartialSignature { index: worker_index, bytes: remote_sig },
             ];
-            let aggregate = match wrp_threshold::aggregate(&partials, threshold) {
-                Ok(a) => a,
-                Err(e) => {
-                    eprintln!("AGGREGATE_FAIL: {}", e);
-                    return ExitCode::FAILURE;
-                }
-            };
+            let aggregate = must!(wrp_threshold::aggregate(&partials, threshold), "AGGREGATE_FAIL");
             let ok = wrp_threshold::verify(&setup.public_key, &subject, &aggregate);
             println!("PARTICIPANTS={}", partials.len());
             println!("CROSS_PROCESS_OK={}", ok);
             if !ok {
-                eprintln!("NODE_CHECK_FAILED");
-                return ExitCode::FAILURE;
+                fail!("NODE_CHECK_FAILED");
             }
             println!("NODE_OK");
             ExitCode::SUCCESS
@@ -3572,41 +2804,14 @@ fn node(args: &[String]) -> ExitCode {
         "worker" => {
             use std::net::TcpStream;
 
-            let port: u16 = match arg_value(args, "--port").and_then(|v| v.parse().ok()) {
-                Some(p) => p,
-                None => {
-                    eprintln!("BAD_PORT");
-                    return ExitCode::FAILURE;
-                }
-            };
-            let index: u16 = match arg_value(args, "--index").and_then(|v| v.parse().ok()) {
-                Some(i) => i,
-                None => {
-                    eprintln!("BAD_INDEX");
-                    return ExitCode::FAILURE;
-                }
-            };
-            let share = match setup.share(index) {
-                Some(s) => s,
-                None => {
-                    eprintln!("NO_SHARE");
-                    return ExitCode::FAILURE;
-                }
-            };
+            let port: u16 = must_some!(arg_value(args, "--port").and_then(|v| v.parse().ok()), "BAD_PORT");
+            let index: u16 = must_some!(arg_value(args, "--index").and_then(|v| v.parse().ok()), "BAD_INDEX");
+            let share = must_some!(setup.share(index), "NO_SHARE");
 
-            let stream = match TcpStream::connect(("127.0.0.1", port)) {
-                Ok(s) => s,
-                Err(e) => {
-                    eprintln!("CONNECT_FAIL: {}", e);
-                    return ExitCode::FAILURE;
-                }
-            };
+            let stream = must!(TcpStream::connect(("127.0.0.1", port)), "CONNECT_FAIL");
             let mut reader = match stream.try_clone() {
                 Ok(s) => BufReader::new(s),
-                Err(_) => {
-                    eprintln!("CLONE_FAIL");
-                    return ExitCode::FAILURE;
-                }
+                Err(_) => fail!("CLONE_FAIL"),
             };
             let mut writer = stream;
 
@@ -3615,24 +2820,11 @@ fn node(args: &[String]) -> ExitCode {
 
             let mut line = String::new();
             if reader.read_line(&mut line).is_err() {
-                eprintln!("SIGN_READ_FAIL");
-                return ExitCode::FAILURE;
+                fail!("SIGN_READ_FAIL");
             }
-            let subject_bytes = match from_hex(line.trim().strip_prefix("SIGN ").unwrap_or("")) {
-                Some(b) => b,
-                None => {
-                    eprintln!("SUBJECT_DECODE_FAIL");
-                    return ExitCode::FAILURE;
-                }
-            };
+            let subject_bytes = must_some!(from_hex(line.trim().strip_prefix("SIGN ").unwrap_or("")), "SUBJECT_DECODE_FAIL");
 
-            let partial = match wrp_threshold::partial_sign(share, &subject_bytes) {
-                Ok(p) => p,
-                Err(e) => {
-                    eprintln!("PARTIAL_FAIL: {}", e);
-                    return ExitCode::FAILURE;
-                }
-            };
+            let partial = must!(wrp_threshold::partial_sign(share, &subject_bytes), "PARTIAL_FAIL");
             let _ = writeln!(writer, "PARTIAL {} {}", index, hex(&partial.bytes));
             let _ = writer.flush();
 
@@ -3648,6 +2840,66 @@ fn node(args: &[String]) -> ExitCode {
             eprintln!("usage: wrp-cli node <leader|worker> [--port N] [--index N] [--threshold M] [--total N] [--seed HEX]");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// 单根世界：root set 只含本签名者，1-of-1。
+///
+/// 先放一个**占位根**再算 `spec.id()`，是因为签名者的域绑定创世，而创世又包含 root set。
+/// 这个先有鸡还是先有蛋的循环只能靠占位解开：占位值不会留下——拿到真实公钥后
+/// 会覆盖并重算一次 id。
+fn single_root_spec(seed: [u8; 32]) -> (GenesisSpec, GenesisId) {
+    let mut spec = GenesisSpec::demo();
+    spec.initial_root_set = vec![[0u8; 32]];
+    spec.threshold_m = 1;
+    spec.threshold_n = 1;
+    let probe = wrp_crypto::RootSigner::from_seed(seed, spec.id());
+    spec.initial_root_set = vec![probe.public_key()];
+    let genesis = spec.id();
+    (spec, genesis)
+}
+
+/// 演示用世界：系统身份签名、世界根用 `RootSigner`。内核一并返回，调用方常要重放。
+fn demo_world(
+    genesis: GenesisId,
+    config: wrp_world::WorldConfig,
+    root_seed: [u8; 32],
+) -> (wrp_world::World, std::sync::Arc<dyn RuleKernel>) {
+    let kernel: std::sync::Arc<dyn RuleKernel> =
+        std::sync::Arc::new(ReferenceKernel::new(genesis, 50_000_000));
+    let authority = wrp_crypto::InputSigner::from_passphrase("world-authority", genesis);
+    let world = wrp_world::World::new(
+        genesis,
+        config,
+        kernel.clone(),
+        authority,
+        Some(wrp_crypto::RootSigner::from_seed(root_seed, genesis)),
+    );
+    (world, kernel)
+}
+
+/// 空白检查点：目录根与证明固定为零/未签名，其余字段显式给出。
+///
+/// 这个字面量在演示里出现过多次，而字段顺序由序列化定义——抄错一个字段名，
+/// 构造出来的就是另一个检查点，且不会有任何报错。
+fn checkpoint_at(
+    genesis: GenesisId,
+    region: RegionId,
+    height: u64,
+    state_root: Hash32,
+    event_root: Hash32,
+    prev: Hash32,
+) -> Checkpoint {
+    Checkpoint {
+        version: Checkpoint::VERSION,
+        height,
+        genesis_id: genesis,
+        region_id: region,
+        state_root,
+        event_root,
+        region_directory_root: [0u8; 32],
+        prev_checkpoint: prev,
+        proof: CheckpointProof::Unsigned,
     }
 }
 
