@@ -369,7 +369,7 @@ fn bench() -> ExitCode {
     let reference = ReferenceKernel::new(genesis, 100_000_000);
     let wasm = wrp_kernel::wasm_kernel::WasmKernel::new(genesis, 100_000_000).ok();
 
-    println!("N\troot_us\tstep_ref_us\tstep_wasm_us");
+    println!("N\tleaves_us\ttree_us\troot_us\tstep_ref_us\tstep_wasm_us");
     for n in [50usize, 200, 1000, 5000] {
         let mut state = State::empty();
         for i in 0..n as u64 {
@@ -393,6 +393,22 @@ fn bench() -> ExitCode {
         let iters = if n >= 1000 { 10 } else { 50 };
 
         std::hint::black_box(state.root());
+
+        // 拆开量：算叶（哈希每个实体）与建树（内部节点）各自的成本，
+        // 才知道优化该往哪边使力。
+        let t = Instant::now();
+        for _ in 0..iters {
+            std::hint::black_box(state.leaves());
+        }
+        let leaves_us = t.elapsed().as_secs_f64() * 1e6 / iters as f64;
+
+        let leaves = state.leaves();
+        let t = Instant::now();
+        for _ in 0..iters {
+            std::hint::black_box(wrp_spec::merkle_root(&leaves));
+        }
+        let tree_us = t.elapsed().as_secs_f64() * 1e6 / iters as f64;
+
         let t = Instant::now();
         for _ in 0..iters {
             std::hint::black_box(state.root());
@@ -416,7 +432,10 @@ fn bench() -> ExitCode {
             None => f64::NAN,
         };
 
-        println!("{}\t{:.1}\t{:.1}\t{:.1}", n, root_us, step_ref_us, step_wasm_us);
+        println!(
+            "{}\t{:.1}\t{:.1}\t{:.1}\t{:.1}\t{:.1}",
+            n, leaves_us, tree_us, root_us, step_ref_us, step_wasm_us
+        );
     }
     println!("NOTE: wall-clock timing is for sizing only; it must never enter the adjudication path.");
     ExitCode::SUCCESS

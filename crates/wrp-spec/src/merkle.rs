@@ -19,6 +19,31 @@ pub const INNER_DOMAIN: u8 = 0x01;
 /// `key` 参与哈希，保证「同一个值挂在不同键下」得到不同叶，从而阻止
 /// 实体搬迁攻击（把 A 的状态原样挪到 B 的槽位）。
 pub fn leaf_hash(key: u64, value: &[u8]) -> Hash32 {
+    // 快路径：栈上组字节，零分配。
+    //
+    // 原来走 `Canon`，每算一个叶就要新建一个 `Vec`，而 `Vec` 从 0 开始增长
+    // 会连续扩容约 6 次——5000 实体就是三万次分配，全部压在 tick 的预算里。
+    // 这里把同一个字节序列直接写在栈上，**格式一个字节都不变**；
+    // 下面有一条测试把它和 `Canon` 路径逐字节对拍，防止两条路悄悄分叉。
+    const HEADER: usize = 1 + 8 + 4; // 域分隔 | key | 长度前缀
+    const INLINE: usize = 256;
+    if value.len() <= INLINE - HEADER {
+        let mut buf = [0u8; INLINE];
+        buf[0] = LEAF_DOMAIN;
+        buf[1..9].copy_from_slice(&key.to_le_bytes());
+        buf[9..13].copy_from_slice(&(value.len() as u32).to_le_bytes());
+        buf[HEADER..HEADER + value.len()].copy_from_slice(value);
+        hash_bytes(&buf[..HEADER + value.len()])
+    } else {
+        let mut c = Canon::with_capacity(HEADER + value.len());
+        c.u8(LEAF_DOMAIN).u64(key).blob(value);
+        hash_bytes(&c.finish())
+    }
+}
+
+/// 慢路径参照实现：只用 `Canon`，用于与快路径对拍。
+#[cfg(test)]
+fn leaf_hash_canonical(key: u64, value: &[u8]) -> Hash32 {
     let mut c = Canon::new();
     c.u8(LEAF_DOMAIN).u64(key).blob(value);
     hash_bytes(&c.finish())
@@ -26,6 +51,17 @@ pub fn leaf_hash(key: u64, value: &[u8]) -> Hash32 {
 
 /// 内部节点哈希 = H(0x01 || left || right)。
 pub fn inner_hash(left: &Hash32, right: &Hash32) -> Hash32 {
+    // 固定 1 + 32 + 32 = 65 字节，直接写在栈上。
+    // 建树时这个函数被调用 n-1 次，省下的分配比哈希本身还多。
+    let mut buf = [0u8; 65];
+    buf[0] = INNER_DOMAIN;
+    buf[1..33].copy_from_slice(left);
+    buf[33..65].copy_from_slice(right);
+    hash_bytes(&buf)
+}
+
+#[cfg(test)]
+fn inner_hash_canonical(left: &Hash32, right: &Hash32) -> Hash32 {
     let mut c = Canon::new();
     c.u8(INNER_DOMAIN).hash(left).hash(right);
     hash_bytes(&c.finish())
@@ -37,11 +73,23 @@ pub fn merkle_root(leaves: &[Hash32]) -> Hash32 {
         0 => [0u8; 32],
         1 => leaves[0],
         _ => {
-            let mut layer: Vec<Hash32> = leaves.to_vec();
-            while layer.len() > 1 {
-                layer = next_layer(&layer);
+            // 双缓冲：每层复用两块 Vec，而不是新建一块。
+            // 13 层就是 13 次 160KB 级别的分配 + 拷贝，这里把它们消掉。
+            let mut current: Vec<Hash32> = leaves.to_vec();
+            let mut next: Vec<Hash32> = Vec::with_capacity(current.len().div_ceil(2));
+            while current.len() > 1 {
+                next.clear();
+                next.extend(
+                    current
+                        .chunks_exact(2)
+                        .map(|pair| inner_hash(&pair[0], &pair[1])),
+                );
+                if current.len() % 2 == 1 {
+                    next.push(*current.last().expect("odd layer has a tail"));
+                }
+                std::mem::swap(&mut current, &mut next);
             }
-            layer[0]
+            current[0]
         }
     }
 }
@@ -301,5 +349,66 @@ mod tests {
         assert!(merkle_proof(&ls, 4).is_none());
         let proof = MerkleProof { index: 9, leaf_count: 4, path: vec![] };
         assert!(!verify_merkle_proof(ls[0], &proof, merkle_root(&ls)));
+    }
+
+    // -------------------------------------------------- 快路径与参照实现一致
+
+    #[test]
+    fn the_stack_leaf_path_is_byte_identical_to_the_canonical_one() {
+        // 快路径是手写的字节序列；一旦和 `Canon` 的定义分叉，
+        // 状态根就会变，而那种 bug 只在跨版本比对时才暴露。
+        // 所以这里用「各种长度」直接对拍字节。
+        for len in [0usize, 1, 7, 24, 25, 243, 244, 1000] {
+            let value: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+            for key in [0u64, 1, 42, u64::MAX] {
+                assert_eq!(
+                    leaf_hash(key, &value),
+                    leaf_hash_canonical(key, &value),
+                    "len={} key={} 时快路径与 Canon 分叉",
+                    len,
+                    key
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_stack_inner_path_is_byte_identical_to_the_canonical_one() {
+        let left = [0x11u8; 32];
+        let right = [0xa5u8; 32];
+        assert_eq!(inner_hash(&left, &right), inner_hash_canonical(&left, &right));
+        assert_ne!(inner_hash(&left, &right), inner_hash(&right, &left), "左右不能可交换");
+    }
+
+    #[test]
+    fn the_double_buffered_root_matches_a_naive_rebuild() {
+        // 双缓冲改变了建树的写法，但根必须一个字节都不变。
+        fn naive(leaves: &[Hash32]) -> Hash32 {
+            match leaves.len() {
+                0 => [0u8; 32],
+                1 => leaves[0],
+                _ => {
+                    let mut layer = leaves.to_vec();
+                    while layer.len() > 1 {
+                        let mut next = Vec::new();
+                        let mut i = 0;
+                        while i + 1 < layer.len() {
+                            next.push(inner_hash(&layer[i], &layer[i + 1]));
+                            i += 2;
+                        }
+                        if i < layer.len() {
+                            next.push(layer[i]);
+                        }
+                        layer = next;
+                    }
+                    layer[0]
+                }
+            }
+        }
+
+        for n in [0usize, 1, 2, 3, 4, 5, 7, 8, 9, 16, 17, 33, 100] {
+            let leaves: Vec<Hash32> = (0..n).map(|i| [(i as u8); 32]).collect();
+            assert_eq!(merkle_root(&leaves), naive(&leaves), "n={} 时根不一致", n);
+        }
     }
 }

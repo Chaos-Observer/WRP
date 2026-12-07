@@ -200,6 +200,11 @@ impl Canon {
         Self { buf: Vec::new() }
     }
 
+    /// 预分配容量。已知编码大小的地方用它，避免 `Vec` 从 0 开始反复扩容。
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self { buf: Vec::with_capacity(capacity) }
+    }
+
     pub fn u8(&mut self, v: u8) -> &mut Self {
         self.buf.push(v);
         self

@@ -26,6 +26,7 @@ pub struct Entity {
 }
 
 /// 实体体编码：不含 `id`（`id` 作为叶键单独参与哈希，避免重复）。
+#[cfg(test)]
 fn entity_body(e: &Entity) -> Vec<u8> {
     let mut c = Canon::new();
     c.i64(e.x.0).i64(e.y.0).i64(e.hp);
@@ -33,8 +34,16 @@ fn entity_body(e: &Entity) -> Vec<u8> {
 }
 
 /// 实体叶哈希。验证方与生成方必须调用同一函数。
+///
+/// 快路径：把 canonical 的实体体（`x | y | hp`，各 8 字节小端）直接写在栈上，
+/// 省掉每个叶一次 `Vec` 分配。**格式一个字节都不变**，并有测试与
+/// [`entity_body`] 的编码逐字节对拍。
 pub fn entity_leaf(e: &Entity) -> Hash32 {
-    leaf_hash(e.id, &entity_body(e))
+    let mut body = [0u8; 24];
+    body[0..8].copy_from_slice(&e.x.0.to_le_bytes());
+    body[8..16].copy_from_slice(&e.y.0.to_le_bytes());
+    body[16..24].copy_from_slice(&e.hp.to_le_bytes());
+    leaf_hash(e.id, &body)
 }
 
 /// 状态用 BTreeMap：遍历顺序稳定，禁止 HashMap（桶顺序随实现变化）。
@@ -557,5 +566,25 @@ mod tests {
 
         // 空状态是合法的
         assert_eq!(State::decode(&State::empty().encode()), Some(State::empty()));
+    }
+
+    #[test]
+    fn the_stack_entity_leaf_matches_the_canonical_body() {
+        // 快路径手写了 `x | y | hp` 的字节序列。它与 `entity_body` 分叉的话，
+        // 状态根会变，而那种错只在跨版本比对时才暴露——所以直接对拍。
+        let samples = [
+            Entity { id: 0, x: Fixed64(0), y: Fixed64(0), hp: 0 },
+            Entity { id: 1, x: Fixed64(1), y: Fixed64(-2), hp: 3 },
+            Entity { id: u64::MAX, x: Fixed64(i64::MAX), y: Fixed64(i64::MIN), hp: -1 },
+            Entity { id: 42, x: Fixed64(1 << 32), y: Fixed64(-(1 << 32)), hp: i64::MIN },
+        ];
+        for entity in samples {
+            assert_eq!(
+                entity_leaf(&entity),
+                leaf_hash(entity.id, &entity_body(&entity)),
+                "实体 {:?} 的快路径与 canonical 编码分叉",
+                entity
+            );
+        }
     }
 }
