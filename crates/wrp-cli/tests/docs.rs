@@ -381,6 +381,72 @@ fn check_cli_coverage(cli_source: &str, script: &str) -> Result<(), String> {
     }
 }
 
+
+/// 入门文档里提到的 `wrp-cli -- <cmd>`。
+fn mentioned_commands(text: &str) -> BTreeSet<String> {
+    let needle = "wrp-cli -- ";
+    let mut out = BTreeSet::new();
+    let mut cursor = 0;
+    while let Some(offset) = text[cursor..].find(needle) {
+        let at = cursor + offset + needle.len();
+        let name: String = text[at..]
+            .chars()
+            .take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
+            .collect();
+        if !name.is_empty() {
+            out.insert(name);
+        }
+        cursor = at;
+    }
+    out
+}
+
+/// 入门文档的两条硬要求：
+/// ① 必须有「它不保证什么」小节且至少 3 条——这是给读者的诚实边界，不能省；
+/// ② 里面提到的命令必须真实存在——写给新人看的命令如果跑不通，比没有更糟。
+fn check_overview(overview: &str, cli_source: &str) -> Result<(), String> {
+    let mut problems = Vec::new();
+
+    let Some(at) = overview.find("它不保证什么") else {
+        return Err("入门文档缺少「它不保证什么」一节".into());
+    };
+    // 该节之后的编号列表条目
+    let tail = &overview[at..];
+    let end = tail.find("\n## ").unwrap_or(tail.len());
+    let bullets = tail[..end]
+        .lines()
+        .filter(|line| {
+            let t = line.trim_start();
+            t.starts_with("1. ") || t.starts_with("2. ") || t.starts_with("3. ")
+                || t.starts_with("4. ") || t.starts_with("5. ") || t.starts_with("6. ")
+                || t.starts_with("7. ")
+        })
+        .count();
+    if bullets < 3 {
+        problems.push(format!("「它不保证什么」只有 {} 条，少于 3 条", bullets));
+    }
+
+    let known = cli_commands(cli_source);
+    if known.is_empty() {
+        problems.push("无法解析 CLI 子命令，命令校验失效".into());
+    } else {
+        let mentioned = mentioned_commands(overview);
+        let unknown: Vec<&String> = mentioned
+            .iter()
+            .filter(|name| !known.contains(*name))
+            .collect();
+        if !unknown.is_empty() {
+            problems.push(format!("入门文档提到的命令不存在：{:?}", unknown));
+        }
+    }
+
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("；"))
+    }
+}
+
 // ---------------------------------------------------------------- 真实文档
 
 fn repo_root() -> PathBuf {
@@ -435,6 +501,13 @@ fn the_real_documentation_passes_every_check() {
     );
 
     // CLI 子命令 ↔ 验证脚本：新增命令却不登记，等于新增了「没人跑」的代码。
+    let overview = doc("docs/00-overview.md");
+    record(
+        &mut failures,
+        "入门文档",
+        check_overview(&overview, &doc("crates/wrp-cli/src/main.rs")),
+    );
+
     record(
         &mut failures,
         "子命令都被验证脚本覆盖",
@@ -445,7 +518,11 @@ fn the_real_documentation_passes_every_check() {
     );
 
     // 01 / 02 不应出现测试计数（只在实现册与 README 各一处）
-    for (name, text) in [("01-architecture.md", &architecture), ("02-tech-stack.md", &tech)] {
+    for (name, text) in [
+        ("00-overview.md", &overview),
+        ("01-architecture.md", &architecture),
+        ("02-tech-stack.md", &tech),
+    ] {
         let totals = test_totals(text);
         if !totals.is_empty() {
             failures.push(format!("[计数唯一] {} 出现测试计数 {:?}", name, totals));
@@ -620,4 +697,26 @@ fn the_checker_rejects_a_case_table_it_cannot_parse() {
     // 解析器静默失效是最坏情况：两边都变空，覆盖检查就变成永远通过。
     assert!(check_cli_coverage("no usage here", "alpha|ALPHA_OK=|alpha").is_err());
     assert!(check_cli_coverage("usage: wrp-cli <alpha>", "not a case line").is_err());
+}
+
+#[test]
+fn the_checker_rejects_an_overview_without_honest_boundaries() {
+    let cli = "usage: wrp-cli <alpha>";
+    let bad = "## 7. 下一步\n没有边界一节。";
+    assert!(check_overview(bad, cli).is_err(), "缺「不保证什么」必须被抓到");
+
+    let too_few = "## 6. 它不保证什么\n1. 只写了一条。\n\n## 7. 下一步\n";
+    let err = check_overview(too_few, cli).expect_err("少于 3 条必须被抓到");
+    assert!(err.contains("少于 3 条"), "{}", err);
+
+    let three = "## 6. 它不保证什么\n1. a\n2. b\n3. c\n\n## 7. 下一步\n";
+    assert!(check_overview(three, cli).is_ok());
+}
+
+#[test]
+fn the_checker_rejects_a_command_in_the_overview_that_does_not_exist() {
+    let cli = "usage: wrp-cli <alpha>";
+    let bad = "## 6. 它不保证什么\n1. a\n2. b\n3. c\n\n```\ncargo run -- wrp-cli -- ghost\n```\n";
+    let err = check_overview(bad, cli).expect_err("不存在的命令必须被抓到");
+    assert!(err.contains("ghost"), "{}", err);
 }
