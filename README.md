@@ -115,10 +115,15 @@ RULES_HASH = 9ebefacd0ec01efe0f063a6fd0c71e6ba42d03e0e780bf12ce82e8a68fd7c21a
 | `docs/01-architecture.md` | **架构设计**：ADR、组件矩阵、延迟/容量模型、一致性/安全、红线 | 当前基线 |
 | `docs/02-tech-stack.md` | **技术选型**：候选矩阵、版本与 CVE 下界、退出条件、禁用清单 | 当前基线 |
 | `docs/03-implementation.md` | **实现细节**：crate 边界、数据结构、trait、算法、fail-safe、验收矩阵 | 当前基线 |
+| `scripts/verify.sh` | **可执行验收入口**：构建 → 测试 → 28 条断言 → 固定向量比对 | 当前基线 |
 | `.workbuddy/memory/YYYY-MM-DD.md` | 工作日志与决策留痕 | 追加式 |
 
 **维护纪律**：一份决策只在一册详述，其余引用。文档中的容量数字由 `wrp-net` 的 `BandwidthModel` 测试锁定，
 两者不一致时以测试为准并修文档。
+
+文档的**结构性**断言（ADR 状态/编号/引用、组件矩阵与磁盘一致、T 编号连续、测试计数唯一、
+每个子命令都被 `verify.sh` 覆盖）由 `cargo test -p wrp-cli --test docs` 机器校验——
+改坏会红，不靠人肉 grep。它只管结构，判不了语义。
 
 ## 决策快照
 
