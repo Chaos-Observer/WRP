@@ -15,6 +15,23 @@ use wrp_spec::{Fixed64, GenesisId};
 /// 内置规则模块。改规则必须改 `rule_wasm_hash` 并重新固化验收向量。
 pub const RULES_WAT: &str = include_str!("../rules/entity_rules.wat");
 
+/// 行尾归一化后的规则文本。
+///
+/// 规则身份是**这些字节的哈希**，所以它能被 Git 的行尾转换悄悄改掉：
+/// 同一份仓库，LF 检出算出一个哈希、CRLF 检出算出另一个，
+/// 而「同一个世界」在两边就对不上了。实测过：干净克隆里 `RULES_HASH`
+/// 与固化的向量不同，而在原工作区里相同——差别只有行尾。
+///
+/// 所以哈希与执行都用归一化后的文本：CRLF → LF，其余字节不动。
+/// 这只抹掉「平台差异」，不抹任何语义——如果规则真的改了，哈希照变。
+pub fn normalized_rules(wat: &str) -> std::borrow::Cow<'_, str> {
+    if wat.contains('\r') {
+        std::borrow::Cow::Owned(wat.replace("\r\n", "\n").replace('\r', "\n"))
+    } else {
+        std::borrow::Cow::Borrowed(wat)
+    }
+}
+
 /// 状态区起始偏移。
 const STATE_PTR: usize = 0;
 /// 状态区容量（2 MiB，约 65k 实体）。
@@ -48,7 +65,7 @@ pub struct WasmKernel {
 impl WasmKernel {
     /// 用内置规则构建。
     pub fn new(genesis_id: GenesisId, fuel_limit: u64) -> Result<Self, String> {
-        Self::from_wat(genesis_id, fuel_limit, RULES_WAT)
+        Self::from_wat(genesis_id, fuel_limit, &normalized_rules(RULES_WAT))
     }
 
     /// 用自定义 WAT 构建，便于规则迭代与回归对比。
@@ -104,7 +121,7 @@ impl WasmKernel {
 
     /// 规则模块的字节码哈希，供 `GenesisSpec.rule_wasm_hash` 引用。
     pub fn rules_hash(&self) -> wrp_spec::Hash32 {
-        wrp_spec::hash_bytes(RULES_WAT.as_bytes())
+        wrp_spec::hash_bytes(normalized_rules(RULES_WAT).as_bytes())
     }
 
     fn encode_state(state: &State) -> Vec<u8> {
@@ -539,5 +556,20 @@ mod tests {
         let (s2, r2) = k.step(&state, &[b, a], 1).unwrap();
         assert_eq!(s1, s2);
         assert_eq!(r1.state_root, r2.state_root);
+    }
+
+    #[test]
+    fn the_rules_hash_survives_line_ending_conversion() {
+        // 规则身份是字节哈希，而检出会改行尾。实测：同一份仓库在 LF 检出下
+        // 算出 9ebefacd…，在 CRLF 检出下算出 b8935995…——「同一个世界」两边对不上。
+        let lf = RULES_WAT;
+        let crlf = lf.replace('\n', "\r\n");
+        let lf_hash = wrp_spec::hash_bytes(normalized_rules(lf).as_bytes());
+        let crlf_hash = wrp_spec::hash_bytes(normalized_rules(&crlf).as_bytes());
+        assert_eq!(lf_hash, crlf_hash, "行尾转换不该改变规则身份");
+
+        // 但真正的改动必须改变哈希，否则归一化就成了掩盖修改的工具。
+        let edited = format!("{lf}\n;; edited");
+        assert_ne!(lf_hash, wrp_spec::hash_bytes(normalized_rules(&edited).as_bytes()));
     }
 }

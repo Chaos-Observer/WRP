@@ -18,8 +18,11 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 1
 
-BIN="$ROOT/target/debug/wrp-cli"
-SETTLEMENT="$ROOT/target/debug/settlement"   # 包名 wrp-example-settlement，二进制名 settlement
+# 目标目录必须尊重 CARGO_TARGET_DIR：干净克隆 / CI 常把它指到别处，
+# 写死成 $ROOT/target 会让脚本在那边找不到二进制——实测踩过，30 项全红。
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
+BIN="$TARGET_DIR/debug/wrp-cli"
+SETTLEMENT="$TARGET_DIR/debug/settlement"   # 包名 wrp-example-settlement，二进制名 settlement
 
 pass=0
 fail=0

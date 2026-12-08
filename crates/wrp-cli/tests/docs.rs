@@ -310,6 +310,77 @@ fn check_range_phrase(text: &str, max_id: u32) -> Result<(), String> {
     ))
 }
 
+
+/// CLI 用法串里的子命令：`usage: wrp-cli <a|b|c>`
+fn cli_commands(source: &str) -> BTreeSet<String> {
+    let Some(at) = source.find("usage: wrp-cli <") else {
+        return BTreeSet::new();
+    };
+    let tail = &source[at + "usage: wrp-cli <".len()..];
+    let end = tail.find('>').unwrap_or(tail.len());
+    tail[..end]
+        .split('|')
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+/// 验证脚本里登记了成功标记的用例：`name|MARKER|arg`
+fn verify_cases(script: &str) -> BTreeSet<String> {
+    script
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split('|');
+            let name = parts.next()?.trim();
+            let marker = parts.next()?.trim();
+            parts.next()?;
+            // 标记形如 `REPLAY_OK` 或 `RULES_HASH=`：全大写字母/数字/下划线，可带一个等号。
+            // 早期版本这里要求「必须以 = 结尾」，结果只认出了 `RULES_HASH=` 一条，
+            // 其余 26 条全被当成散文丢掉——解析器静默失效正是最坏情况。
+            if name.is_empty() || marker.is_empty() {
+                return None;
+            }
+            if !marker
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_' || c == '=')
+            {
+                return None;
+            }
+            if !name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+                return None;
+            }
+            Some(name.to_string())
+        })
+        .collect()
+}
+
+/// 需要特殊方式跑的：要两个进程（`p2p`/`node`），或只测耗时（`bench`）。
+const VERIFY_EXEMPT: &[&str] = &["p2p", "node", "bench"];
+
+fn check_cli_coverage(cli_source: &str, script: &str) -> Result<(), String> {
+    let commands = cli_commands(cli_source);
+    if commands.is_empty() {
+        return Err("CLI 源码里找不到 usage 子命令清单".into());
+    }
+    let cases = verify_cases(script);
+    if cases.is_empty() {
+        return Err("验证脚本里找不到任何用例".into());
+    }
+    let missing: Vec<&String> = commands
+        .iter()
+        .filter(|name| !VERIFY_EXEMPT.contains(&name.as_str()))
+        .filter(|name| !cases.contains(*name))
+        .collect();
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "以下子命令有实现但验证脚本没覆盖：{:?}——新增命令必须同时登记成功标记",
+            missing
+        ))
+    }
+}
+
 // ---------------------------------------------------------------- 真实文档
 
 fn repo_root() -> PathBuf {
@@ -363,6 +434,16 @@ fn the_real_documentation_passes_every_check() {
         check_crate_matrix(&architecture, &crates_on_disk()),
     );
 
+    // CLI 子命令 ↔ 验证脚本：新增命令却不登记，等于新增了「没人跑」的代码。
+    record(
+        &mut failures,
+        "子命令都被验证脚本覆盖",
+        check_cli_coverage(
+            &doc("crates/wrp-cli/src/main.rs"),
+            &doc("scripts/verify.sh"),
+        ),
+    );
+
     // 01 / 02 不应出现测试计数（只在实现册与 README 各一处）
     for (name, text) in [("01-architecture.md", &architecture), ("02-tech-stack.md", &tech)] {
         let totals = test_totals(text);
@@ -414,6 +495,15 @@ fn the_real_documentation_passes_every_check() {
     assert!(
         implementation.contains("T-01..T-"),
         "范围短语不存在，check_range_phrase 等于没检查"
+    );
+
+    assert!(
+        cli_commands(&doc("crates/wrp-cli/src/main.rs")).len() >= 20,
+        "CLI 子命令解析器可能失效"
+    );
+    assert!(
+        verify_cases(&doc("scripts/verify.sh")).len() >= 20,
+        "验证脚本用例解析器可能失效"
     );
 
     let counts = test_totals(&implementation);
@@ -504,4 +594,30 @@ fn the_checker_checks_every_range_phrase_not_just_the_first() {
     let text = "开头的 T-01..T-42 是对的。\n后面的 T-01..T-35 已经过期。";
     let err = check_range_phrase(text, 42).expect_err("第二处过期必须被抓到");
     assert!(err.contains("T-35"), "{}", err);
+}
+
+#[test]
+fn the_checker_rejects_a_command_missing_from_the_verifier() {
+    let cli = "usage: wrp-cli <alpha|beta|p2p>";
+    let script = "alpha|ALPHA_OK=|alpha\n";
+    let err = check_cli_coverage(cli, script).expect_err("beta 没被覆盖必须被抓到");
+    assert!(err.contains("beta"), "{}", err);
+
+    // 补齐 beta 之后应当通过；p2p 需要双进程，豁免
+    let ok = "alpha|ALPHA_OK=|alpha\nbeta|BETA_OK=|beta\n";
+    assert!(check_cli_coverage(cli, ok).is_ok(), "alpha/beta 都覆盖了，p2p 豁免，应当通过");
+
+    // 只豁免 p2p，不豁免 beta
+    let only_p2p = "alpha|ALPHA_OK=|alpha\np2p|P2P_OK=|p2p\n";
+    assert!(
+        check_cli_coverage(cli, only_p2p).is_err(),
+        "beta 没覆盖、又不属于豁免项，不能被放过"
+    );
+}
+
+#[test]
+fn the_checker_rejects_a_case_table_it_cannot_parse() {
+    // 解析器静默失效是最坏情况：两边都变空，覆盖检查就变成永远通过。
+    assert!(check_cli_coverage("no usage here", "alpha|ALPHA_OK=|alpha").is_err());
+    assert!(check_cli_coverage("usage: wrp-cli <alpha>", "not a case line").is_err());
 }
