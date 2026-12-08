@@ -23,7 +23,10 @@
 //! | 全局只有一处计数 | 同一个数写在两处，就多一处会错的地方 |
 //! | 组件矩阵 ↔ 磁盘 | 新 crate 没进矩阵，或矩阵里留着已删的 crate |
 //! | 测试编号连续 | T-NN 跳号、重复 |
-//! | 范围短语与实际一致 | §9 写「T-01..T-35」而实际已到 T-42 |
+//! | 范围短语与实际一致 | §9 写「T-01..T-35」而实际已到 T-42；**两种分隔符都认**（`..` 与 en dash） |
+//! | 声明的 trait 真实存在 | 文档写了 `pub trait Network`，源码里根本没有（§4 曾一次声明 7 个，实际只有 1 个） |
+//! | 章节编号不重复 | 编辑残留：`## 11. 实现红线` 后面跟着被截断的 `## 10. 实现红线` |
+//! | T 编号 ↔ 测试函数互相覆盖 | 矩阵列了 T-29 但没有 `fn t29_`；或反过来 |
 //!
 //! ## 每条检查都有负样本
 //!
@@ -280,27 +283,33 @@ fn check_test_ids(text: &str) -> Result<u32, String> {
 
 /// 「T-01..T-NN」范围短语必须与矩阵实际最大编号一致。
 ///
-/// **逐处校验，不是只看第一处**：同一份文档里这句话可能出现多次（页首、§9），
+/// 范围短语的两种写法：`T-01..T-NN`（半角两点）与 `T-01–T-NN`（en dash）。
+///
+/// **两种都要认。** 上一版只认前者，于是 §8 标题里的 `T-01–T-14`（en dash）
+/// 逃过了检查，而矩阵早就到 T-43——一处真实的漂移就藏在这一个字符里。
+const RANGE_PREFIXES: &[&str] = &["T-01..T-", "T-01\u{2013}T-"];
+
+/// **逐处校验，不是只看第一处**：同一份文档里这句话可能出现多次（页首、§8、§9），
 /// 只验第一处等于默认其余几处不会漂移——而它们正是最容易忘记改的地方。
 fn check_range_phrase(text: &str, max_id: u32) -> Result<(), String> {
-    let needle = "T-01..T-";
     let mut checked = 0usize;
-    let mut cursor = 0usize;
     let mut bad = Vec::new();
-    while let Some(offset) = text[cursor..].find(needle) {
-        let at = cursor + offset;
-        let tail = &text[at + needle.len()..];
-        let digits: String = tail.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if let Ok(n) = digits.parse::<u32>() {
-            checked += 1;
-            if n != max_id {
-                bad.push(n);
+    for needle in RANGE_PREFIXES {
+        let mut cursor = 0usize;
+        while let Some(offset) = text[cursor..].find(needle) {
+            let at = cursor + offset;
+            let tail = &text[at + needle.len()..];
+            let digits: String = tail.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if let Ok(n) = digits.parse::<u32>() {
+                checked += 1;
+                if n != max_id {
+                    bad.push(n);
+                }
             }
+            cursor = at + needle.len();
         }
-        cursor = at + needle.len();
     }
     if bad.is_empty() {
-        let _ = checked;
         return Ok(());
     }
     let shown: Vec<String> = bad.iter().map(|n| format!("T-{:02}", n)).collect();
@@ -308,6 +317,173 @@ fn check_range_phrase(text: &str, max_id: u32) -> Result<(), String> {
         "范围短语 {:?} 与矩阵最大编号 T-{:02} 不一致（共查了 {} 处）",
         shown, max_id, checked
     ))
+}
+
+/// 文档里声明的 trait 名（`pub trait <名字>`）。
+///
+/// 只认**行首**的声明：正文里用反引号提到的 `pub trait X` 不算声明。
+fn declared_traits(text: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for line in text.lines() {
+        let Some(rest) = line.trim_start().strip_prefix("pub trait ") else {
+            continue;
+        };
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        if !name.is_empty() {
+            out.insert(name);
+        }
+    }
+    out
+}
+
+/// 源码里真实存在的 trait 名。
+fn traits_in_source() -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for path in rust_sources(&repo_root().join("crates")) {
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("读不到 {}：{}", path.display(), e));
+        out.extend(declared_traits(&text));
+    }
+    out
+}
+
+/// 文档声明的 trait 必须能在源码里找到。
+///
+/// **抓的是「文档替代码许愿」**：上一版 §4 声明了 7 个 trait（含 `StateDiff`、
+/// `RegionHandle` 等根本不存在的类型），而全仓只有 `RuleKernel` 一个。
+/// 这条检查让「声明了但没有」直接判红。
+fn check_declared_traits(
+    docs: &[(&str, &str)],
+    source: &BTreeSet<String>,
+) -> Result<(), String> {
+    let mut problems = Vec::new();
+    for (name, text) in docs {
+        for declared in declared_traits(text) {
+            if !source.contains(&declared) {
+                problems.push(format!(
+                    "{} 声明了 `pub trait {}`，但 crates/*/src 里找不到",
+                    name, declared
+                ));
+            }
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("；"))
+    }
+}
+
+/// 测试函数名里的 T 编号：`fn tNN_...`。
+///
+/// 只认两位数字，所以 `fn the_checker_...`（`t` 后面不是数字）不会被误认。
+fn test_fn_ids(source: &str) -> BTreeSet<u32> {
+    let mut out = BTreeSet::new();
+    for line in source.lines() {
+        let Some(rest) = line.trim_start().strip_prefix("fn t") else {
+            continue;
+        };
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if digits.len() != 2 {
+            continue;
+        }
+        if let Ok(n) = digits.parse::<u32>() {
+            out.insert(n);
+        }
+    }
+    out
+}
+
+/// 矩阵里有、但没有独立 `fn tNN_` 的编号。**每一条都要写理由。**
+///
+/// T-29（双签罚没）的判定由 `wrp-settle` 的 4 个单测 + `slash` 子命令共同覆盖，
+/// 没有单独的端到端函数——这是实装事实，不是遗漏。
+const TEST_FN_EXEMPT: &[u32] = &[29];
+
+/// 文档矩阵的 T 编号 ↔ 真实测试函数名，必须互相覆盖。
+///
+/// 此前文档写「`acceptance.rs` 里的函数名与 ID 一一对应」，而 T-29 / T-33 都不在
+/// 那个文件里。矩阵是给人看的清单，函数是真实存在的代码，两边必须能对上。
+fn check_test_fn_coverage(
+    doc_ids: &BTreeSet<u32>,
+    fn_ids: &BTreeSet<u32>,
+) -> Result<(), String> {
+    let mut problems = Vec::new();
+    for id in doc_ids {
+        if !fn_ids.contains(id) && !TEST_FN_EXEMPT.contains(id) {
+            problems.push(format!(
+                "矩阵里有 T-{:02}，但找不到 `fn t{:02}_`（若确实没有，必须登记进 TEST_FN_EXEMPT 并写理由）",
+                id, id
+            ));
+        }
+    }
+    for id in fn_ids {
+        if !doc_ids.contains(id) {
+            problems.push(format!("存在 `fn t{:02}_`，但矩阵里没有 T-{:02}", id, id));
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("；"))
+    }
+}
+
+/// `## N.` 形式的章节编号与标题。
+fn heading_numbers(text: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix("## ") else {
+            continue;
+        };
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if digits.is_empty() || !rest[digits.len()..].starts_with('.') {
+            continue;
+        }
+        out.push((digits, rest.trim().to_string()));
+    }
+    out
+}
+
+/// 同一份文档里 `## N.` 编号不得重复。
+///
+/// 抓的是**编辑残留**：实现册末尾曾同时存在 `## 11. 实现红线` 与一个被截断的
+/// `## 10. 实现红线`，而此前没有任何检查看章节标题。
+fn check_heading_numbers(name: &str, text: &str) -> Result<(), String> {
+    let mut seen: BTreeMap<String, String> = BTreeMap::new();
+    let mut dup = Vec::new();
+    for (num, title) in heading_numbers(text) {
+        if let Some(prev) = seen.get(&num) {
+            dup.push(format!("`## {}.` 出现两次：`{}` 与 `{}`", num, prev, title));
+        } else {
+            seen.insert(num, title);
+        }
+    }
+    if dup.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{}：{}", name, dup.join("；")))
+    }
+}
+
+/// 递归收集 `.rs` 源文件。
+fn rust_sources(dir: &std::path::Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(rust_sources(&path));
+        } else if path.extension().map(|e| e == "rs").unwrap_or(false) {
+            out.push(path);
+        }
+    }
+    out
 }
 
 
@@ -540,6 +716,46 @@ fn the_real_documentation_passes_every_check() {
         record(&mut failures, "范围短语一致", check_range_phrase(&implementation, max));
     }
 
+    // 文档声明的 trait 必须真实存在——否则就是文档替代码许愿。
+    record(
+        &mut failures,
+        "声明的 trait 真实存在",
+        check_declared_traits(
+            &[
+                ("00-overview.md", &overview),
+                ("01-architecture.md", &architecture),
+                ("02-tech-stack.md", &tech),
+                ("03-implementation.md", &implementation),
+            ],
+            &traits_in_source(),
+        ),
+    );
+
+    // 章节编号不得重复（编辑残留）。
+    for (name, text) in [
+        ("00-overview.md", &overview),
+        ("01-architecture.md", &architecture),
+        ("02-tech-stack.md", &tech),
+        ("03-implementation.md", &implementation),
+    ] {
+        record(&mut failures, "章节编号不重复", check_heading_numbers(name, text));
+    }
+
+    // 矩阵 T 编号 ↔ 真实测试函数名。
+    let mut doc_ids: BTreeSet<u32> = t_ids(&implementation).into_iter().collect();
+    doc_ids.extend(t_ids(&readme));
+    let mut fn_ids = test_fn_ids(&doc("crates/wrp-cli/tests/acceptance.rs"));
+    for path in rust_sources(&repo_root().join("examples")) {
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("读不到 {}：{}", path.display(), e));
+        fn_ids.extend(test_fn_ids(&text));
+    }
+    record(
+        &mut failures,
+        "T 编号与测试函数互相覆盖",
+        check_test_fn_coverage(&doc_ids, &fn_ids),
+    );
+
     // 计数只允许一处来源；两处必须相等
     match (
         single_test_total(&implementation, "03-implementation.md"),
@@ -585,6 +801,33 @@ fn the_real_documentation_passes_every_check() {
 
     let counts = test_totals(&implementation);
     assert_eq!(counts.len(), 1, "实现册的计数不唯一：{:?}", counts);
+
+    // 新增四条检查的非平凡性：解析器失效时它们会对着空集合「通过」。
+    //
+    // **注意不要在这里硬编码具体名字**：早先我写的是
+    // `declared_traits(&implementation).contains("RuleKernel")`，
+    // 结果把文档里的 trait 名改坏时，先炸的是这条断言，
+    // 真正有用的「声明了但源码里没有」被它盖掉了。
+    // 非平凡性只该断言「解析到了东西」，具体对错交给 failures 报告。
+    let source_traits = traits_in_source();
+    assert!(
+        !source_traits.is_empty(),
+        "源码里一个 trait 都没解析到，trait 解析器失效"
+    );
+    assert!(
+        !declared_traits(&implementation).is_empty(),
+        "实现册 §4 里没解析到任何 trait 声明，检查等于没跑"
+    );
+    assert!(
+        heading_numbers(&implementation).len() >= 10,
+        "实现册只解析到 {} 个 `## N.` 标题，章节检查可能失效",
+        heading_numbers(&implementation).len()
+    );
+    assert!(
+        fn_ids.len() >= 35,
+        "只解析到 {} 个 `fn tNN_`，与矩阵的交叉核对可能失效",
+        fn_ids.len()
+    );
 
     assert!(failures.is_empty(), "文档检查失败：\n{}", failures.join("\n"));
 }
@@ -719,4 +962,68 @@ fn the_checker_rejects_a_command_in_the_overview_that_does_not_exist() {
     let bad = "## 6. 它不保证什么\n1. a\n2. b\n3. c\n\n```\ncargo run -- wrp-cli -- ghost\n```\n";
     let err = check_overview(bad, cli).expect_err("不存在的命令必须被抓到");
     assert!(err.contains("ghost"), "{}", err);
+}
+
+#[test]
+fn the_checker_rejects_a_range_phrase_written_with_an_en_dash() {
+    // 这是真实漏检：§8 标题写的是 `T-01–T-14`（en dash），旧检查器只认 `T-01..T-`，
+    // 于是矩阵早就到 T-43 也照样绿。
+    let bad = "**已实装并通过（T-01\u{2013}T-14，全绿）**";
+    let err = check_range_phrase(bad, 43).expect_err("en dash 写法必须被抓到");
+    assert!(err.contains("T-14"), "{}", err);
+
+    assert!(check_range_phrase("**已实装并通过（T-01\u{2013}T-43，全绿）**", 43).is_ok());
+}
+
+#[test]
+fn the_checker_rejects_a_trait_the_source_does_not_have() {
+    let mut source = BTreeSet::new();
+    source.insert("RuleKernel".to_string());
+
+    let lying = "```rust\npub trait RuleKernel: Send + Sync {}\npub trait Network: Send + Sync {}\n```\n";
+    let err = check_declared_traits(&[("x.md", lying)], &source)
+        .expect_err("声明了源码里没有的 trait 必须被抓到");
+    assert!(err.contains("Network"), "{}", err);
+
+    let honest = "```rust\npub trait RuleKernel: Send + Sync {}\n```\n";
+    assert!(check_declared_traits(&[("x.md", honest)], &source).is_ok());
+
+    // 反引号里提到的 `pub trait X` 不算声明，不能误报。
+    let mention = "| `RuleKernel` | `pub trait RuleKernel` | ✅ |\n";
+    assert!(
+        check_declared_traits(&[("x.md", mention)], &source).is_ok(),
+        "正文引用不是声明，不该判红"
+    );
+}
+
+#[test]
+fn the_checker_rejects_a_test_id_with_no_function_and_a_function_with_no_id() {
+    let doc_ids: BTreeSet<u32> = [1u32, 2, 3].into_iter().collect();
+    let fn_ids: BTreeSet<u32> = [1u32, 2, 9].into_iter().collect();
+
+    let err = check_test_fn_coverage(&doc_ids, &fn_ids).expect_err("两边不一致必须被抓到");
+    assert!(err.contains("T-03"), "矩阵有但没有函数：{}", err);
+    assert!(err.contains("T-09"), "有函数但矩阵没有：{}", err);
+
+    // T-29 登记在 TEST_FN_EXEMPT 里，矩阵有它而没有函数是允许的。
+    let with_exempt: BTreeSet<u32> = [1u32, 29].into_iter().collect();
+    let only_one: BTreeSet<u32> = [1u32].into_iter().collect();
+    assert!(
+        check_test_fn_coverage(&with_exempt, &only_one).is_ok(),
+        "已登记豁免的编号不该判红"
+    );
+}
+
+#[test]
+fn the_checker_rejects_a_duplicated_section_number() {
+    // 真实残留：实现册末尾同时有 `## 11. 实现红线` 与被截断的 `## 10. 实现红线`。
+    let bad = "## 10. 性能实测\n内容\n\n## 11. 实现红线\n内容\n\n## 10. 实现红线\n内容\n";
+    let err = check_heading_numbers("x.md", bad).expect_err("重复编号必须被抓到");
+    assert!(err.contains("## 10."), "{}", err);
+
+    let ok = "## 10. 性能实测\n内容\n\n## 11. 实现红线\n内容\n";
+    assert!(check_heading_numbers("x.md", ok).is_ok());
+
+    // 没有编号的标题（如 `## 一句话`）不参与，不该误报。
+    assert!(check_heading_numbers("x.md", "## 一句话\n## 另一句\n").is_ok());
 }

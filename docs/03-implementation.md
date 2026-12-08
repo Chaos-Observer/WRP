@@ -21,40 +21,55 @@ P0 的验收只有一条：删光本地状态后，从 `GenesisSpec + 检查点 
 
 ## 2. Crate 边界
 
-依赖方向严格单向：`spec ← kernel ← crypto/log ← cli`。禁止反向依赖，禁止裁决 crate 引入 IO。
+依赖方向严格单向，禁止反向依赖，禁止裁决 crate 引入 IO（已用 grep 核过：
+`wrp-spec` / `wrp-kernel` / `wrp-crypto` / `wrp-log` / `wrp-seq` / `wrp-threshold`
+里没有任何 `std::fs` / `std::time` / `SystemTime` / `Instant`）。
+
+实际方向比「spec ← kernel ← crypto/log ← cli」多两条边，**必须写出来**：
+`wrp-crypto → wrp-threshold`（检查点可携带 BLS 证明，验签必须能验它）
+与 `wrp-obs`（被 verify / settle / world / p2p / observer 各自显式注入）。
+前者不构成环（threshold 只依赖 spec）。
 
 | Crate | 依赖 | 核心职责 | 实装 |
 |---|---|---|---|
-| `wrp-spec` | blake3 | 类型、canonical 编解码、域分隔哈希、Merkle 树与证明 | 已实装 |
-| `wrp-crypto` | spec, kernel, ed25519-dalek | 输入信封、确定性签名、验签边界 | 已实装 |
+| `wrp-spec` | blake3 | 类型、canonical 编解码、域分隔哈希、Merkle 树与证明、区域目录 | 已实装 |
 | `wrp-kernel` | spec, wasmtime(feature) | Merkle 状态、`ReferenceKernel` / `WasmKernel`、fuel | 已实装 |
+| `wrp-threshold` | spec, bls12_381 | BLS12-381 m-of-n 签名、聚合、证明、**Feldman VSS DKG**、份额刷新 | 已实装（DKG 取代可信分发） |
+| `wrp-crypto` | spec, kernel, **threshold**, ed25519-dalek | 输入信封、确定性签名、验签边界、检查点证明校验 | 已实装 |
 | `wrp-log` | spec, kernel, crypto | 链式事件日志、检查点、重放、落盘编解码 | 已实装 |
 | `wrp-region` | spec, kernel | 空间网格、AOI、分裂/合并、区域状态机 | 模型（无真实调度） |
 | `wrp-net` | spec | topic 规划、relay 选路、带宽预算、去重 | 模型（无真实传输） |
-| `wrp-cli` | 全部 | 验收入口（16 个子命令 + `node`） | 已实装 |
 | `wrp-seq` | spec, kernel, crypto, log | 单 PC 定序：tick 归属、tick 内顺序、队列准入、检查点触发 | 已实装（无网络接入） |
-| `wrp-world` | spec, kernel, crypto, log, seq, region | 多区域世界：玩家会话、区域分配、跨区迁移、归档与恢复 | 已实装（最小调度） |
-| `wrp-root` | spec, crypto | 根租约、候选集、接管、双签证据 | 已实装（单区域世界级根） |
-| `wrp-threshold` | spec, bls12_381 | BLS12-381 m-of-n 签名、聚合、证明、**Feldman VSS DKG** | 已实装（DKG 取代可信分发） |
-| `wrp-verify` | spec, kernel, log | 检查点审计、欺诈证据、回滚点选择 | 已实装（证据自包含，无传播层） |
-| `wrp-settle` | spec, kernel, crypto, verify, root | 裁决、归责、押金账本、双签结算、原子落盘 | 已实装（本地账本，无链上结算） |
+| `wrp-world` | spec, kernel, crypto, log, seq, region, **obs** | 多区域世界：玩家会话、区域分配、跨区迁移、归档与恢复 | 已实装（最小调度） |
+| `wrp-root` | spec, crypto, **threshold** | 根租约、候选集、接管、双签证据、门限根集群、跨区域委派 | 已实装（世界级根 + 组根） |
+| `wrp-verify` | spec, kernel, log, **obs** | 检查点审计、欺诈证据、回滚点选择 | 已实装（证据自包含，无传播层） |
+| `wrp-settle` | spec, kernel, crypto, verify, root, **obs** | 裁决、归责、押金账本、双签结算、原子落盘 | 已实装（本地账本，无链上结算） |
 | `wrp-sdk` | spec, kernel, crypto, log, seq | 世界定义、创世构造、定序接线、检查点/恢复、一致性判据 | 已实装（输入字母表固定） |
-| `wrp-p2p` | spec, verify, libp2p | 检查点与挑战的跨节点广播（TCP+Noise+Yamux+Gossipsub） | 已实装（单机环回；无 DHT/relay/NAT） |
-| `wrp-observer` | spec, kernel, log, verify | 入站检查点审计、证据构造、回滚点、幂等判定 | 已实装（需本地日志） |
+| `wrp-p2p` | spec, **net**, verify, **obs**, libp2p | 检查点与挑战的跨节点广播（TCP+Noise+Yamux+Gossipsub） | 已实装（单机环回；无 DHT/relay/NAT） |
+| `wrp-observer` | spec, kernel, log, verify, **obs** | 入站检查点审计、证据构造、回滚点、幂等判定 | 已实装（需本地日志） |
 | `wrp-da` | spec, kernel, log | 自包含 bundle、多副本写入、可用性判定、重建 | 已实装（同机多目录） |
-| `wrp-obs` | 各子系统打点 | 指标注册表、确定性文本导出 | 已实装（计数+瞬时值） |
+| `wrp-obs` | 各子系统打点 | 指标注册表、确定性文本导出 | 已实装（计数+瞬时值+直方图） |
+| `wrp-cli` | 全部 | 验收入口。**子命令数会漂移，不在这里写**——以 `main.rs` 的 usage 串为准，由 `docs.rs` 逐条核它是否都被 `scripts/verify.sh` 覆盖 | 已实装 |
 
 **为什么 `wrp-crypto` 独立于 `wrp-kernel`**：内核只接收已验证输入，验签语义不属于规则执行。
 若把签名塞进内核，签名格式变更就会污染状态哈希的兼容性。
 
 ## 3. 核心数据结构
 
+> 本节是**实装事实**，不是设计草稿。字段名与 `crates/wrp-spec/src/lib.rs`、
+> `crates/wrp-root/src/lib.rs` 逐字段对应；改这里必须同步改代码，反之亦然。
+> （`docs.rs` 不检查代码块内容——机器只认结构，语义靠这条约定与人。）
+
 ```rust
 // wrp-spec
 pub type Hash32 = [u8; 32];
 pub type GenesisId = Hash32;
-pub type RegionId = u64;
+pub type PubKey = Hash32;
 pub type SeqNo = u64;
+
+/// 区域标识是 newtype，**不是** `u64` 别名（ADR-036）。
+/// cell = `x<<32 | y`，坐标限定 `0..65536`；child = 高 16 位 `0xFFFF`。
+pub struct RegionId(u64);
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Fixed64(pub i64);          // Q32.32；禁止 f32/f64 进入裁决路径
@@ -68,14 +83,18 @@ pub struct GenesisSpec {
     pub dt: Fixed64,
     pub constants_hash: Hash32,
     pub initial_root_set: Vec<PubKey>,
-    pub threshold: Threshold,
-    pub challenge_window: Duration,
+    pub threshold_m: u16,
+    pub threshold_n: u16,
+    /// BLS 门限公钥（G1 压缩点）。必须由创世锚定：只放在检查点里，
+    /// 攻击者就能自带公钥 + 配套签名，验证方无从判断那是谁。
+    pub threshold_public_key: Option<[u8; 48]>,
+    pub challenge_window_ticks: u64,  // 单位是 **tick**，不是墙钟
 }
 
 impl GenesisSpec {
     /// 唯一 canonical 字节序列；哈希只能对它的结果计算。
     pub fn canonical_bytes(&self) -> Vec<u8>;
-    pub fn id(&self) -> GenesisId { blake3(&self.canonical_bytes()) }
+    pub fn id(&self) -> GenesisId { domain_hash(GENESIS_DOMAIN, &self.canonical_bytes()) }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -85,17 +104,20 @@ pub struct Event {
     pub region_id: RegionId,
     pub tick: u64,
     pub actor: PubKey,
+    pub seq_no: SeqNo,
     pub payload: Vec<u8>,
-    pub prev_event_root: Hash32,
-    pub worker_sig: Signature,
+    /// 同区域前一事件的 `event_id`；首事件指向 `genesis_id`。
+    pub prev_event_id: Hash32,
 }
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Checkpoint {
+    pub version: u16,
     pub height: u64,
     pub genesis_id: GenesisId,
-    pub event_root: Hash32,
+    pub region_id: RegionId,
     pub state_root: Hash32,
+    pub event_root: Hash32,
     pub region_directory_root: Hash32, // 保留位，必须为零
     pub prev_checkpoint: Hash32,
     pub proof: CheckpointProof,        // 带标签：Unsigned / Ed25519 / Bls
@@ -108,30 +130,35 @@ pub enum CheckpointProof {
     Bls { public_key: [u8; 48], participants: Vec<u16>, signature: [u8; 96] },
 }
 
-// 世界级承诺是独立结构，不是区域检查点的字段
+// 世界级承诺是独立结构，不是区域检查点的字段（ADR-022）
 pub struct WorldCheckpoint {
+    pub version: u16,
     pub height: u64,
     pub genesis_id: GenesisId,
     pub directory_root: Hash32,       // RegionId → 区域检查点哈希 的 Merkle 根
     pub prev_world_checkpoint: Hash32,
 }
 
+// wrp-root —— 租约**不自带签名**：谁能签由 `RootState::authorize` 判定，
+// 不靠租约对象里挂一个 sig。
 #[derive(Clone)]
 pub struct Lease {
     pub holder: PubKey,
-    pub epoch: u64,
-    pub expires_at_tick: u64,
-    pub sig: Signature,
+    pub region: RegionId,
+    pub generation: u64,              // 每次接管 +1；旧代不得复活
+    pub start_tick: u64,
+    pub end_tick: u64,                // 不含
 }
 ```
 
-**不变量**（由构造函数保证，不允许任意 struct 字面量绕过）：
+**不变量**（由构造函数与校验入口保证，不允许任意 struct 字面量绕过）：
 
-- `Event.tick` 单调递增；`prev_event_root` 必须等于前序事件的 Merkle 根。
-- `Checkpoint.signers` 去重且满足 `threshold`；`aggregate_sig` 对 canonical bytes 验证通过。
-- `Fixed64` 的加减乘必须显式检查溢出，溢出返回错误而不是环绕。
+- `Event.tick` 单调递增；`prev_event_id` 必须等于同区域前一事件的 `event_id`。
+- `Checkpoint.region_directory_root` 必须为零；世界级承诺只能走 `WorldCheckpoint`。
+- `Checkpoint.proof` 的标签决定签名方案，标签与字节长度不符在**解码期**被拒。
+- `Fixed64` 的加减乘显式检查溢出，溢出返回 `None` 而不是环绕。
 
-## 4. 关键 trait 签名
+## 4. 扩展点：全仓只有一个 trait
 
 ```rust
 // wrp-kernel —— 纯函数语义：同样的入参必须得到同样的输出
@@ -143,57 +170,37 @@ pub trait RuleKernel: Send + Sync {
         inputs: &[SignedInput],
         tick: u64,
     ) -> Result<(State, StepReceipt), KernelError>;
-    fn hash(&self, state: &State) -> Hash32;
-    fn delta(&self, prev: &State, next: &State) -> StateDiff;
-}
-
-// wrp-region
-pub trait RegionRuntime: Send + Sync {
-    fn activate(&mut self, req: ActivateReq) -> Result<RegionHandle, RegionError>;
-    fn deactivate(&mut self, id: RegionId) -> Result<Digest, RegionError>;
-    fn apply(&mut self, h: &RegionHandle, tick: u64, inputs: &[SignedInput])
-        -> Result<StateDiff, RegionError>;
-    fn aoi_query(&self, h: &RegionHandle, player: PubKey) -> RegionSet;
-}
-
-// wrp-seq
-pub trait Sequencer: Send + Sync {
-    fn submit(&self, batch: EventBatch) -> Result<Vec<SeqNo>, SeqError>;
-    fn checkpoint(&self, height: u64) -> Result<Checkpoint, SeqError>;
-    fn current_directory(&self) -> RegionDirectory;
-}
-
-// wrp-root
-pub trait RootRole: Send + Sync {
-    fn lease(&self) -> Lease;
-    fn rotate(&self, set: Vec<PubKey>, threshold: Threshold) -> Result<Receipt, RootError>;
-    fn double_sign_proof(&self, a: &Checkpoint, b: &Checkpoint)
-        -> Option<SlashingProof>;
-    fn handover(&self, cp: &Checkpoint) -> Result<(), RootError>;
-}
-
-// wrp-log
-pub trait Archive: Send + Sync {
-    fn append(&mut self, batch: &EventBatch) -> Result<MerkleRoot, LogError>;
-    fn publish(&mut self, cp: &Checkpoint) -> Result<Receipt, LogError>;
-    /// 从检查点重放；遇到第一处分叉立即返回具体 tick。
-    fn replay(&self, from: &Checkpoint, until: u64) -> Result<State, ReplayError>;
-}
-
-// wrp-net
-pub trait Network: Send + Sync {
-    fn join_topic(&mut self, region: RegionId) -> Result<TopicHandle, NetError>;
-    fn publish_delta(&self, h: &TopicHandle, diff: &StateDiff) -> Result<(), NetError>;
-    fn announce_checkpoint(&self, cp: &Checkpoint) -> Result<(), NetError>;
-    fn resolve_root(&self) -> Result<Endpoint, NetError>;
-}
-
-// wrp-verify
-pub trait Verifier: Send + Sync {
-    fn verify_checkpoint(&self, cp: &Checkpoint) -> Result<(), VerifyError>;
-    fn verify_challenge(&self, proof: &ChallengeProof) -> ChallengeVerdict;
 }
 ```
+
+**这条必须写清楚，因为它曾经是错的。** 上一版 §4 声明了 7 个 trait
+（`RuleKernel` 还带 `hash` / `delta`，另有 `RegionRuntime` / `Sequencer` /
+`RootRole` / `Archive` / `Network` / `Verifier`）。**实际全仓只有上面这一个**，
+其余都是具体类型，`StateDiff` / `RegionHandle` / `SlashingProof` / `TopicHandle`
+这些类型在代码里根本不存在。
+
+总纲 §8.2 把 6 个接口写成「稳定契约」，并据此承诺「定序、区域计算、存储、网络均可替换」。
+**实装只兑现了规则内核这一条。** 逐条对照：
+
+| 总纲 §8.2 接口 | 实际形态 | 可替换？ |
+|---|---|---|
+| `RuleKernel` | `pub trait RuleKernel` | ✅ 唯一扩展点，SDK 与示例世界都靠它 |
+| `RegionRuntime` | `wrp_region::RegionRuntime`（struct）+ 一组自由函数 | ❌ 换实现要改调用方 |
+| `Sequencer` | `wrp_seq::Sequencer`（struct） | ❌ |
+| `RootRole` | `wrp_root::{RootState, RootCluster}`（struct） | ❌ |
+| `Archive` | `wrp_log::EventLog` / `wrp_da::ReplicaStore`（struct） | ❌ |
+| `Network` | `wrp_p2p::Node`（struct）；`wrp_net` 只有决策函数 | ❌ |
+| （`Verifier`） | `wrp_verify::Auditor`（struct） | ❌ |
+
+**这不是「忘了做」，是当前阶段的取舍**——先证明每个机制自身正确，再谈把边界抽成接口。
+但它必须显式记在这里，否则「应用只依赖稳定接口」这句话会被当成已成立。
+
+**因此 `docs.rs` 加了一条检查**：本节代码块里出现的每个 `pub trait <名字>`，
+都必须在 `crates/*/src` 里真实存在。声明了却找不到 = 文档在说谎，直接判红。
+
+**要抽接口时的顺序**（按收益，不是按总纲编号）：`Network` → `Archive` → `Sequencer`。
+理由：`Network` 的两端（决策层 `wrp-net` / 传输层 `wrp-p2p`）已经各有一半，
+接口最自然；`Sequencer` 被 `wrp-world` 直接持有，抽出来要连带改世界运行时。
 
 ## 5. 关键算法伪代码
 
@@ -582,18 +589,22 @@ LATENCY_BUCKETS_US = [50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000,
 
 ## 6. 错误语义与 fail-safe
 
-| 错误 | 触发 | 行为 | 是否告警 |
-|---|---|---|---|
-| `KernelTrap` / fuel 耗尽 | 规则执行异常 | 拒绝该输入集，区域不崩溃，记录 `invalid_event` | 是 |
-| `DeterminismDivergence` | 回放哈希不匹配 | 停该区域、保留现场快照、禁止自动修复 | 立即告警 |
-| `SeqConflict` | 同 tick 两个 seq_no | 回滚到上一一致 tick，重放冲突集 | 是 |
-| `ArchiveUnavailable` | 存档节点离线 | 本地磁盘暂存，恢复后补传；不阻塞数据面 | 是 |
-| `RootLeaseExpired` | 根失联 | 进入乐观模式，所有结果标记"未确认" | 是 |
-| `NoCandidate` | 无合格接管者 | 冻结只读，允许查询与重建，拒绝新写入 | 立即告警 |
-| `GossipStorm` | IWANT/IHAVE 异常升高 | 出站限流 + 降级 relay 单播 | 是 |
-| `SettlementUnavailable` | 外部链/DA 不可用 | 本地继续，延后锚定 | 否（可预期） |
+| 错误 | 触发 | 行为 | 是否告警 | 实装 |
+|---|---|---|---|---|
+| `KernelTrap` / fuel 耗尽 | 规则执行异常 | 拒绝该输入集，区域不崩溃，记录 `invalid_event` | 是 | ✅ |
+| `DeterminismDivergence` | 回放哈希不匹配 | 停该区域、保留现场快照、禁止自动修复 | 立即告警 | ✅ `ReplayError` |
+| `SeqConflict` | 同 tick 两个 seq_no | 回滚到上一致 tick，重放冲突集 | 是 | ⚠️ 只**报告**不仲裁（ADR-015） |
+| `ArchiveUnavailable` | 存档节点离线 | 本地磁盘暂存，恢复后补传；不阻塞数据面 | 是 | ⚠️ 只在 `wrp-da` 内判定，无补传 |
+| `RootLeaseExpired` | 根失联 | 进入乐观模式，所有结果标记"未确认" | 是 | ❌ **未实装**：`wrp-root` 到期只转 `Expired` 只读；`wrp-world` 不依赖 `wrp-root`，照常推进。全仓没有「乐观模式」 |
+| `NoCandidate` | 无合格接管者 | 冻结只读，允许查询与重建，拒绝新写入 | 立即告警 | ⚠️ `RegionPhase::Frozen` 存在但**无触发路径**；`wrp-root` 侧只做到「不自动接管」 |
+| `GossipStorm` | IWANT/IHAVE 异常升高 | 出站限流 + 降级 relay 单播 | 是 | ❌ 只有入站配额与指标，出站限流/relay 降级未做 |
+| `SettlementUnavailable` | 外部链/DA 不可用 | 本地继续，延后锚定 | 否（可预期） | ✅ 默认 no-op |
 
 **统一原则**：任何 fail-safe 路径都不得把"未确认"伪装成"已确认"；宁可冻结也不假装权威。
+
+**这张表加了「实装」列，因为它此前是纯承诺。** 其中三行（乐观模式、冻结触发、出站限流）
+在代码里没有对应实现，而总纲 §4.6 与架构 §6 都把「乐观一致」列为**已提供**的保证。
+它们不是「待办」，是「文档先行」——但只要没实装，就必须标出来，否则读者会按已成立来依赖。
 
 ## 7. 可观测指标
 
@@ -611,10 +622,14 @@ LATENCY_BUCKETS_US = [50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000,
 
 ## 8. 产品级验收测试矩阵
 
-> 每条必须是端到端断言，不接受「函数返回 Ok」。`crates/wrp-cli/tests/acceptance.rs`
-> 里的函数名与 ID 一一对应，改名必须同步本表。
+> 每条必须是端到端断言，不接受「函数返回 Ok」。
+> **测试函数名与 ID 的对应关系不是「全在 acceptance.rs」**：
+> 多数在 `crates/wrp-cli/tests/acceptance.rs`（`tNN_` 前缀），
+> T-33 在 `examples/settlement/tests/conformance.rs`，
+> T-29 的双签判定由 `wrp-settle` 单测 + `slash` 子命令共同覆盖，**没有独立的 `t29_` 函数**。
+> 改函数名必须同步本表；`docs.rs` 会交叉核对两边的编号集合。
 
-**已实装并通过（T-01–T-14，`cargo test --workspace` 全绿）**
+**已实装并通过（T-01..T-43，`cargo test --workspace` 全绿）**
 
 | ID | 测试 | 断言 | 对应命令 |
 |---|---|---|---|
@@ -710,7 +725,7 @@ LATENCY_BUCKETS_US = [50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000,
 | P0.45 延迟直方图 | 固定桶、累计导出、分位数、审计/advance 接入 | 完成 | 见 §9 |
 | P0.46 哈希路径去分配 | 栈上组字节、双缓冲建树、逐字节对拍 | 完成 | 见 §9 |
 
-合计 **437 项测试，0 失败**（含外部示例世界与文档检查）。
+合计 **441 项测试，0 失败**（含外部示例世界与文档检查）。
 
 ### 9.1 实装偏差记录（必须显式，不许淡化）
 
@@ -822,8 +837,13 @@ LATENCY_BUCKETS_US = [50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000,
 
 20. **入站配额是固定窗口**（ADR-030）。窗口边界处最多放过 2 倍瞬时量，不是令牌桶；
     peer score 仍用默认值，本层是接收侧硬上限，不影响转发决策。
-    断连不做黑名单（对端可立即重连）；单条消息上限 1 MiB，
-    挑战携带整段日志，历史一长就会撞到这个天花板。
+    断连不做黑名单（对端可立即重连）。
+    **消息尺寸有三套上限，必须说清哪套先生效**（此前这里只写了 1 MiB，掩盖了不一致）：
+    ① `Config::max_transmit_size` 默认 **1 MiB** —— gossipsub 层，**实际先生效**；
+    ② `limit.rs` 字节配额 **4 MiB/对端、32 MiB/全局**每窗口 —— 单条 1 MiB 消息只占 1/4；
+    ③ `wire::MAX_BODY` = **64 MiB** —— 解码层，**永远不可达**（gossipsub 先拒）。
+    ③ 是个死常量：它看起来像「允许大挑战」，实际不生效。
+    挑战携带整段日志，历史一长就会撞到 ① 的 1 MiB 天花板——这是**真正的限制**。
 
 21. **SDK 的规则身份对原生内核只是「声明」**（ADR-031）。`RulesIdentity::Native` 把
     `name + version` 哈希进创世，因此改名或升版本会换世界；但**改了内核代码却不改版本号，
@@ -1003,11 +1023,4 @@ WASM 与原生实现的差距从 **3.5× 收敛到 1.1×**。
 - 不在任何测试中 mock 掉确定性校验来"让测试通过"。
 - 不拿 debug 构建的性能数字做容量结论。
 - 不接受多签名者的检查点来「假装」门限已成立（ADR-014）。
-
-## 10. 实现红线
-
-- 不用 `unstable_sort`；不用指针/内存地址作排序键。
-- 不把 `std::time`/`SystemTime` 引入 `wrp-spec` / `wrp-kernel` 的裁决路径。
-- 不在回放器里"重算期望哈希"——期望值必须来自独立承诺。
-- 不在 fail-safe 路径上把未确认结果标记为已确认。
-- 不在任何测试中 mock 掉确定性校验来"让测试通过"。
+- 不在文档里声明源码中不存在的 trait / 类型 / 字段（`docs.rs` 会判红）。
