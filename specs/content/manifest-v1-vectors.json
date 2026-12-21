@@ -1,0 +1,34 @@
+{
+  "profile": "wrp-content-manifest/1",
+  "vectors": [
+    {
+      "name": "demo-world-v1",
+      "manifest": {
+        "profile": "wrp-content-manifest/1",
+        "package": "demo-world-v1",
+        "entry": "scene.json",
+        "license": "Apache-2.0",
+        "files": [
+          {
+            "path": "assets/mesh.glb",
+            "kind": "mesh-glb",
+            "bytes": "14",
+            "sha256": "182ee2349f6fc69205362e4e08f3837b0eb1f121db6b2e2595d16edf2c7e8818"
+          },
+          {
+            "path": "scene.json",
+            "kind": "scene-json",
+            "bytes": "15",
+            "sha256": "8add43ad725ec5deef72e26db17a80850dc88f50e2aeb908d4e4913e5d976af5"
+          }
+        ]
+      },
+      "resources": {
+        "assets/mesh.glb": "676c622d666978747572652d7631",
+        "scene.json": "7b22656e746974696573223a5b5d7d"
+      },
+      "canonical_bytes_hex": "85767772702d636f6e74656e742d6d616e69666573742f316d64656d6f2d776f726c642d76316a7363656e652e6a736f6e6a4170616368652d322e3082846f6173736574732f6d6573682e676c62686d6573682d676c620e5820182ee2349f6fc69205362e4e08f3837b0eb1f121db6b2e2595d16edf2c7e8818846a7363656e652e6a736f6e6a7363656e652d6a736f6e0f58208add43ad725ec5deef72e26db17a80850dc88f50e2aeb908d4e4913e5d976af5",
+      "digest_hex": "31a05215b0abc864c203c44586be7ebe261e6db60969e4ce2646440911c09e6b"
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+# WRP 全项目设计整理进度
+
+## 2026-12-21 全面复核整理
+
+新增 [项目全面复核](project-review-20261221.md)，统一当前实现、证据范围、发布阻断项和下一阶段执行顺序。账户区域进程验证已经通过，统一 Rust runner 已加入 `account-process-acceptance`，下一轮证据 profile 为 `/2`。所有当前证据仍属于单台 Windows 主机和 IPv6 loopback 范围，公网 IPv6、多物理主机、多运营者和正式发行仍为独立门槛。
+
+统一 Rust runner 的当前结果已保存到 `artifacts/runtime-foundations-20261221-audit-final/verification.json`，10 项检查全部通过且源码清单未变化。门户重跑保存到 `WRP-Platform/artifacts/nonpublic-web-1797852086930-yYwLSi/verification.json`，其中 TypeScript、构建、开发浏览器和生产浏览器通过，但 Vitest 退出码为 1，因此不能把这一轮标记为完整 Web 通过。上一份完整 Web 通过证据仍是 `WRP-Platform/artifacts/nonpublic-web-1797847131636-1vK3yi/verification.json`。当前工作区的门户依赖和日志存在不可按普通 UTF-8/脚本读取的受保护内容，需在可信源码副本上恢复后重跑。
+
+新增 [真机验证与可审查观测规约](real-machine-validation-and-observability-v1.md)、[`real-machine-run/1` manifest](../../specs/validation/real-machine-run-v1.json) 和只读预检工具 [`collect_real_machine_preflight.ps1`](../../tools/collect_real_machine_preflight.ps1)。它们规定节点事件、控制器事件、独立客户端复核、离线证据包、脱敏、checksums、签名和 L0 至 L5 分类。预检工具自测证据位于 `artifacts/real-machine-preflight-local-20261221-v2/`，仅代表当前机器的 private/loopback 条件。
+
+新增可复现 Windows x64 alpha pilot 打包器 [`build_pilot_release.ps1`](../../tools/build_pilot_release.ps1) 和离线包验证器 [`verify_pilot_release.ps1`](../../tools/verify_pilot_release.ps1)。`WRP-Pilot-Release/WRP-Pilot-0.1.0-alpha.10-win-x64.zip` 含 17 个 Rust binary、独立操作说明、Apache 2.0 项目许可证、168 条 Cargo 依赖 license inventory、运行时证据、preflight 和验证工具。压缩包解压后 checksum 和 17 个 binary smoke 全部通过。SHA-256 记录位于 `artifacts/pilot-release-20261221-alpha.10/package-evidence.json`。包没有发布者签名，属于小范围受控技术试用，不是公开生产发行。
+
+## 本轮设计交付
+
+## 本轮 Rust 跨域交接增量
+
+在设计交接之后，新增 `wrp-core::transfer` 和 `wrp-replication::transfers::TransferApplication` 的内部 source-final 协调器。实现了源域 Lock → Export 或 Abort、目标域 Prepare → Activate 或 Release、严格阶段前提、迟到消息处理、旧回执幂等重放、代际墓碑、历史重放校验和有界容量。
+
+新增容量饱和测试，分别覆盖源域和目标域预算，确认拒绝新交接不改变状态，已接受交接仍能完成唯一终局。新增三个复制 voter 的 IPv6 loopback QUIC 测试，覆盖源终局、目标准备/激活、真实快照安装、回滚快照和截断快照拒绝，以及 SQLite 重开。
+
+新证据目录为 [`artifacts/release-design-20261221-transfer-verified/`](../../artifacts/release-design-20261221-transfer-verified/)。`verification.json` 记录 Rust fmt、workspace Clippy、locked workspace tests、Node 独立向量、release-design 校验，以及两种 PowerShell 的 IPv6 分类测试全部通过，源码前后清单一致。该证据属于单台 Windows 主机和 IPv6 loopback 范围，不能替代公网、多物理机或多运营者证明。
+
+新增 [首版工程设计与验证交接包](release-design/README.md)，将主线边界和冲突处理分解到以下独立文件。
+
+- [服务、账户、写入和跨域资产契约](release-design/core-contracts.md)
+- [IPv6、QUIC、公网发现、数十节点及独立部署](release-design/global-deployment.md)
+- [统一账户资产库、社交/IM、AI 共创、创作、3D 星球/星城及设备孪生](release-design/applications.md)
+- [安全威胁、持续运行、恢复、演进治理和首版门槛](release-design/operations-evolution.md)
+- [设计完成定义、故障矩阵和未来机器实操步骤](release-design/validation.md)
+- [Windows 公网 IPv6 只读预检](release-design/ipv6-preflight.md)，由 `tools/check_public_ipv6.ps1` 收集地址范围、默认路由、AAAA 和 IPv6-only HTTPS 结果。它明确区分出站与入站验证。
+- [25 项依赖式机器需求表与 73 个验收场景](../../specs/release/v1-design-plan.json)，可由 `python tools/verify_release_design.py` 检查
+
+同时在 WRP-Platform Web 产品文档中明确，门户不能成为业务权威或单一发现出口，聚合 API 不得伪造账户、法定人数或所有权证据。持续运作、个人数据和世界服务依赖用户选择的分布式节点。
+
+## 本轮明确的设计方向
+
+新增服务接口共享操作键/结果词汇、多写入者冲突与少数派语义、个人资产库是证明驱动投影视图而非中心库存、transfer-source-final 唯一源终局、即时撤权需要顺序共识或显式有限新鲜度、AI 工具外部作用需持久幂等回执、现实设备副作用单独履约，以及 global IPv6 公网验收前提。
+
+为避免概念文档互相拼接，确定新跨域资产候选 profile 使用目标准备与源域唯一导出/取消终局。旧资产草案的目标接收后源端再销毁流程不得被混用。已有完整总体设计仍是父基线，新增文件作为依赖更细的执行补充。
+
+## 内容清单完整性增量
+
+新增候选 profile `wrp-content-manifest/1`，为世界场景和静态资源建立有界、数据专用的清单摘要。Rust 实现位于 `crates/wrp-protocol/src/content.rs`，只接受小写相对路径、固定资源类型、规范十进制字节数和小写 SHA-256。清单使用固定字段顺序的确定性 CBOR 计算摘要，入口必须是 scene JSON，单项、总包、文件数和清单大小都有上限。验证器只比较已提供的字节，不访问 URL、不解压归档、不执行脚本。
+
+新增 Rust 生成向量 `crates/wrp-protocol/examples/content_manifest_vector.rs`、跨语言向量 `specs/content/manifest-v1-vectors.json` 和独立 Node.js 验证器 `tools/verify_content_manifest_v1.mjs`。Node 侧重新实现 CBOR、路径、预算、资源字节和摘要校验，并通过 1 个正向向量和 9 个负向修改检查。该增量证明内容完整性可互操作，仍不代表发布者身份、许可真实性、解析器沙箱或生产分发已经完成。
+
+## 已检查的结构证据
+
+- `tools/verify_release_design.py` 校验机器清单状态词、依赖 ID、场景引用、基线/证据文件和循环依赖，输出 25 条需求与 73 个场景通过。
+- Windows IPv6 预检工具可在无公网 IPv6 的开发机安全运行并输出机器可读 JSON，能非零返回而不改系统配置。
+- 使用 Rust 1.89.0、`CARGO_BUILD_JOBS=1` 和临时 target 执行当前 workspace `cargo test --workspace --locked`，完整测试退出码 0；`cargo clippy --workspace --all-targets --locked -- -D warnings` 退出码 0；`cargo fmt --all -- --check` 退出码 0。Rust 日志及 IPv6 preflight 结果在 [独立证据目录](../../artifacts/release-design-20261221/verification-summary.json)。
+- 12 个文档内 226 个本地相对链接未发现断链。
+- 新设计被明确标记为候选规范。结构验证不代表运行协议、网络、公平性、密码实现或安全审查已通过。
+
+## 仍未完成
+
+本轮完成的是一次集中设计整理和范围回顾。机器清单依现有运行状态保守标记，未将新设计误算为已实现。公网 IPv6、所有服务的生产身份授权集成、正式 MLS、可验证跨域资产交接、动态成员、全功能真实风 3D、各自动化 fault drills、跨实现统一 CBOR 与可复现签名发行均仍待工程实现或多机验证。
+
+首次未约束并行度的本机全量 Rust 测试因 Windows 虚拟内存不足失败，出现 crate metadata 无法映射等级联诊断。隔离到单任务、无调试符号的临时 target 后全量测试成功。首次失败输出保留在本次工具执行记录中，未另存为独立日志。证据目录收录后续成功运行的原始日志。
+
+WRP 与 WRP-Platform 均尚不能据此认定公开首版发布条件全部具备。没有改防火墙、修改网络路由、启动远端节点或制作发布包。接入验证机器后可按[全球部署手册](release-design/global-deployment.md)和[验收矩阵](release-design/validation.md)直接开始部署测试。
+
+## 认证回执边界增量
+
+新增 `wrp_protocol::transfer_proof::SignedTransferReceipt`，冻结候选 `wrp-transfer-receipt/1` 签名域。信封使用确定性 CBOR 绑定 transfer contract、阶段、回执域、签名域、检查点摘要和 Ed25519 公钥。验证必须同时使用本地 `ReceiptTrustAnchor`，因此远端回执不能自行替换公钥或配置摘要。JSON 层用十进制字符串传输 `u64`，并拒绝非规范数字、未知字段、尾随数据和超预算输入。Rust 与独立 Node.js 测试覆盖 7 个向量和 63 个负向修改。该模块尚未接入域 enrollment 的持久撤销目录或真实库存事务。
+
+## 内容校验器与门户增量
+
+新增 `WRP-Platform/src/content/manifest.ts`，在浏览器端独立重建 `wrp-content-manifest/1` 的确定性 CBOR 和 SHA-256 摘要。它拒绝重复 JSON 字段、尾随数据、危险路径、文件目录冲突、未知字段、非规范数字、类型扩展名不匹配、入口缺失和资源预算超限。`verifyLocalContentPackage` 只接受用户显式选择的本地文件，逐个核对字节长度与 SHA-256，不打开 URL、不解压、不执行、不上传、不写入共享节点。
+
+新增 `WRP-Platform/src/content/ContentStudio.tsx` 并将 `/studio` 接入该校验流程。门户现在能在不依赖官方服务的情况下检查本地世界内容包，并显示清单摘要、入口、许可声明和资源清单，同时明确提示摘要不能证明作者、许可或内容安全。新增 10 个 TypeScript 测试覆盖跨语言向量、边界和失败关闭行为。
+
+本轮 Web 证据见 `WRP-Platform/artifacts/web-nonpublic-20261221-152006-content-browser/verification.json`，开发与生产浏览器套件均退出码 0。生产构建仍保留第三方 zod 的可移除 `@__PURE__` 注释位置警告。
+
+## 账户区域可运行增量
+
+新增 `wrp-account-replica`、`wrp-account-client` 和 `wrp-account-companion`。账户区域配置包含受严格验证的 `account_genesis`，世界种子和账户登记在同一 Raft 日志中初始化。客户端读取探测并行尝试显式固定的副本，写入保持原操作键且只向选定副本发送一次，失败时以未知结果返回。`--export` 取得已授权的调查快照后生成可被独立 `wrp-pelagos replay` 离线重放的记录。
+
+`tools/verify_account_region.py` 已完成可重复的本机进程验收。它启动三个 Rust 副本和两个账户，竞争写入、主节点退出、恢复提案、设备撤销、失去多数派、篡改 genesis、进程重启与离线重放均已检查。最近结果为 `passed: true`，范围是单机 IPv6 loopback，不能替代独立物理主机和公网 IPv6 证据。
+
+最新账户进程证据位于 `artifacts/account-region-process-20261221-v1/verification.json`。账户区域的最新门户证据位于 `../WRP-Platform/artifacts/nonpublic-web-1797847131636-1vK3yi/verification.json`。

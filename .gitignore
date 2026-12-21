@@ -1,0 +1,25 @@
+/target/
+**/target/
+target-*/
+**/target-*/
+**/*.rs.bk
+Cargo.lock.bak
+__pycache__/
+*.py[cod]
+.venv*/
+.env
+.env.*
+/artifacts/
+*.db
+*.db-wal
+*.db-shm
+*.key
+*.pem
+/build/
+*.egg-info/
+*.db-journal
+*.sqlite
+*.sqlite-*
+*.key.der
+# Local experimental node state
+orbit.json

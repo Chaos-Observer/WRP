@@ -1,0 +1,127 @@
+# WRP
+
+**WRP（World Runtime Protocol）是面向个人、AI 和独立节点的分布式世界运行协议与 Rust 运行框架。**它定义节点如何表达、授权、排序、复制、验证和恢复持续演进的世界状态，并通过代表性实现检验协议设计。
+
+WRP 的目标是让世界、资产、创作、社交、消息和 AI 服务由参与者选择的节点运行。`WRP-Platform` 是可替换的官方门户，不是业务权威或全网必需的中心服务。关闭门户后，节点和原生客户端应继续工作。
+
+> 当前阶段为受控 alpha。已有单机多进程、独立数据库和 IPv6 loopback QUIC 证据。全球公网 IPv6、多运营者运行和生产首版验收仍未完成。
+
+## 项目状态
+
+| 领域 | 当前实现 | 当前证据范围 | 主要边界 |
+| --- | --- | --- | --- |
+| Rust 运行时 | `wrp-core`、`wrp-protocol`、`wrp-replication`、`wrp-node` | workspace 测试、Clippy、格式检查 | 固定成员、互信 CFT 副本 profile |
+| 网络与复制 | QUIC、TLS 1.3、证书 pinning、OpenRaft、SQLite、快照恢复 | 单机多进程和 IPv6 loopback | 尚无全球公网验收、动态成员和多运营者互信 |
+| 账户区域 | 账户控制 epoch、设备登记/撤销、恢复、Pelagos 调查客户端和受限 companion | 三副本进程测试，包含重启、故障转移、少数派停写和撤销 fencing | 尚未将账户 admission 统一接入所有服务 |
+| 资产 | 可替代余额、预留、唯一物品实例和容器状态机 | 状态机、复制和公共 JSON 向量测试 | 完整世界库存原子事务和跨域结算仍未完成 |
+| 社交与消息 | 同意、屏蔽、房间成员、私有 mailbox、复制服务 | 单机进程、QUIC 和浏览器本地场景 | 生产 MLS 端到端加密 profile 仍未完成 |
+| AI | 有界 delegation 和任务状态机 | 状态机与恢复测试 | 生产工具沙箱、跨服务授权和 AI-NPC 执行链仍未完成 |
+| 内容与世界 | 有界内容 manifest、Helios/Alpine/Pelagos 代表场景 | Rust 与 Node.js 向量、本机浏览器场景 | 不是完整星球或宇宙城，不含生产内容分发和发布者认证 |
+| 门户 | `WRP-Platform` Web 应用和 companion 接入 | 当前已有本地 Web 通过证据 | 最近一次 Web 重跑的 Vitest 失败，需在可信源码副本恢复后复验 |
+
+完整复核见[项目全面复核](docs/project/project-review-20261221.md)。设计基线见[完整工程设计](docs/project/WRP-v1-complete-design.md)和[发布设计包](docs/project/release-design/README.md)。
+
+## 当前 Windows x64 pilot
+
+当前工作区已经生成一个受控 alpha pilot 压缩包：
+
+```text
+../WRP-Pilot-Release/WRP-Pilot-0.1.0-alpha.10-win-x64.zip
+```
+
+它包含 17 个 Rust 程序、运行说明、操作规约、只读 Windows 预检工具、运行时验证证据和 168 条 Cargo 依赖许可清单。包内 SHA-256 校验和及程序启动 smoke 均通过。
+
+这份包目前是工作区里的小范围技术试用物，尚未作为 GitHub Release 上传，也没有发布者签名。下载或转发前请核对[包证据与 SHA-256](artifacts/pilot-release-20261221-alpha.10/package-evidence.json)。pilot 使用者需要自行准备配置、证书和 enrollment，应使用合成数据和专用 staging 目录。
+
+它不是公开生产发行版，不能证明全球 IPv6、多物理主机、多运营者、NAT traversal、relay 生产可用性、动态成员、Byzantine 容错、正式 MLS、完整跨域资产结算或完整 3D 星球运行。
+
+## 架构边界
+
+- **业务权威属于运行对应域的 WRP 节点。**门户、目录和中继均不能代替域内授权或共识。
+- **Rust 是运行框架主线。**Python、Node.js 和 TypeScript 用于验证工具、跨语言向量和门户，不构成另一套生产运行内核。
+- **地址不是身份。**全局 IPv6 单播是跨网首选路径，IPv4、授权近端路径和认证中继是显式选择的兼容路径。组播和广播只用于局部发现或加速，不能替代全球路由或共识。
+- **写入超时表示结果未知。**客户端保留原 operation key 并查询结果，不换 key 重试业务效果。
+- **严格写入依赖多数派。**少数派停止严格排序的写入。固定成员 CFT 只能在声明的互信 crash-fault profile 内解释。
+- **证据按层级标注。**单机多进程、私网、全球 IPv6 和多运营者结果不能相互替代。
+
+## 主要文档
+
+- [真机验证与可审查观测规约](docs/project/real-machine-validation-and-observability-v1.md)
+- [机器可读的真机运行 profile](specs/validation/real-machine-run-v1.json)
+- [分布式写入语义](docs/project/distributed-write-semantics-v1.md)
+- [账户区域和 companion](docs/project/account-region-v1.md)
+- [物品、资源和世界交互规约](docs/project/asset-object-world-interactions-v1.md)
+- [AI 代理委托规约草案](docs/project/ai-agent-delegation-v1.md)
+- [全球 P2P 网络设计](docs/project/global-p2p-network-v1.md)
+- [Release 需求和验收矩阵](specs/release/v1-design-plan.json)
+- [发布和许可说明](docs/project/publication.md)
+
+## 构建与验证
+
+需要 Rust 1.89.0、Python、Node.js 和 PowerShell。Windows 上可以执行：
+
+```powershell
+$env:CARGO_BUILD_JOBS = '1'
+$env:RUSTFLAGS = '-C debuginfo=0'
+$env:CARGO_TARGET_DIR = 'target-verify-current'
+
+cargo +1.89.0 fmt --all -- --check
+cargo +1.89.0 clippy --workspace --all-targets --locked -- -D warnings
+cargo +1.89.0 test --workspace --locked
+python tools/verify_release_design.py
+```
+
+统一 Rust 证据由以下命令生成：
+
+```powershell
+powershell -NoProfile -File tools/verify_runtime_foundations.ps1 `
+  -OutputDirectory artifacts/runtime-foundations-<new-run-id> `
+  -TargetDirectory target-verify-current
+```
+
+运行时证据记录工具链、源码清单、检查结果和范围。不要复用已有的输出目录，否则会覆盖或混淆历史证据。
+
+### 真机只读预检
+
+在每台测试机器上先运行只读预检：
+
+```powershell
+powershell -NoProfile -File tools/collect_real_machine_preflight.ps1 `
+  -OutputDirectory artifacts/preflight-<machine>-<run-id> `
+  -RunId <random-run-id> `
+  -NodeId <node-id>
+```
+
+它采集系统、网络地址类别、IPv6 路由、端口和资源信息，不改网络或防火墙，也不读取凭据。预检包要经脱敏检查后再回传。细节见[真机验证规约](docs/project/real-machine-validation-and-observability-v1.md)。
+
+### 本机 pilot 打包和验证
+
+```powershell
+powershell -NoProfile -File tools/build_pilot_release.ps1 `
+  -TargetDirectory target-verify-current/debug `
+  -OutputRoot ../WRP-Pilot-Release `
+  -Version 0.1.0-alpha.N
+
+powershell -NoProfile -File tools/verify_pilot_release.ps1 `
+  -ReleaseDirectory ../WRP-Pilot-Release/WRP-Pilot-0.1.0-alpha.N-win-x64
+```
+
+打包器不会发布到 GitHub，也不会签名或修改防火墙。正式发布前仍要补齐发布者签名、可复现发行审查、SBOM、升级/回滚演练和公网验收。
+
+## 发布阶段
+
+当前适合受控技术试用和收集工程反馈。公开首版还需要：
+
+1. 至少三台独立物理主机的真实 IPv6/QUIC 测试。
+2. 多网络路径、UDP 阻断和授权 relay 测试。
+3. 动态成员和撤销恢复协议实现。
+4. 账户 proof 与世界、资产、社交服务 admission 集成。
+5. 正式 MLS 互操作和跨域资产事务验收。
+6. 依赖审计、SBOM、签名包和安全响应流程。
+7. 生产发行版升级、回滚、备份和冷恢复演练。
+
+因此，包内或仓库中的 `passed` 只对对应测试范围有效，不代表以上发布门槛全部完成。
+
+## 许可证
+
+WRP 自有代码使用 [Apache License 2.0](LICENSE)。第三方依赖保留各自许可证。pilot 包附有 Cargo 锁定依赖的 SPDX 声明清单。

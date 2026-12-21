@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Alpine client input",
+  "description": "The outer operation is the WRP Frame request key. For Submit, its nested operation must equal the outer operation. This equality is enforced by the service after frame decoding.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "operation",
+    "request"
+  ],
+  "properties": {
+    "operation": {
+      "$ref": "#/$defs/operation"
+    },
+    "request": {
+      "oneOf": [
+        {
+          "enum": [
+            "Describe",
+            "Snapshot"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "Submit"
+          ],
+          "properties": {
+            "Submit": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "operation",
+                "expected_revision",
+                "action"
+              ],
+              "properties": {
+                "operation": {
+                  "$ref": "#/$defs/operation"
+                },
+                "expected_revision": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4096
+                },
+                "action": {
+                  "oneOf": [
+                    {
+                      "const": "Join"
+                    },
+                    {
+                      "const": "Upload"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Move"
+                      ],
+                      "properties": {
+                        "Move": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "x",
+                            "z"
+                          ],
+                          "properties": {
+                            "x": {
+                              "type": "integer",
+                              "minimum": -1,
+                              "maximum": 1
+                            },
+                            "z": {
+                              "type": "integer",
+                              "minimum": -1,
+                              "maximum": 1
+                            }
+                          },
+                          "not": {
+                            "properties": {
+                              "x": {
+                                "const": 0
+                              },
+                              "z": {
+                                "const": 0
+                              }
+                            },
+                            "required": [
+                              "x",
+                              "z"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "Calibrate"
+                      ],
+                      "properties": {
+                        "Calibrate": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "station"
+                          ],
+                          "properties": {
+                            "station": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 2
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "Lookup"
+          ],
+          "properties": {
+            "Lookup": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "operation"
+              ],
+              "properties": {
+                "operation": {
+                  "$ref": "#/$defs/operation"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "operation": {
+      "type": "array",
+      "minItems": 16,
+      "maxItems": 16,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 255
+      }
+    }
+  }
+}

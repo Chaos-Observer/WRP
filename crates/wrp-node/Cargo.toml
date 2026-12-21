@@ -1,0 +1,35 @@
+[package]
+name = "wrp-node"
+version = "0.1.0-alpha.1"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Explicit-enrollment single-host world service over WRP QUIC alpha"
+
+[dependencies]
+openraft = { version = "=0.10.2", default-features = false, features = ["tokio-rt", "serde"] }
+wrp-replication = { path = "../wrp-replication" }
+axum = { version = "=0.8.8", features = ["json"] }
+base64 = "0.22"
+getrandom = "0.2"
+subtle = "2.6"
+quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "signal", "net"] }
+wrp-core = { path = "../wrp-core" }
+wrp-social = { path = "../wrp-social" }
+wrp-social-store = { path = "../wrp-social-store" }
+wrp-protocol = { path = "../wrp-protocol" }
+wrp-transport-quic = { path = "../wrp-transport-quic" }
+wrp-world = { path = "../wrp-world" }
+wrp-world-store = { path = "../wrp-world-store" }
+
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+
+[dev-dependencies]
+rusqlite = { version = "=0.41.0", default-features = false, features = ["bundled"] }
+rcgen = "=0.13.2"
+
+[lints]
+workspace = true

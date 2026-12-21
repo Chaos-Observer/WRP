@@ -1,0 +1,2156 @@
+{
+  "schema": "wrp-architecture-plan/1",
+  "design_version": "1.2-candidate",
+  "design_status": "candidate",
+  "scope_statement": "全球去中心化个人、AI、社区与世界运行系统。设计覆盖与实现验收分开，门户可替换。",
+  "dependency_semantics": "组件 dependencies 只约束代码导入。跨域运行时消息通过接口交互，不产生递归持锁。",
+  "evidence_policy": "引用现有测试和归档仅支持标明范围的 partial。场景全部 planned，不能从结构通过推导功能通过。",
+  "documents": [
+    "docs/project/architecture/README.md",
+    "docs/project/architecture/system.md",
+    "docs/project/architecture/protocol.md",
+    "docs/project/architecture/state.md",
+    "docs/project/architecture/personal.md",
+    "docs/project/architecture/worlds.md",
+    "docs/project/architecture/network.md",
+    "docs/project/architecture/delivery.md",
+    "docs/project/architecture/decisions.md",
+    "docs/project/architecture/implementation.md",
+    "docs/project/architecture/validation.md",
+    "docs/project/architecture/coverage.md",
+    "docs/project/architecture/scenarios.md",
+    "docs/project/architecture/call-contracts.md",
+    "docs/project/architecture/freeze.md",
+    "docs/project/response-proof-recovery.md"
+  ],
+  "components": [
+    {
+      "id": "C01",
+      "title": "剖面与验证内核",
+      "dependencies": [],
+      "document": "docs/project/architecture/system.md"
+    },
+    {
+      "id": "C02",
+      "title": "身份控制",
+      "dependencies": [
+        "C01"
+      ],
+      "document": "docs/project/architecture/system.md"
+    },
+    {
+      "id": "C03",
+      "title": "授权与计量",
+      "dependencies": [
+        "C01",
+        "C02",
+        "C04"
+      ],
+      "document": "docs/project/architecture/system.md"
+    },
+    {
+      "id": "C04",
+      "title": "决定与协调",
+      "dependencies": [
+        "C01"
+      ],
+      "document": "docs/project/architecture/system.md"
+    },
+    {
+      "id": "C05",
+      "title": "日志与归档",
+      "dependencies": [
+        "C01"
+      ],
+      "document": "docs/project/architecture/system.md"
+    },
+    {
+      "id": "C06",
+      "title": "发现与传输",
+      "dependencies": [
+        "C01"
+      ],
+      "document": "docs/project/architecture/system.md"
+    },
+    {
+      "id": "C07",
+      "title": "内容服务",
+      "dependencies": [
+        "C01",
+        "C03",
+        "C06"
+      ],
+      "document": "docs/project/architecture/system.md"
+    },
+    {
+      "id": "C08",
+      "title": "资产与交易",
+      "dependencies": [
+        "C03",
+        "C04",
+        "C05",
+        "C07"
+      ],
+      "document": "docs/project/architecture/system.md"
+    },
+    {
+      "id": "C09",
+      "title": "社交与消息",
+      "dependencies": [
+        "C02",
+        "C03",
+        "C05",
+        "C06",
+        "C07"
+      ],
+      "document": "docs/project/architecture/system.md"
+    },
+    {
+      "id": "C10",
+      "title": "创作与 AI 作业",
+      "dependencies": [
+        "C03",
+        "C04",
+        "C05",
+        "C07",
+        "C08"
+      ],
+      "document": "docs/project/architecture/system.md"
+    },
+    {
+      "id": "C11",
+      "title": "空间与仿真",
+      "dependencies": [
+        "C03",
+        "C04",
+        "C05",
+        "C07",
+        "C08"
+      ],
+      "document": "docs/project/architecture/system.md"
+    },
+    {
+      "id": "C12",
+      "title": "个人资产索引",
+      "dependencies": [
+        "C02",
+        "C07",
+        "C08",
+        "C09",
+        "C10"
+      ],
+      "document": "docs/project/architecture/system.md"
+    },
+    {
+      "id": "C13",
+      "title": "SDK 与客户端",
+      "dependencies": [
+        "C01",
+        "C06"
+      ],
+      "document": "docs/project/architecture/system.md"
+    },
+    {
+      "id": "C14",
+      "title": "门户与目录界面",
+      "dependencies": [
+        "C13"
+      ],
+      "document": "docs/project/architecture/system.md"
+    },
+    {
+      "id": "C15",
+      "title": "观测与运维",
+      "dependencies": [
+        "C01",
+        "C05",
+        "C06"
+      ],
+      "document": "docs/project/architecture/system.md"
+    },
+    {
+      "id": "C16",
+      "title": "扩展与演进",
+      "dependencies": [
+        "C01",
+        "C04",
+        "C05"
+      ],
+      "document": "docs/project/architecture/system.md"
+    }
+  ],
+  "interfaces": [
+    {
+      "id": "I01",
+      "title": "resolve / negotiate",
+      "document": "docs/project/architecture/protocol.md"
+    },
+    {
+      "id": "I02",
+      "title": "identity / recover",
+      "document": "docs/project/architecture/protocol.md"
+    },
+    {
+      "id": "I03",
+      "title": "authorize / consume / revoke",
+      "document": "docs/project/architecture/protocol.md"
+    },
+    {
+      "id": "I04",
+      "title": "submit / lookup / resume",
+      "document": "docs/project/architecture/protocol.md"
+    },
+    {
+      "id": "I05",
+      "title": "subscribe / acknowledge",
+      "document": "docs/project/architecture/protocol.md"
+    },
+    {
+      "id": "I06",
+      "title": "checkpoint / restore",
+      "document": "docs/project/architecture/protocol.md"
+    },
+    {
+      "id": "I07",
+      "title": "put / get / retain",
+      "document": "docs/project/architecture/protocol.md"
+    },
+    {
+      "id": "I08",
+      "title": "reserve / craft / trade",
+      "document": "docs/project/architecture/protocol.md"
+    },
+    {
+      "id": "I09",
+      "title": "prepareTransfer / finalize / resolveTransfer",
+      "document": "docs/project/architecture/protocol.md"
+    },
+    {
+      "id": "I10",
+      "title": "contact / community / deliver",
+      "document": "docs/project/architecture/protocol.md"
+    },
+    {
+      "id": "I11",
+      "title": "draft / publish",
+      "document": "docs/project/architecture/protocol.md"
+    },
+    {
+      "id": "I12",
+      "title": "schedule / propose / executeJob",
+      "document": "docs/project/architecture/protocol.md"
+    },
+    {
+      "id": "I13",
+      "title": "input / observe / migrateRegion",
+      "document": "docs/project/architecture/protocol.md"
+    },
+    {
+      "id": "I14",
+      "title": "export / import / leave",
+      "document": "docs/project/architecture/protocol.md"
+    },
+    {
+      "id": "I15",
+      "title": "health / metrics / diagnose",
+      "document": "docs/project/architecture/protocol.md"
+    },
+    {
+      "id": "I16",
+      "title": "stageUpgrade / activate / retire",
+      "document": "docs/project/architecture/protocol.md"
+    }
+  ],
+  "decisions": [
+    {
+      "id": "ADR01",
+      "document": "docs/project/architecture/decisions.md",
+      "scenarios": [
+        "A01",
+        "A22"
+      ]
+    },
+    {
+      "id": "ADR02",
+      "document": "docs/project/architecture/decisions.md",
+      "scenarios": [
+        "A04",
+        "A12",
+        "A23"
+      ]
+    },
+    {
+      "id": "ADR03",
+      "document": "docs/project/architecture/decisions.md",
+      "scenarios": [
+        "A02",
+        "A03",
+        "A21"
+      ]
+    },
+    {
+      "id": "ADR04",
+      "document": "docs/project/architecture/decisions.md",
+      "scenarios": [
+        "A08",
+        "A11"
+      ]
+    },
+    {
+      "id": "ADR05",
+      "document": "docs/project/architecture/decisions.md",
+      "scenarios": [
+        "A10"
+      ]
+    },
+    {
+      "id": "ADR06",
+      "document": "docs/project/architecture/decisions.md",
+      "scenarios": [
+        "A12",
+        "A23"
+      ]
+    },
+    {
+      "id": "ADR07",
+      "document": "docs/project/architecture/decisions.md",
+      "scenarios": [
+        "A04",
+        "A15"
+      ]
+    },
+    {
+      "id": "ADR08",
+      "document": "docs/project/architecture/decisions.md",
+      "scenarios": [
+        "A13",
+        "A14"
+      ]
+    },
+    {
+      "id": "ADR09",
+      "document": "docs/project/architecture/decisions.md",
+      "scenarios": [
+        "A15",
+        "A17"
+      ]
+    },
+    {
+      "id": "ADR10",
+      "document": "docs/project/architecture/decisions.md",
+      "scenarios": [
+        "A05",
+        "A16"
+      ]
+    },
+    {
+      "id": "ADR11",
+      "document": "docs/project/architecture/decisions.md",
+      "scenarios": [
+        "A09"
+      ]
+    },
+    {
+      "id": "ADR12",
+      "document": "docs/project/architecture/decisions.md",
+      "scenarios": [
+        "A02",
+        "A08",
+        "A10"
+      ]
+    },
+    {
+      "id": "ADR13",
+      "document": "docs/project/architecture/decisions.md",
+      "scenarios": [
+        "A02",
+        "A22"
+      ]
+    },
+    {
+      "id": "ADR14",
+      "document": "docs/project/architecture/decisions.md",
+      "scenarios": [
+        "A04",
+        "A07",
+        "A08"
+      ]
+    },
+    {
+      "id": "ADR15",
+      "document": "docs/project/architecture/decisions.md",
+      "scenarios": [
+        "A19",
+        "A20"
+      ]
+    },
+    {
+      "id": "ADR16",
+      "document": "docs/project/architecture/decisions.md",
+      "scenarios": [
+        "A18",
+        "A21",
+        "A22"
+      ]
+    }
+  ],
+  "milestones": [
+    {
+      "id": "M01",
+      "title": "统一协议与接口候选",
+      "dependencies": [],
+      "document": "docs/project/architecture/delivery.md"
+    },
+    {
+      "id": "M02",
+      "title": "统一节点与有界恢复",
+      "dependencies": [
+        "M01"
+      ],
+      "document": "docs/project/architecture/delivery.md"
+    },
+    {
+      "id": "M03",
+      "title": "个人服务与协作",
+      "dependencies": [
+        "M01",
+        "M02"
+      ],
+      "document": "docs/project/architecture/delivery.md"
+    },
+    {
+      "id": "M04",
+      "title": "共同空间和三个实例",
+      "dependencies": [
+        "M02",
+        "M03"
+      ],
+      "document": "docs/project/architecture/delivery.md"
+    },
+    {
+      "id": "M05",
+      "title": "全球联邦与运营",
+      "dependencies": [
+        "M02",
+        "M03"
+      ],
+      "document": "docs/project/architecture/delivery.md"
+    },
+    {
+      "id": "M06",
+      "title": "首版可复验发布",
+      "dependencies": [
+        "M01",
+        "M02",
+        "M03",
+        "M04",
+        "M05"
+      ],
+      "document": "docs/project/architecture/delivery.md"
+    },
+    {
+      "id": "M07",
+      "title": "长期演进与高信任剖面",
+      "dependencies": [
+        "M06"
+      ],
+      "document": "docs/project/architecture/delivery.md"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "A01",
+      "title": "编码、剖面与必要扩展互通",
+      "document": "docs/project/architecture/protocol.md",
+      "required_evidence_level": "L1",
+      "legacy_acceptance": [
+        "D01"
+      ],
+      "preconditions": [
+        "冻结被测剖面、原始字节向量、实现版本和资源上限。"
+      ],
+      "steps": [
+        "独立语言互换清单、意图、决定与错误。注入未知必要字段、非规范编码、截断、超长和不同证明族。"
+      ],
+      "pass_criteria": [
+        "两实现对每个向量给出相同决定，拒绝不支持的必要能力且不改签源字节。"
+      ],
+      "failure_criteria": [
+        "不同证明族混算、未知状态能力被忽略或解码占用超过声明上限。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A02",
+      "title": "无官方服务冷启动",
+      "document": "docs/project/architecture/system.md",
+      "required_evidence_level": "L4",
+      "legacy_acceptance": [
+        "D02",
+        "D10"
+      ],
+      "preconditions": [
+        "两个独立运营者、直接邀请、独立客户端和已核对起点。"
+      ],
+      "steps": [
+        "阻断官方域名、门户和官方目录，从邀请发现参与者节点，登录主体并提交、查询、导出。"
+      ],
+      "pass_criteria": [
+        "既有主体和资产引用保持连续，核心操作不访问官方服务。"
+      ],
+      "failure_criteria": [
+        "必须向官方账户库鉴权，或官方目录断开后无法核验既有域。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A03",
+      "title": "设备恢复与身份迁移",
+      "document": "docs/project/architecture/personal.md",
+      "required_evidence_level": "L2",
+      "legacy_acceptance": [
+        "D02"
+      ],
+      "preconditions": [
+        "主体有两设备和明确恢复策略，已保存独立最低代次。"
+      ],
+      "steps": [
+        "丢失设备、恢复控制、撤销旧设备，再从旧快照和旧委托尝试新写入。"
+      ],
+      "pass_criteria": [
+        "主体连续，代次单调，旧设备不能取得新授权，丢解密材料按政策显示不可恢复。"
+      ],
+      "failure_criteria": [
+        "恢复产生另一账户且无连续证明，或旧设备仍获得新权限。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A04",
+      "title": "撤权与一次性用途的有序竞争",
+      "document": "docs/project/architecture/state.md",
+      "required_evidence_level": "L1",
+      "legacy_acceptance": [
+        "D02",
+        "D05",
+        "D08"
+      ],
+      "preconditions": [
+        "授权域与业务域映射及用途契约固定。"
+      ],
+      "steps": [
+        "并发 revoke、consume、业务预留和执行，分别在每个持久阶段退出，重发原请求。"
+      ],
+      "pass_criteria": [
+        "先撤权拒绝，先消费只完成原效果，同用途最多一次且失败退款有独立记录。"
+      ],
+      "failure_criteria": [
+        "缓存授权绕过撤销，重复消费，或恢复扩大原效果。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A05",
+      "title": "唯一物品和资源交易并发",
+      "document": "docs/project/architecture/state.md",
+      "required_evidence_level": "L2",
+      "legacy_acceptance": [
+        "D05",
+        "D06"
+      ],
+      "preconditions": [
+        "共享库存、唯一物品、配方和容量谓词有基线。"
+      ],
+      "steps": [
+        "多进程抢取最后资源、制作、安装、交换，同时丢回复并暂停一个节点。"
+      ],
+      "pass_criteria": [
+        "资源守恒、唯一归属和共享容量不变量成立，未知请求保持原键。"
+      ],
+      "failure_criteria": [
+        "两个可消费唯一实例、负库存、凭预测结果二次花费。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A06",
+      "title": "多代理共享预算",
+      "document": "docs/project/architecture/personal.md",
+      "required_evidence_level": "L2",
+      "legacy_acceptance": [
+        "D05",
+        "D08"
+      ],
+      "preconditions": [
+        "多个代理共享同一委托根和额度，工具范围固定。"
+      ],
+      "steps": [
+        "并发排队、预留、调用、重启和撤权，尝试换连接及子任务绕过。"
+      ],
+      "pass_criteria": [
+        "已花加有效预留不超总额，所有效果可追踪到一次性用途。"
+      ],
+      "failure_criteria": [
+        "独立键各自通过而总额度超支，或重启补回已花预算。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A07",
+      "title": "断连、回复丢失与部分安装",
+      "document": "docs/project/architecture/state.md",
+      "required_evidence_level": "L2",
+      "legacy_acceptance": [
+        "D04",
+        "D05"
+      ],
+      "preconditions": [
+        "持久请求日志和连续历史可查询，故障位置可注入。"
+      ],
+      "steps": [
+        "在落盘、投票、决定、安装、回执阶段逐一终止协调者和连接，再 resume/reconcile。"
+      ],
+      "pass_criteria": [
+        "全部已决定原请求可找回或明确等待，每个业务效果仅一次，拒绝损坏后缀。"
+      ],
+      "failure_criteria": [
+        "超时改键再执行、丢已确认结果、安装有洞历史或静默放弃未知请求。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A08",
+      "title": "成员切换与退役",
+      "document": "docs/project/architecture/state.md",
+      "required_evidence_level": "L2",
+      "legacy_acceptance": [
+        "D03",
+        "D04"
+      ],
+      "preconditions": [
+        "旧、新名单、可信候选和治理条件明确。"
+      ],
+      "steps": [
+        "轮换时断开旧席，使用旧证书、重复路径、未激活候选和退役服务尝试投票及写入。"
+      ],
+      "pass_criteria": [
+        "仅当前合法名单计票，必要联合配置证明完整，退役席位不服务新业务。"
+      ],
+      "failure_criteria": [
+        "多路径增加票数、无旧配置授权接管或健康响应取代配置证明。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A09",
+      "title": "有界归档、冷恢复和去重",
+      "document": "docs/project/architecture/state.md",
+      "required_evidence_level": "L5",
+      "legacy_acceptance": [
+        "D04",
+        "D11"
+      ],
+      "preconditions": [
+        "长历史、未决交接、待发箱、已花预算和防回滚锚点存在。"
+      ],
+      "steps": [
+        "跨多段裁剪，每步磁盘不足或退出，从空库恢复，重试最老操作键并载入旧快照。"
+      ],
+      "pass_criteria": [
+        "内存、启动与分页成本满足声明界限，旧键不重执行，锁、撤权、预算与未决工作完整。"
+      ],
+      "failure_criteria": [
+        "只裁磁盘仍全量入内存，裁剪后旧请求复活，或旧快照恢复写入。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A10",
+      "title": "全球路径、移动与中继",
+      "document": "docs/project/architecture/network.md",
+      "required_evidence_level": "L3",
+      "legacy_acceptance": [
+        "D03"
+      ],
+      "preconditions": [
+        "至少两个公网接入网络，记录运营者、地址族和实际直连或中继路线。"
+      ],
+      "steps": [
+        "测试公网 IPv6、受限 UDP、IPv4/TLS、授权中继、移动换网和可选局域网加速。"
+      ],
+      "pass_criteria": [
+        "认证主体不随地址变，路径失效显式回退，所有未决写入按原键查询，统计按路线分开。"
+      ],
+      "failure_criteria": [
+        "以局域网成功代替公网证据，回退失去认证或路径重复计票。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A11",
+      "title": "独立运营者与故障模型",
+      "document": "docs/project/architecture/network.md",
+      "required_evidence_level": "L4",
+      "legacy_acceptance": [
+        "D03",
+        "D04"
+      ],
+      "preconditions": [
+        "域显式声明 CFT 或已有 BFT 适配器及其完整假设。"
+      ],
+      "steps": [
+        "独立运营者运行候选实现，注入声明范围内的停机或恶意消息，核对配置切换证明。"
+      ],
+      "pass_criteria": [
+        "每个承诺在对应模型范围成立，不支持的模型在协商时拒绝。"
+      ],
+      "failure_criteria": [
+        "三席诚实崩溃实验被标为 BFT，或仅增进程数冒充运营者独立。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A12",
+      "title": "跨域交接、终局丢失与多跳",
+      "document": "docs/project/architecture/state.md",
+      "required_evidence_level": "L4",
+      "legacy_acceptance": [
+        "D06"
+      ],
+      "preconditions": [
+        "双方协商 transfer-source-final-1，目标保留准备证据和恢复策略。"
+      ],
+      "steps": [
+        "源冻结、目标准备、源导出或取消各阶段分区，丢终局回执，目标回收连接和可重建缓存后迟到导出，并尝试按本地超时释放必要预留，再进行回程和第三域交接。"
+      ],
+      "pass_criteria": [
+        "每事务恰好一个源终局，目标只有导出证明才激活，永久分区可阻塞且旧事务不重开。"
+      ],
+      "failure_criteria": [
+        "目标超时单方解锁或释放必要预留，迟到终局被当取消，双重激活或混用旧 accept/reject 状态机。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A13",
+      "title": "群组端到端加密与设备退出",
+      "document": "docs/project/architecture/personal.md",
+      "required_evidence_level": "L4",
+      "legacy_acceptance": [
+        "D07"
+      ],
+      "preconditions": [
+        "采用经过审查的成熟库，版本、群组策略、设备绑定和备份方式记录。"
+      ],
+      "steps": [
+        "跨托管者群聊、多设备离线补投、入退群、设备撤销、密钥更新、重放和乱序投递。"
+      ],
+      "pass_criteria": [
+        "收件资格与会话代次一致，退出设备不能解密退出后的新私信，服务端不持有消息明文。"
+      ],
+      "failure_criteria": [
+        "未授权恢复历史密钥、退群仍获取新群密钥，或自制加密协议混入生产。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A14",
+      "title": "个人与消息托管迁移",
+      "document": "docs/project/architecture/personal.md",
+      "required_evidence_level": "L4",
+      "legacy_acceptance": [
+        "D02",
+        "D07"
+      ],
+      "preconditions": [
+        "原节点、目标节点、获准导出范围和离线游标可核验。"
+      ],
+      "steps": [
+        "保留主体身份迁移密文库、关系、消息队列和索引，阻断旧服务，再重复导入。"
+      ],
+      "pass_criteria": [
+        "身份不变、游标和去重保留、旧托管者无新权限、用户看到无法迁移项。"
+      ],
+      "failure_criteria": [
+        "新建账户冒充连续迁移、静默丢未决或重复投递副作用。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A15",
+      "title": "AI 工具隔离与外部履约",
+      "document": "docs/project/architecture/personal.md",
+      "required_evidence_level": "L2",
+      "legacy_acceptance": [
+        "D08"
+      ],
+      "preconditions": [
+        "工具白名单、资源上限、凭据代理、外部幂等接口和虚拟设备齐备。"
+      ],
+      "steps": [
+        "注入恶意提示、文件与网络越界、重复任务、撤权、模型超时及设备已执行但丢回复。"
+      ],
+      "pass_criteria": [
+        "模型仅产候选，宿主核验用途，回放不再调用工具，无幂等查询时保持 unknown。"
+      ],
+      "failure_criteria": [
+        "模型文本直接授予权限、泄露宿主凭据或重复执行不可逆动作。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A16",
+      "title": "区域边界与物理责任",
+      "document": "docs/project/architecture/worlds.md",
+      "required_evidence_level": "L2",
+      "legacy_acceptance": [
+        "D05",
+        "D09"
+      ],
+      "preconditions": [
+        "固定物理与帧规则、区域代次、耦合对象和迁移窗。"
+      ],
+      "steps": [
+        "实体跨区、区域失联、旧责任者回归，同时碰撞、抢占和迟到输入。"
+      ],
+      "pass_criteria": [
+        "同帧每实体仅一个生效责任者，耦合约束有确定裁决，预测和持久结果区分展示。"
+      ],
+      "failure_criteria": [
+        "两区同时消费实体权利，迟到输入无限回滚或预测直接结算。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A17",
+      "title": "程序生成、LOD 与用户修改",
+      "document": "docs/project/architecture/worlds.md",
+      "required_evidence_level": "L1",
+      "legacy_acceptance": [
+        "D09"
+      ],
+      "preconditions": [
+        "生成器版本、种子、坐标、边界样本和修改层固定。"
+      ],
+      "steps": [
+        "不同节点生成相邻块及不同 LOD，升级生成器后加载旧世界并叠加用户编辑。"
+      ],
+      "pass_criteria": [
+        "接缝可验证、旧版本可解释、用户编辑保留，非确定性模型结果引用固定工件。"
+      ],
+      "failure_criteria": [
+        "重放重新调用模型导致历史变化，升级覆盖用户创作或边界不一致。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A18",
+      "title": "热点、准入与容量恢复",
+      "document": "docs/project/architecture/worlds.md",
+      "required_evidence_level": "L5",
+      "legacy_acceptance": [
+        "D05",
+        "D09"
+      ],
+      "preconditions": [
+        "每档硬件、域数、写者、冲突率和负载类型固定。"
+      ],
+      "steps": [
+        "递增负载到饱和，施加高冲突、慢订阅者、成员退出和磁盘压力，恢复后核对历史。"
+      ],
+      "pass_criteria": [
+        "记录分位数、失败分母和排队，超载有界拒绝，所有确认保持有效，按拓扑报告容量。"
+      ],
+      "failure_criteria": [
+        "以世界总账户冒充活跃交互容量、OOM 无界排队或错误被排除统计。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A19",
+      "title": "滚动升级与影子回放",
+      "document": "docs/project/architecture/delivery.md",
+      "required_evidence_level": "L5",
+      "legacy_acceptance": [
+        "D11"
+      ],
+      "preconditions": [
+        "新旧规则、存储和协议版本兼容矩阵及激活位置获准。"
+      ],
+      "steps": [
+        "影子回放、混合版本、激活前撤回、激活后节点回归和错误版本正向修复。"
+      ],
+      "pass_criteria": [
+        "影子无外部效果，写入只由获准版本完成，旧历史可解释，确认后不恢复旧快照撤销权利。"
+      ],
+      "failure_criteria": [
+        "激活规则不一致、旧版本继续写入、影子驱动外部设备或升级抹除已确认状态。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A20",
+      "title": "停运、导出、分支与长期解释",
+      "document": "docs/project/architecture/delivery.md",
+      "required_evidence_level": "L2",
+      "legacy_acceptance": [
+        "D11",
+        "D12"
+      ],
+      "preconditions": [
+        "归档解释器、许可、密钥策略和退出清单已发布。"
+      ],
+      "steps": [
+        "官方退出、托管停运、导出未决工作，用离线工件恢复旧历史并从快照创建新分支。"
+      ],
+      "pass_criteria": [
+        "用户可验证导出完整性和未决清单，原唯一权利不因分支复制，无法恢复项清晰标识。"
+      ],
+      "failure_criteria": [
+        "停运删除唯一证据，分支克隆可兑付资产，或必须调用已关闭官方服务。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A21",
+      "title": "隐私、指标与用户控制",
+      "document": "docs/project/architecture/network.md",
+      "required_evidence_level": "L2",
+      "legacy_acceptance": [
+        "D12"
+      ],
+      "preconditions": [
+        "采集默认值、保留时间、同意范围和诊断脱敏规则固定。"
+      ],
+      "steps": [
+        "关闭遥测、检查日志与导出，限制目录关联，使用恶意诊断请求读取私有状态。"
+      ],
+      "pass_criteria": [
+        "关闭后核心功能可用，公开指标无私文和密钥，用户可检查保留及授权范围。"
+      ],
+      "failure_criteria": [
+        "拒绝采集导致身份或基本操作失效，公开日志泄露消息或凭据。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A22",
+      "title": "独立客户端、安装与供应链",
+      "document": "docs/project/architecture/delivery.md",
+      "required_evidence_level": "L2",
+      "legacy_acceptance": [
+        "D01",
+        "D10",
+        "D11"
+      ],
+      "preconditions": [
+        "干净主机、锁定依赖、SBOM、许可证和两种独立客户端准备就绪。"
+      ],
+      "steps": [
+        "从源安装、构建、卸载保留数据，用独立客户端执行三实例闭环，核对摘要并扫描运行依赖。再以键盘、屏幕阅读器及低带宽文本客户端检查待确认、未知、拒绝和恢复状态。"
+      ],
+      "pass_criteria": [
+        "无测试目录隐式依赖，构建输入和来源可追踪，门户可替换且离线工件足够核验。关键动作无需指针操作，辅助技术可读取状态变化，低带宽端保留相同权限和证据语义。"
+      ],
+      "failure_criteria": [
+        "声明可安装但缺依赖、缺必要许可或客户端绑定官方账户服务。关键操作或错误只以视觉、空间位置或颜色表达。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A23",
+      "title": "跨模块组合故障闭环",
+      "document": "docs/project/architecture/system.md",
+      "required_evidence_level": "L4",
+      "legacy_acceptance": [
+        "D02",
+        "D04",
+        "D05",
+        "D06",
+        "D07",
+        "D08",
+        "D09"
+      ],
+      "preconditions": [
+        "社区、AI 工坊、星港和孪生虚拟设备使用统一主体与接口。"
+      ],
+      "steps": [
+        "用户下线及门户退出，AI 制作，双人抢占，跨区安装和跨域携带，同时撤权、丢回复、退出一个运营者再恢复。"
+      ],
+      "pass_criteria": [
+        "逐项对账账户、权限、预算、库存、消息、交接和外部回执，所有未知可解释。"
+      ],
+      "failure_criteria": [
+        "单模块通过但组合出现重复权利、越权、不可追踪丢结果或官方依赖。"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "A24",
+      "title": "内容缺失、篡改与保留",
+      "document": "docs/project/architecture/personal.md",
+      "required_evidence_level": "L2",
+      "legacy_acceptance": [
+        "D06",
+        "D08",
+        "D12"
+      ],
+      "preconditions": [
+        "内容清单、许可和独立获准副本及到期策略明确。"
+      ],
+      "steps": [
+        "删除一副本、篡改块、失去密钥、撤销共享并到期，尝试仅凭所有权证明下载。"
+      ],
+      "pass_criteria": [
+        "拒绝损坏内容，缺失和不可解密显式显示，恢复不扩大许可，摘要不被当可用性证明。"
+      ],
+      "failure_criteria": [
+        "接受错误字节、宣称永久可得或用唯一资产归属越过内容授权。"
+      ],
+      "status": "planned"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "R01",
+      "title": "协议编码与证明互通",
+      "document": "docs/project/architecture/protocol.md",
+      "components": [
+        "C01"
+      ],
+      "interfaces": [
+        "I01",
+        "I04"
+      ],
+      "scenarios": [
+        "A01"
+      ],
+      "milestone": "M01",
+      "owner": "C01",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "conformance/check_core_vector.py",
+          "kind": "existing_test",
+          "scope": "既有核心剖面固定向量，未覆盖未来统一线协议。",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "specs/architecture/call-observation-1.schema.json",
+          "kind": "existing_contract",
+          "scope": "逻辑结构 schema，不是线编码或密码证明。",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "specs/architecture/call-observation-1.json",
+          "kind": "existing_contract",
+          "scope": "候选逻辑向量，引用均为测试标签。",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "wrp_lab/wire.py",
+          "kind": "existing_test",
+          "scope": "Trial CBOR decoder uses the supported cbor2 loads API, bounded payloads and canonical re-encoding checks; does not define the future unified wire protocol.",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R02",
+      "title": "能力扩展与兼容协商",
+      "document": "docs/project/architecture/protocol.md",
+      "components": [
+        "C01",
+        "C16"
+      ],
+      "interfaces": [
+        "I01",
+        "I16"
+      ],
+      "scenarios": [
+        "A01",
+        "A19"
+      ],
+      "milestone": "M01",
+      "owner": "C01",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R03",
+      "title": "域信任与治理边界",
+      "document": "docs/project/architecture/system.md",
+      "components": [
+        "C01",
+        "C04",
+        "C16"
+      ],
+      "interfaces": [
+        "I01",
+        "I16"
+      ],
+      "scenarios": [
+        "A08",
+        "A11"
+      ],
+      "milestone": "M01",
+      "owner": "C01",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "docs/v0.6/decentralization.md",
+          "kind": "existing_contract",
+          "scope": "现有去中心化约束，未完成新域清单全部消息。",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R04",
+      "title": "全球传输与地址无关身份",
+      "document": "docs/project/architecture/network.md",
+      "components": [
+        "C06"
+      ],
+      "interfaces": [
+        "I01",
+        "I04"
+      ],
+      "scenarios": [
+        "A10"
+      ],
+      "milestone": "M05",
+      "owner": "C06",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "conformance/check_paths.py",
+          "kind": "existing_test",
+          "scope": "路径实验不能替代当前候选公网跨网络验收。",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R05",
+      "title": "发现、中继与局域网加速",
+      "document": "docs/project/architecture/network.md",
+      "components": [
+        "C06",
+        "C15"
+      ],
+      "interfaces": [
+        "I01",
+        "I15"
+      ],
+      "scenarios": [
+        "A02",
+        "A10"
+      ],
+      "milestone": "M05",
+      "owner": "C06",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R06",
+      "title": "统一主体与可选别名",
+      "document": "docs/project/architecture/personal.md",
+      "components": [
+        "C02",
+        "C12"
+      ],
+      "interfaces": [
+        "I02",
+        "I14"
+      ],
+      "scenarios": [
+        "A02",
+        "A03",
+        "A14"
+      ],
+      "milestone": "M03",
+      "owner": "C02",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "conformance/check_identity.py",
+          "kind": "existing_test",
+          "scope": "身份状态转换实验，未覆盖完整个人服务连续性。",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R07",
+      "title": "多设备恢复与控制代次",
+      "document": "docs/project/architecture/personal.md",
+      "components": [
+        "C02"
+      ],
+      "interfaces": [
+        "I02",
+        "I14"
+      ],
+      "scenarios": [
+        "A03",
+        "A13"
+      ],
+      "milestone": "M03",
+      "owner": "C02",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "conformance/check_device_session.py",
+          "kind": "existing_test",
+          "scope": "设备与工坊实验，不等于全部服务已集成。",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R08",
+      "title": "委托、用途与严格撤权",
+      "document": "docs/project/architecture/state.md",
+      "components": [
+        "C03",
+        "C04"
+      ],
+      "interfaces": [
+        "I03",
+        "I04"
+      ],
+      "scenarios": [
+        "A04",
+        "A15"
+      ],
+      "milestone": "M02",
+      "owner": "C03",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "docs/project/personal-service-contracts.md",
+          "kind": "existing_contract",
+          "scope": "既有授权顺序模型和契约，跨域统一执行仍待实现。",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "conformance/check_read_permit_model.py",
+          "kind": "existing_test",
+          "scope": "单请求诚实授权与数据服务读取许可的有限模型，未集成运行时。",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "wrp_runtime/read_permit.py",
+          "kind": "existing_contract",
+          "scope": "Candidate one-page permit binding and logical response checks; no cryptographic or durable runtime integration.",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "conformance/check_read_permit_contract.py",
+          "kind": "existing_test",
+          "scope": "Recipient, device, query, snapshot, filter, validity, byte limit and digest mismatch cases only.",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "wrp_runtime/read_permit_store.py",
+          "kind": "existing_contract",
+          "scope": "Candidate single-node SQLite journal for atomic exact-response persistence; authorization proof verification and replicated durability are outside scope.",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "wrp_runtime/read_permit_replica.py",
+          "kind": "existing_contract",
+          "scope": "Candidate Ed25519 quorum certificate binding a bounded response record before local installation; does not order permits or replicate authorization state.",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R09",
+      "title": "共享额度与资源计量",
+      "document": "docs/project/architecture/state.md",
+      "components": [
+        "C03",
+        "C08",
+        "C10"
+      ],
+      "interfaces": [
+        "I03",
+        "I08",
+        "I12"
+      ],
+      "scenarios": [
+        "A05",
+        "A06"
+      ],
+      "milestone": "M02",
+      "owner": "C03",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "conformance/check_budget.py",
+          "kind": "existing_test",
+          "scope": "本地共享池和多进程预算验证，未覆盖所有作业工具。",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R10",
+      "title": "确定性多写入者协调",
+      "document": "docs/project/architecture/state.md",
+      "components": [
+        "C04",
+        "C05"
+      ],
+      "interfaces": [
+        "I04"
+      ],
+      "scenarios": [
+        "A05",
+        "A06",
+        "A07"
+      ],
+      "milestone": "M02",
+      "owner": "C04",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "conformance/check_mesh_writers.py",
+          "kind": "existing_test",
+          "scope": "MESH 三席多写入者实验仍有已声明活性边界。",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "artifacts/three-host-current-20261220T145036Z/evidence.json",
+          "kind": "archived_run",
+          "scope": "当前 WRP-MESH-2S 候选在私网 IPv4 三台物理设备、12 个域和 36 个逻辑席位上的并发冲突决议、缺席追赶与替代协调者恢复。未验证 BFT、独立运营者、公网 IPv6 或全项目多写入者闭环。",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R11",
+      "title": "持久收件、待发箱与未知恢复",
+      "document": "docs/project/architecture/state.md",
+      "components": [
+        "C04",
+        "C05",
+        "C13"
+      ],
+      "interfaces": [
+        "I04",
+        "I05",
+        "I06"
+      ],
+      "scenarios": [
+        "A07",
+        "A23"
+      ],
+      "milestone": "M02",
+      "owner": "C04",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "artifacts/mesh-lifecycle/verification.json",
+          "kind": "archived_run",
+          "scope": "上轮本机生命周期与未知恢复证据，仅其源码和剖面范围。",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "conformance/check_call_contract.py",
+          "kind": "existing_test",
+          "scope": "候选结果结构、证据回调和单调合并，不含源剖面证明验证。",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "wrp_runtime/read_permit.py",
+          "kind": "existing_contract",
+          "scope": "Candidate exact-response binding; no persistent permit-response journal or replay implementation.",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "conformance/check_read_permit_contract.py",
+          "kind": "existing_test",
+          "scope": "Logical replay scope and binding checks; excludes crash-safe persistence and response delivery.",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "wrp_runtime/read_permit_store.py",
+          "kind": "existing_contract",
+          "scope": "Candidate atomic response mapping and restart replay for one node; no multi-node recovery or source-operation journal integration.",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "conformance/check_read_permit_store.py",
+          "kind": "existing_test",
+          "scope": "Post-commit process exit, failed insert rollback, competing writers and stored payload corruption checks in a local SQLite process.",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "wrp_runtime/read_permit_replica.py",
+          "kind": "existing_contract",
+          "scope": "Candidate threshold certificate and exact response installation adapter; member configuration and transport are supplied by the host.",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "conformance/check_read_permit_replica.py",
+          "kind": "existing_test",
+          "scope": "Two-of-three signed response certificate, altered record, signer, threshold, payload and durable install negatives; no independent operator or BFT claim.",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "wrp_runtime/read_permit_replica.py",
+          "kind": "existing_contract",
+          "scope": "CERT-2 response certificate is atomically stored with the exact response and reverified on recovery. It does not provide replicated authorization ordering or BFT.",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "conformance/check_read_permit_replica.py",
+          "kind": "existing_test",
+          "scope": "Certificate persistence, schema-1 migration, rollback, process-exit recovery, cross-roster replay rejection and stored-proof tamper checks on one host.",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "docs/project/response-proof-recovery.md",
+          "kind": "existing_contract",
+          "scope": "Recovery and migration boundaries for the response proof adapter. It does not claim production replication.",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R12",
+      "title": "成员切换与退役",
+      "document": "docs/project/architecture/state.md",
+      "components": [
+        "C04",
+        "C06"
+      ],
+      "interfaces": [
+        "I01",
+        "I04",
+        "I16"
+      ],
+      "scenarios": [
+        "A08"
+      ],
+      "milestone": "M02",
+      "owner": "C04",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "conformance/check_mesh_dynamic_cli.py",
+          "kind": "existing_test",
+          "scope": "固定可信候选集中的三席 2T 轮换，非开放成员机制。",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R13",
+      "title": "故障模型与 BFT 可插拔",
+      "document": "docs/project/architecture/network.md",
+      "components": [
+        "C01",
+        "C04"
+      ],
+      "interfaces": [
+        "I01",
+        "I04"
+      ],
+      "scenarios": [
+        "A11"
+      ],
+      "milestone": "M07",
+      "owner": "C01",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R14",
+      "title": "有界历史、归档与去重",
+      "document": "docs/project/architecture/state.md",
+      "components": [
+        "C05"
+      ],
+      "interfaces": [
+        "I05",
+        "I06"
+      ],
+      "scenarios": [
+        "A09"
+      ],
+      "milestone": "M02",
+      "owner": "C05",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "docs/v0.6/frame-retention.md",
+          "kind": "existing_contract",
+          "scope": "旧帧剖面归档机制，不代表 MESH 长历史已集成。",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R15",
+      "title": "备份、防回滚与磁盘压力",
+      "document": "docs/project/architecture/network.md",
+      "components": [
+        "C05",
+        "C15"
+      ],
+      "interfaces": [
+        "I06",
+        "I15"
+      ],
+      "scenarios": [
+        "A09",
+        "A20"
+      ],
+      "milestone": "M02",
+      "owner": "C05",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R16",
+      "title": "内容可用性与许可分离",
+      "document": "docs/project/architecture/personal.md",
+      "components": [
+        "C07"
+      ],
+      "interfaces": [
+        "I07",
+        "I14"
+      ],
+      "scenarios": [
+        "A24"
+      ],
+      "milestone": "M03",
+      "owner": "C07",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R17",
+      "title": "可积累的个人资产库",
+      "document": "docs/project/architecture/personal.md",
+      "components": [
+        "C12",
+        "C08"
+      ],
+      "interfaces": [
+        "I07",
+        "I08",
+        "I14"
+      ],
+      "scenarios": [
+        "A03",
+        "A14",
+        "A24"
+      ],
+      "milestone": "M03",
+      "owner": "C12",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R18",
+      "title": "物品、库存、资源与制作",
+      "document": "docs/project/architecture/personal.md",
+      "components": [
+        "C08"
+      ],
+      "interfaces": [
+        "I08"
+      ],
+      "scenarios": [
+        "A05",
+        "A23"
+      ],
+      "milestone": "M03",
+      "owner": "C08",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "conformance/check_items.py",
+          "kind": "existing_test",
+          "scope": "物品状态机实验，尚非全部服务统一实现。",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R19",
+      "title": "原子交易与可选结算适配",
+      "document": "docs/project/architecture/state.md",
+      "components": [
+        "C08",
+        "C04"
+      ],
+      "interfaces": [
+        "I08",
+        "I09"
+      ],
+      "scenarios": [
+        "A05",
+        "A12"
+      ],
+      "milestone": "M03",
+      "owner": "C08",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R20",
+      "title": "跨域唯一权利交接",
+      "document": "docs/project/architecture/state.md",
+      "components": [
+        "C08",
+        "C04",
+        "C05"
+      ],
+      "interfaces": [
+        "I09"
+      ],
+      "scenarios": [
+        "A12",
+        "A23"
+      ],
+      "milestone": "M03",
+      "owner": "C08",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "docs/v0.6/custody.md",
+          "kind": "existing_contract",
+          "scope": "旧 accept/reject 交接实验，与新源终局候选不能混用。",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "conformance/check_transfer_source_final_model.py",
+          "kind": "existing_test",
+          "scope": "单事务诚实域的有限状态模型，不含证明验证、永久存储丢失、多跳或运行时集成。",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R21",
+      "title": "社交、社区治理与关系",
+      "document": "docs/project/architecture/personal.md",
+      "components": [
+        "C09"
+      ],
+      "interfaces": [
+        "I10"
+      ],
+      "scenarios": [
+        "A13",
+        "A14",
+        "A23"
+      ],
+      "milestone": "M03",
+      "owner": "C09",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R22",
+      "title": "成熟 E2EE 与多设备群组",
+      "document": "docs/project/architecture/personal.md",
+      "components": [
+        "C09",
+        "C02"
+      ],
+      "interfaces": [
+        "I02",
+        "I10"
+      ],
+      "scenarios": [
+        "A13"
+      ],
+      "milestone": "M03",
+      "owner": "C09",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R23",
+      "title": "离线投递、屏蔽与托管迁移",
+      "document": "docs/project/architecture/personal.md",
+      "components": [
+        "C09",
+        "C12"
+      ],
+      "interfaces": [
+        "I05",
+        "I10",
+        "I14"
+      ],
+      "scenarios": [
+        "A13",
+        "A14"
+      ],
+      "milestone": "M03",
+      "owner": "C09",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R24",
+      "title": "共同创作、版本与发布",
+      "document": "docs/project/architecture/personal.md",
+      "components": [
+        "C10",
+        "C07"
+      ],
+      "interfaces": [
+        "I11",
+        "I07"
+      ],
+      "scenarios": [
+        "A17",
+        "A23",
+        "A24"
+      ],
+      "milestone": "M03",
+      "owner": "C10",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R25",
+      "title": "AI 委托、候选与任务生命周期",
+      "document": "docs/project/architecture/personal.md",
+      "components": [
+        "C10",
+        "C03"
+      ],
+      "interfaces": [
+        "I03",
+        "I12"
+      ],
+      "scenarios": [
+        "A06",
+        "A15",
+        "A23"
+      ],
+      "milestone": "M03",
+      "owner": "C10",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "docs/v0.6/agent-budget.md",
+          "kind": "existing_contract",
+          "scope": "预算委托实验不等于完整调度及执行平台。",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R26",
+      "title": "沙箱、工具与现实副作用",
+      "document": "docs/project/architecture/personal.md",
+      "components": [
+        "C10",
+        "C03"
+      ],
+      "interfaces": [
+        "I03",
+        "I12"
+      ],
+      "scenarios": [
+        "A15"
+      ],
+      "milestone": "M03",
+      "owner": "C10",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R27",
+      "title": "开放算力与来源可核验性",
+      "document": "docs/project/architecture/personal.md",
+      "components": [
+        "C10",
+        "C07"
+      ],
+      "interfaces": [
+        "I07",
+        "I12"
+      ],
+      "scenarios": [
+        "A15",
+        "A24"
+      ],
+      "milestone": "M07",
+      "owner": "C10",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R28",
+      "title": "层级时空与长期世界表示",
+      "document": "docs/project/architecture/worlds.md",
+      "components": [
+        "C11"
+      ],
+      "interfaces": [
+        "I13"
+      ],
+      "scenarios": [
+        "A16",
+        "A17",
+        "A20"
+      ],
+      "milestone": "M04",
+      "owner": "C11",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R29",
+      "title": "物理交互与区域责任迁移",
+      "document": "docs/project/architecture/worlds.md",
+      "components": [
+        "C11",
+        "C04"
+      ],
+      "interfaces": [
+        "I04",
+        "I13"
+      ],
+      "scenarios": [
+        "A05",
+        "A16"
+      ],
+      "milestone": "M04",
+      "owner": "C11",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R30",
+      "title": "可扩展程序生成与编辑分层",
+      "document": "docs/project/architecture/worlds.md",
+      "components": [
+        "C11",
+        "C10"
+      ],
+      "interfaces": [
+        "I11",
+        "I13"
+      ],
+      "scenarios": [
+        "A17"
+      ],
+      "milestone": "M04",
+      "owner": "C11",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R31",
+      "title": "容量、兴趣管理与背压",
+      "document": "docs/project/architecture/worlds.md",
+      "components": [
+        "C11",
+        "C06",
+        "C15"
+      ],
+      "interfaces": [
+        "I05",
+        "I13",
+        "I15"
+      ],
+      "scenarios": [
+        "A10",
+        "A18"
+      ],
+      "milestone": "M04",
+      "owner": "C11",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "artifacts/design-fw1/mesh-scale-36.json",
+          "kind": "archived_run",
+          "scope": "历史多域逻辑节点实验，不能推导单区人口或公网容量。",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R32",
+      "title": "星港、社区与孪生三个参考实例",
+      "document": "docs/project/architecture/worlds.md",
+      "components": [
+        "C11",
+        "C09",
+        "C10",
+        "C08"
+      ],
+      "interfaces": [
+        "I08",
+        "I10",
+        "I12",
+        "I13"
+      ],
+      "scenarios": [
+        "A16",
+        "A22",
+        "A23"
+      ],
+      "milestone": "M04",
+      "owner": "C11",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R33",
+      "title": "独立 SDK 与第三方客户端",
+      "document": "docs/project/architecture/protocol.md",
+      "components": [
+        "C13"
+      ],
+      "interfaces": [
+        "I04",
+        "I05",
+        "I14"
+      ],
+      "scenarios": [
+        "A01",
+        "A02",
+        "A22"
+      ],
+      "milestone": "M03",
+      "owner": "C13",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "docs/project/mesh-source-install.md",
+          "kind": "existing_contract",
+          "scope": "MESH 源码安装入口，不覆盖未来全部统一接口。",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "wrp_runtime/call_contract.py",
+          "kind": "existing_test",
+          "scope": "可复用逻辑观察检查组件，尚未接入现有 SDK、门户或网络。",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R34",
+      "title": "可替换门户与开放入口",
+      "document": "docs/project/architecture/system.md",
+      "components": [
+        "C14",
+        "C13"
+      ],
+      "interfaces": [
+        "I01",
+        "I04",
+        "I14"
+      ],
+      "scenarios": [
+        "A02",
+        "A22",
+        "A23"
+      ],
+      "milestone": "M05",
+      "owner": "C14",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R35",
+      "title": "规则、存储、协议与体验独立演进",
+      "document": "docs/project/architecture/delivery.md",
+      "components": [
+        "C16"
+      ],
+      "interfaces": [
+        "I16",
+        "I06"
+      ],
+      "scenarios": [
+        "A01",
+        "A19"
+      ],
+      "milestone": "M07",
+      "owner": "C16",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "conformance/check_governance.py",
+          "kind": "existing_test",
+          "scope": "既有治理模型，未验证未来统一运行时滚动升级。",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R36",
+      "title": "停运、导出、分支与长期解释",
+      "document": "docs/project/architecture/delivery.md",
+      "components": [
+        "C16",
+        "C05",
+        "C12"
+      ],
+      "interfaces": [
+        "I14",
+        "I16"
+      ],
+      "scenarios": [
+        "A09",
+        "A19",
+        "A20"
+      ],
+      "milestone": "M07",
+      "owner": "C16",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R37",
+      "title": "隐私、观测与用户控制",
+      "document": "docs/project/architecture/network.md",
+      "components": [
+        "C15",
+        "C12"
+      ],
+      "interfaces": [
+        "I14",
+        "I15"
+      ],
+      "scenarios": [
+        "A21"
+      ],
+      "milestone": "M05",
+      "owner": "C15",
+      "status": "design_candidate",
+      "current_evidence": []
+    },
+    {
+      "id": "R38",
+      "title": "可复现构建、供应链与许可证",
+      "document": "docs/project/architecture/delivery.md",
+      "components": [
+        "C15",
+        "C16"
+      ],
+      "interfaces": [
+        "I15",
+        "I16"
+      ],
+      "scenarios": [
+        "A22"
+      ],
+      "milestone": "M06",
+      "owner": "C15",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "artifacts/mesh-lifecycle/source-install.json",
+          "kind": "archived_run",
+          "scope": "上轮本机干净源码安装，未含所有目标平台及新设计模块。",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "pyproject.toml",
+          "kind": "existing_contract",
+          "scope": "Declares isolated optional test dependencies for the local conformance suite; does not establish reproducible builds or supply-chain verification.",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "tools/record_verification.py",
+          "kind": "existing_contract",
+          "scope": "Captures exact log bytes, paired exit codes, source fingerprints and changed-input failures for local runs. It is not a reproducible release builder or SBOM.",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "conformance/check_verification_evidence.py",
+          "kind": "existing_test",
+          "scope": "Checks evidence parser rejection of incomplete, duplicate, failed and source-changing runs.",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "tools/create_sbom.py",
+          "kind": "existing_contract",
+          "scope": "Deterministic SPDX 2.3 source inventory and declared optional dependencies. It is not a resolved lockfile, dependency vulnerability scan, build attestation or release artifact manifest.",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "conformance/check_sbom.py",
+          "kind": "existing_test",
+          "scope": "Checks deterministic report structure, SHA-256 file inventory, declared dependency boundaries and generated-file exclusion.",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R39",
+      "title": "仓库、贡献、规约与发布治理",
+      "document": "docs/project/architecture/system.md",
+      "components": [
+        "C16",
+        "C14"
+      ],
+      "interfaces": [
+        "I01",
+        "I16"
+      ],
+      "scenarios": [
+        "A19",
+        "A20",
+        "A22"
+      ],
+      "milestone": "M06",
+      "owner": "C16",
+      "status": "partial",
+      "current_evidence": [
+        {
+          "path": "docs/project/publication.md",
+          "kind": "existing_contract",
+          "scope": "已有代码许可和发布范围声明，文档及素材许可仍需独立界定。",
+          "proves_full_requirement": false
+        }
+      ]
+    },
+    {
+      "id": "R40",
+      "title": "无障碍、多端与持续体验",
+      "document": "docs/project/architecture/personal.md",
+      "components": [
+        "C13",
+        "C14"
+      ],
+      "interfaces": [
+        "I04",
+        "I05",
+        "I10",
+        "I13",
+        "I14"
+      ],
+      "scenarios": [
+        "A02",
+        "A21",
+        "A22"
+      ],
+      "milestone": "M04",
+      "owner": "C13",
+      "status": "design_candidate",
+      "current_evidence": []
+    }
+  ],
+  "schemas": [
+    "specs/architecture/call-observation-1.schema.json",
+    "specs/architecture/call-observation-1.json"
+  ]
+}

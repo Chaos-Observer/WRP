@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WRP 0.4 reserve-1 / decoded command",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "protocol",
+    "world",
+    "domain",
+    "actor",
+    "operation",
+    "grant",
+    "action",
+    "resource",
+    "epoch",
+    "rule",
+    "expected",
+    "expires",
+    "amount"
+  ],
+  "properties": {
+    "protocol": {
+      "const": "0.4"
+    },
+    "world": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+    },
+    "domain": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+    },
+    "actor": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+    },
+    "operation": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+    },
+    "grant": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+    },
+    "action": {
+      "const": "ReserveResource"
+    },
+    "resource": {
+      "const": "gpu"
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "rule": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "expected": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "expires": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "amount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    }
+  }
+}

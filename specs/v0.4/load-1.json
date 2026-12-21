@@ -1,0 +1,53 @@
+{
+  "version": "load-1",
+  "description": "Design inputs only. No measured throughput or capacity claims.",
+  "defaults": {
+    "state_bytes": 100,
+    "updates_per_s": 10,
+    "neighbors": 50,
+    "observers": 0,
+    "observer_feeds": 1,
+    "observer_bytes": 100,
+    "observer_hz": 2,
+    "agents": 0,
+    "decisions_per_min": 1,
+    "input_tokens": 1500,
+    "output_tokens": 500
+  },
+  "scenarios": [
+    {
+      "name": "small",
+      "active": 100
+    },
+    {
+      "name": "district",
+      "active": 1000
+    },
+    {
+      "name": "crowd",
+      "active": 10000
+    },
+    {
+      "name": "arena",
+      "active": 100000
+    },
+    {
+      "name": "city",
+      "active": 1000000
+    },
+    {
+      "name": "event",
+      "active": 1000,
+      "observers": 99000
+    },
+    {
+      "name": "agents",
+      "active": 0,
+      "agents": 1000000
+    },
+    {
+      "name": "single",
+      "active": 1
+    }
+  ]
+}

@@ -1,0 +1,402 @@
+{
+  "base": {
+    "protocol": "0.4",
+    "world": "lab",
+    "domain": "slots",
+    "actor": "alice",
+    "operation": "op1",
+    "grant": "ga",
+    "action": "ReserveResource",
+    "resource": "gpu",
+    "epoch": 7,
+    "rule": 1,
+    "expected": 0,
+    "expires": 110,
+    "amount": 6
+  },
+  "scenarios": [
+    {
+      "name": "receipt-lost",
+      "steps": [
+        {
+          "patch": {},
+          "context": {},
+          "expect": [
+            "COMMITTED",
+            1,
+            6
+          ]
+        },
+        {
+          "patch": {},
+          "context": {
+            "online": false
+          },
+          "expect": [
+            "COMMITTED",
+            1,
+            6
+          ]
+        },
+        {
+          "patch": {
+            "amount": 2
+          },
+          "context": {},
+          "expect": [
+            "ID_CONFLICT",
+            1,
+            6
+          ]
+        }
+      ]
+    },
+    {
+      "name": "two-agents",
+      "steps": [
+        {
+          "patch": {},
+          "context": {},
+          "expect": [
+            "COMMITTED",
+            1,
+            6
+          ]
+        },
+        {
+          "patch": {
+            "actor": "bob",
+            "operation": "op2",
+            "grant": "gb",
+            "amount": 4
+          },
+          "context": {
+            "actor": "bob"
+          },
+          "expect": [
+            "VERSION_CONFLICT",
+            1,
+            6
+          ]
+        },
+        {
+          "patch": {
+            "actor": "bob",
+            "operation": "op3",
+            "grant": "gb",
+            "amount": 4,
+            "expected": 1
+          },
+          "context": {
+            "actor": "bob"
+          },
+          "expect": [
+            "BUSY",
+            1,
+            6
+          ]
+        }
+      ]
+    },
+    {
+      "name": "revoked",
+      "steps": [
+        {
+          "patch": {},
+          "context": {
+            "write": false
+          },
+          "expect": [
+            "DENIED",
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "budget",
+      "steps": [
+        {
+          "patch": {
+            "amount": 11
+          },
+          "context": {},
+          "expect": [
+            "BUDGET",
+            0,
+            0
+          ]
+        },
+        {
+          "patch": {
+            "amount": 11
+          },
+          "context": {
+            "online": false
+          },
+          "expect": [
+            "BUDGET",
+            0,
+            0
+          ]
+        },
+        {
+          "patch": {
+            "operation": "op3",
+            "amount": 10
+          },
+          "context": {},
+          "expect": [
+            "COMMITTED",
+            1,
+            10
+          ]
+        }
+      ]
+    },
+    {
+      "name": "epoch",
+      "steps": [
+        {
+          "patch": {},
+          "context": {
+            "epoch": 8
+          },
+          "expect": [
+            "STALE_EPOCH",
+            0,
+            0
+          ]
+        },
+        {
+          "patch": {
+            "epoch": 8,
+            "operation": "op2"
+          },
+          "context": {
+            "epoch": 8
+          },
+          "expect": [
+            "COMMITTED",
+            1,
+            6
+          ]
+        }
+      ]
+    },
+    {
+      "name": "offline",
+      "steps": [
+        {
+          "patch": {},
+          "context": {
+            "online": false
+          },
+          "expect": [
+            "UNAVAILABLE",
+            0,
+            0
+          ]
+        },
+        {
+          "patch": {},
+          "context": {},
+          "expect": [
+            "COMMITTED",
+            1,
+            6
+          ]
+        }
+      ]
+    },
+    {
+      "name": "expiry",
+      "steps": [
+        {
+          "patch": {},
+          "context": {
+            "now": 110
+          },
+          "expect": [
+            "EXPIRED",
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "audience",
+      "steps": [
+        {
+          "patch": {
+            "world": "other"
+          },
+          "context": {},
+          "expect": [
+            "DENIED",
+            0,
+            0
+          ]
+        },
+        {
+          "patch": {
+            "actor": "bob",
+            "operation": "op2",
+            "grant": "gb",
+            "amount": 4
+          },
+          "context": {},
+          "expect": [
+            "DENIED",
+            0,
+            0
+          ]
+        },
+        {
+          "patch": {
+            "grant": "gb"
+          },
+          "context": {},
+          "expect": [
+            "DENIED",
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "fields",
+      "steps": [
+        {
+          "patch": {
+            "extra": true
+          },
+          "context": {},
+          "expect": [
+            "INVALID",
+            0,
+            0
+          ]
+        },
+        {
+          "patch": {
+            "amount": true
+          },
+          "context": {},
+          "expect": [
+            "INVALID",
+            0,
+            0
+          ]
+        },
+        {
+          "patch": {
+            "amount": 0
+          },
+          "context": {},
+          "expect": [
+            "INVALID",
+            0,
+            0
+          ]
+        },
+        {
+          "patch": {
+            "operation": "?"
+          },
+          "context": {},
+          "expect": [
+            "INVALID",
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "rule",
+      "steps": [
+        {
+          "patch": {
+            "rule": 2
+          },
+          "context": {},
+          "expect": [
+            "RULE_MISMATCH",
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "receipt-visibility",
+      "steps": [
+        {
+          "patch": {},
+          "context": {},
+          "expect": [
+            "COMMITTED",
+            1,
+            6
+          ]
+        },
+        {
+          "patch": {},
+          "context": {
+            "read": false
+          },
+          "expect": [
+            "DENIED",
+            1,
+            6
+          ]
+        },
+        {
+          "patch": {},
+          "context": {
+            "write": false
+          },
+          "expect": [
+            "COMMITTED",
+            1,
+            6
+          ]
+        }
+      ]
+    },
+    {
+      "name": "actor-scope",
+      "steps": [
+        {
+          "patch": {},
+          "context": {},
+          "expect": [
+            "COMMITTED",
+            1,
+            6
+          ]
+        },
+        {
+          "patch": {
+            "actor": "bob",
+            "operation": "op1",
+            "grant": "gb",
+            "amount": 4
+          },
+          "context": {
+            "actor": "bob"
+          },
+          "expect": [
+            "VERSION_CONFLICT",
+            1,
+            6
+          ]
+        }
+      ]
+    }
+  ]
+}

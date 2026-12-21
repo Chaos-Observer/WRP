@@ -1,0 +1,27 @@
+[
+  {
+    "seed": 0,
+    "digest": "bfc8eb90ea64b215cb7e4143fed865e5704833d52fc8f8588f8f0f2a598c5d45",
+    "scene_sha256": "cdf7c8f8b23d83950bf5b822501a6de5e4394ec580069b6eb57e0d36cba5041b"
+  },
+  {
+    "seed": 42,
+    "digest": "ce98d7a7cfbae95c691a68ea74bfb64e2d2ffd557eb474ae9ba3cd6ea900b052",
+    "scene_sha256": "a4525f0af715fa4947a2bd4da88304e8c5b94e6721c015aa854f1399eda18eef"
+  },
+  {
+    "seed": 20261221,
+    "digest": "1fdf99dd07951943f65b18c8aa8bd7b4d00f7a73dbe53501e1cd3584922aa624",
+    "scene_sha256": "38d164b29aee756a01ecdb55cc77101d5cde8b49e5cb8a2a928c6632643ee370"
+  },
+  {
+    "seed": 2147483648,
+    "digest": "093c6dff2671980db33037a37e78aa88262984da0387ab2b6077e7752a063d16",
+    "scene_sha256": "05faf1fdd2c6d7b3e0992562538051a4d2306461f928d23f3d04d03ea2b409df"
+  },
+  {
+    "seed": 4294967295,
+    "digest": "a721685b7ccc4f37d0867361f9a7a78ff20f79450f62efba44912b2274a3c873",
+    "scene_sha256": "380d75c88ce23d1447d0dad7e423fd65f4a56f3a175613567da426beb1ce3c90"
+  }
+]

@@ -1,0 +1,35 @@
+{
+  "manifest": {
+    "profile": "orbit-grid/1",
+    "seed": "aurora",
+    "size": 8,
+    "world": "port"
+  },
+  "page": [
+    [
+      "bcb8f297fbf137327bdfe4da06222d10e5857a827caf83ced90f5c7bc76e88f1",
+      0,
+      "bcb8f297fbf137327bdfe4da06222d10e5857a827caf83ced90f5c7bc76e88f1"
+    ],
+    [
+      [
+        1,
+        0,
+        1,
+        "87edd7e58fb1b2ab093b3aa1fd1af171d68c00bd26c9dbdccd24a9497f72ae3a"
+      ],
+      [
+        2,
+        2,
+        3,
+        "e5ee9e99b6dfbed8c0f6e5f482b87e6b7deb3e1b440c0e7066f71919d70d54da"
+      ]
+    ],
+    [
+      "bcb8f297fbf137327bdfe4da06222d10e5857a827caf83ced90f5c7bc76e88f1",
+      2,
+      "e5ee9e99b6dfbed8c0f6e5f482b87e6b7deb3e1b440c0e7066f71919d70d54da"
+    ]
+  ],
+  "corridors_sha256": "db41ad75a020e436fd9fc8e629b8705013f4cca78502a7263c20e86a7139a781"
+}

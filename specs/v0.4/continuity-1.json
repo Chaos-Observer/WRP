@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "world": "station",
+  "event": "ev-17",
+  "author": "lin",
+  "license": "public-view",
+  "offset_cm": 125,
+  "elapsed_s": 4,
+  "actions": [
+    "choose-east",
+    "choose-west"
+  ],
+  "required": [
+    "public-view-v1"
+  ],
+  "optional": {
+    "old-haptics": "AAEC"
+  }
+}

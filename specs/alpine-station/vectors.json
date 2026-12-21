@@ -1,0 +1,667 @@
+{
+  "profile": "alpine-station/1",
+  "domain": [
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7
+  ],
+  "tick_ms": 100,
+  "station_order": [
+    {
+      "index": 0,
+      "name": "wind",
+      "position_mm": {
+        "x": -4000,
+        "z": 0
+      },
+      "reading": "6.4 m/s"
+    },
+    {
+      "index": 1,
+      "name": "pressure",
+      "position_mm": {
+        "x": -4000,
+        "z": -4500
+      },
+      "reading": "746 hPa"
+    },
+    {
+      "index": 2,
+      "name": "snow",
+      "position_mm": {
+        "x": 3500,
+        "z": -4500
+      },
+      "reading": "38 cm"
+    }
+  ],
+  "valid": [
+    {
+      "operation": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "request": {
+        "Submit": {
+          "operation": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "expected_revision": 0,
+          "action": "Join"
+        }
+      }
+    },
+    {
+      "operation": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "request": {
+        "Submit": {
+          "operation": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "expected_revision": 1,
+          "action": {
+            "Move": {
+              "x": -1,
+              "z": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "operation": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "request": "Describe"
+    },
+    {
+      "operation": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "request": "Snapshot"
+    },
+    {
+      "operation": [
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3
+      ],
+      "request": {
+        "Lookup": {
+          "operation": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "operation": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4
+      ],
+      "request": {
+        "Submit": {
+          "operation": [
+            4,
+            4,
+            4,
+            4,
+            4,
+            4,
+            4,
+            4,
+            4,
+            4,
+            4,
+            4,
+            4,
+            4,
+            4,
+            4
+          ],
+          "expected_revision": 2,
+          "action": {
+            "Calibrate": {
+              "station": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "operation": [
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5
+      ],
+      "request": {
+        "Submit": {
+          "operation": [
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5
+          ],
+          "expected_revision": 5,
+          "action": "Upload"
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "zero movement",
+      "operation": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "request": {
+        "Submit": {
+          "operation": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "expected_revision": 0,
+          "action": {
+            "Move": {
+              "x": 0,
+              "z": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "station out of range",
+      "operation": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "request": {
+        "Submit": {
+          "operation": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "expected_revision": 0,
+          "action": {
+            "Calibrate": {
+              "station": 3
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "operation mismatch",
+      "operation": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "request": {
+        "Submit": {
+          "operation": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "expected_revision": 0,
+          "action": "Join"
+        }
+      }
+    }
+  ],
+  "invalid_wire": [
+    {
+      "name": "unknown request",
+      "value": {
+        "operation": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "request": "TickTo"
+      }
+    },
+    {
+      "name": "extra outer field",
+      "value": {
+        "operation": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "request": "Snapshot",
+        "extra": true
+      }
+    },
+    {
+      "name": "lookup extra field",
+      "value": {
+        "operation": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "request": {
+          "Lookup": {
+            "operation": [
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "actor": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "wrong operation length",
+      "value": {
+        "operation": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "request": "Snapshot"
+      }
+    },
+    {
+      "name": "submit missing action",
+      "value": {
+        "operation": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "request": {
+          "Submit": {
+            "operation": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "expected_revision": 0
+          }
+        }
+      }
+    }
+  ]
+}

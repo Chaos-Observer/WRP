@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>雾岬港 · 节点 __NAME__</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f2;color:#122f34;font:15px/1.6 "Microsoft YaHei",sans-serif}
+main{max-width:1120px;margin:auto;padding:22px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{margin-bottom:24px}header strong{font-size:20px;letter-spacing:1px}a{color:#176763;text-decoration:none}small,.sub{color:#567170;font-size:13px}
+h1,h2,p{margin:0}h1{font-size:36px;letter-spacing:3px}h2{font-size:18px}
+.grid{display:grid;grid-template-columns:1.55fr 1fr;gap:18px;margin-bottom:18px}
+.panel,.scene{border-radius:19px;overflow:hidden}.panel{padding:24px;background:white;border:1px solid #dae5df}
+.scene{position:relative;background:#113f42;color:white;min-height:335px}
+.scene svg{position:absolute;inset:0;width:100%;height:100%}.label{position:absolute;top:25px;left:27px}
+.label span{font:12px monospace;letter-spacing:2px;color:#c8e3d6}
+.tag{border-radius:20px;background:#ddf6eb;color:#186451;padding:5px 12px;font-size:13px}
+#summary{margin:19px 0 12px;font-size:24px;font-weight:bold}
+#desc{min-height:60px;color:#536d6b}
+button{font:inherit;font-weight:bold;border:0;border-radius:10px;padding:11px 16px;cursor:pointer;background:#135f59;color:white}
+button:disabled{opacity:.48;cursor:default}#primary{width:100%;margin:16px 0 10px}#publish{background:#eef4f0;color:#174d49}
+#log div{display:flex;gap:16px;padding:12px 0;border-top:1px solid #edf1ef;align-items:baseline}
+#log{margin-top:16px}#log b{font:13px monospace;color:#587774}#log span{flex:1}#log em{font-style:normal;color:#24635e}
+#feedback{min-height:23px;font-size:13px;color:#80480b}#conn.off{background:#ffe6cd;color:#753913}
+@media(max-width:760px){main{padding:14px}.grid{grid-template-columns:1fr}.scene{min-height:275px}.panel{padding:19px}h1{font-size:29px}.label{left:18px;top:18px}#log div{gap:8px;font-size:13px}}
+</style>
+<main>
+<a href="/orbit/" style="display:block;padding:15px 20px;margin-bottom:18px;background:#133c4b;color:#d1f8f0;border-radius:12px">↗ 进入 3D 世界 · 雾岬轨道城　<span style="float:right">自由飞行 / 行星观测 / 城市探索</span></a>
+<header><strong>◒　WRP <small>　世界试航</small></strong><div class="row"><b>个人节点 __NAME__</b>　<a href="http://127.0.0.1:__OTHER__/" target="_blank" rel="noopener">打开另一端 ↗</a></div></header>
+<div class="grid">
+<section class="scene">
+<svg viewBox="0 0 660 380" preserveAspectRatio="xMidYMid slice" aria-label="雾岬港的海岸和试航路线">
+<defs><pattern id="sea" width="44" height="44" patternUnits="userSpaceOnUse"><path d="M0 44V0H44" fill="none" stroke="#b0e4d1" opacity=".15"/></pattern></defs>
+<rect width="660" height="380" fill="#10474c"/><rect width="660" height="380" fill="url(#sea)"/>
+<g stroke="#72b3a2" stroke-width="1.5" fill="#1e6060">
+<path d="M387 -20Q336 26 402 62T510 105T558 152T720 82V-20Z"/>
+<path fill="#6e9e85" d="M425 -5Q379 27 417 49T530 83T575 130T699 65V-10Z"/>
+<path d="M-12 128Q115 134 137 196T206 241T241 306T347 389H-10Z"/>
+<path fill="#7fa389" d="M-12 152Q85 148 114 205T179 261T216 329T304 400H-12Z"/>
+<path d="M470 380Q449 300 530 295T602 246T700 218V400Z"/>
+<path fill="#739b80" d="M495 388Q461 321 550 311T620 260T700 241V400Z"/>
+</g>
+<path d="M185 192Q280 95 365 189T520 198" stroke="#ffd69a" fill="none" stroke-width="2.5" stroke-dasharray="6 7"/>
+<g fill="#ffce86"><circle cx="185" cy="192" r="6"/><circle cx="520" cy="198" r="6"/></g>
+<path id="boat" fill="white" stroke="#123c40" stroke-width="2" d="M-14 -9L17 0L-14 9L-8 0Z" transform="translate(185 192) rotate(-35)"/>
+<g fill="#daede2" font-size="13"><text x="160" y="222">西码头</text><text x="489" y="228">东航标</text></g>
+</svg>
+<div class="label"><span>01 / FOG CAPE</span><h1>雾岬港</h1><div id="version">正在同步航线</div></div></section>
+<section class="panel">
+<div class="row"><h2>共同试航</h2><span class="tag" id="conn">正在连接</span></div>
+<div id="summary">读取世界状态</div><p id="desc"></p>
+<button id="primary" disabled>等待同步</button>
+<div class="row"><small id="credits"></small><button id="publish" disabled>发布下一版</button></div>
+<div id="feedback" role="status"></div>
+</section></div>
+<section class="panel"><div class="row"><h2>世界事件</h2><small id="count"></small></div>
+<div id="log">等待第一条事件</div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const names={RESERVED:'已预留试航名额',COMPLETED:'完成试航，使用 3 额度',ADOPTED:'已采用试航结果',PUBLISHED:'已发布新版航线',MOVED:'已交接写入权',REVOKED:'已撤销试航权限',BUSY:'名额已被占用',DENIED:'当前身份无权操作',STALE_INPUT:'航线已更新，请核对版本',BUDGET:'试验额度不足',FENCED:'写入节点正在交接',UNKNOWN:'回执待确认',NOT_READY:'结果尚未就绪'}
+let busy=false,reading=false,queued=JSON.parse(localStorage.getItem('retry')||'null')
+function render(s){
+ $('conn').className='tag';$('conn').textContent='写入 '+s.writer.toUpperCase()+' · 任期 '+s.epoch
+ $('version').textContent='航线版本 '+s.version
+ $('credits').textContent='可用额度 '+(10-s.spent-(s.pending?3:0))+' / 10'
+ const done=s.tasks.find(t=>t.version===s.version&&t.status==='ADOPTED')
+ const mine=s.tasks.find(t=>t.version===s.version&&t.actor===s.actor&&t.status==='COMPLETED')
+ const p=s.pending
+ let [title,desc,label,cmd]=p?(p.actor===s.actor?
+ ['已预留名额','完成第 '+p.version+' 版试航将结算 3 个测试额度。','完成模拟',{action:'Finish',task:p.task,version:p.version}]:
+ ['节点 '+p.actor.toUpperCase()+' 正在试航','当前只有一个计算名额，释放后可再次申请。','名额已占用']):
+ done?['航线已确认','双方已能查看第 '+s.version+' 版结果。可发布下一版继续协作。','已采用']:
+ mine?['试航完成','核对当前航线版本后，可以将结果发布给双方。','采用结果',{action:'Adopt',task:mine.task}]:
+ s.spent>7?['测试额度不足','当前世界已完成三次试航。历史结果仍可查看。','额度不足']:
+ ['名额可用','从西码头到东航标，申请一次模拟将预留 3 个测试额度。','申请试航',{action:'Start',version:s.version}]
+ if(queued){title='确认上次请求';desc='上次连接中断。使用相同操作号重试，避免重复执行。';label='重试原操作';cmd=queued}
+ $('summary').textContent=title;$('desc').textContent=desc
+ $('primary').textContent=label;$('primary').disabled=!cmd||busy;$('primary').onclick=()=>act(cmd)
+ $('publish').disabled=busy||!!queued||s.spent>7;$('publish').onclick=()=>{if(confirm('发布下一版后，旧版试航仍可结算，但无法用于新版。继续吗？'))act({action:'Publish',version:s.version})}
+ $('boat').setAttribute('transform',done?'translate(520 198) rotate(-30)':p||mine?'translate(365 189) rotate(45)':'translate(185 192) rotate(-35)')
+ $('count').textContent='共 '+s.head+' 条 · 最近 10 条'
+ $('log').replaceChildren()
+ if(!s.head)$('log').textContent='还没有事件。你可以申请第一次试航。'
+ for(const e of s.events){
+ let line=document.createElement('div')
+ for(const [tag,value] of [['b','#'+e.seq],['em','节点 '+e.actor.toUpperCase()],['span',names[e.status]+(e.writer?' → '+e.writer.toUpperCase():'')],['small',e.version?'版本 '+e.version:'']]){
+ const child=document.createElement(tag);child.textContent=value;line.append(child)}
+ $('log').append(line)}
+}
+async function refresh(){
+ if(busy||reading)return;reading=true
+ try{const r=await fetch('/state');if(!r.ok)throw Error();const state=await r.json();if(!busy)render(state)}
+ catch{$('conn').textContent='离线 · 等待重连';$('conn').className='tag off';$('primary').disabled=$('publish').disabled=true}
+ finally{reading=false}
+}
+async function act(cmd){
+ if(busy||!cmd)return
+ busy=true;$('primary').disabled=$('publish').disabled=true
+ queued=queued||{...cmd,op:crypto.randomUUID().replaceAll('-','')}
+ localStorage.setItem('retry',JSON.stringify(queued))
+ try{const r=await fetch('/act',{method:'POST',headers:{'X-Harbor':'__TOKEN__','Content-Type':'application/json'},body:JSON.stringify(queued)})
+ const result=await r.json()
+ if(r.ok&&result.status!=='FENCED'){queued=null;localStorage.removeItem('retry')}
+ $('feedback').textContent=names[result.status]||result.status
+ }catch{$('feedback').textContent='连接中断，正在核对状态'}
+ finally{busy=false;refresh()}
+}
+refresh();setInterval(refresh,1800)
+</script></html>

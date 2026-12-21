@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07121a">
+<title>雾岬轨道城 · WRP Worlds</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/orbit/orbit.css">
+</head>
+<body data-actor="__NAME__">
+<canvas id="world" aria-label="可自由飞行的雾岬轨道城三维场景" tabindex="0"></canvas>
+<div class="vignette" aria-hidden="true"></div>
+<header class="topbar">
+ <a class="brand" href="/orbit/" aria-label="WRP Worlds 首页"><span class="brand-symbol">◈</span><strong>WRP<span> WORLDS</span></strong><i></i><span class="world-name">雾岬轨道城</span></a>
+ <nav aria-label="世界导航"><button class="active" id="explore">探索世界<span>01</span></button><button id="about-open">世界档案<span>02</span></button><a href="/">运行控制台 <span>↗</span></a></nav>
+ <div class="account"><span class="status-dot" id="connection-dot"></span><span id="connection">连接节点</span><span class="avatar">__NAME__</span></div>
+</header>
+<main>
+ <section class="intro" aria-label="当前位置">
+  <div class="eyebrow"><span></span> LIVE WORLD <b>/</b> ORBITAL HABITAT 07</div>
+  <h1>在星海之间，<br>有一座属于我们的城。</h1>
+  <p>从这里出发，探索一个持续运行的世界。<br>掠过穹顶与港口，让下一段旅程自由发生。</p>
+  <div class="world-meta"><div><small>所在星系</small><strong>天鹅座 · 曙光系</strong></div><div><small>轨道高度 · 设定值</small><strong>420 <em>km</em></strong></div><div><small>世界类型</small><strong>开放轨道栖居地</strong></div></div>
+  <div class="intro-actions"><button class="primary" id="tour"><span>开始星城漫游</span><span>↗</span></button><button class="square" id="help-open" aria-label="查看飞行操作">?</button></div>
+  <div class="live-note"><span class="status-dot"></span> 本地实时渲染 <span class="note-divider">/</span> <span id="version">WRP 节点连接中</span></div>
+ </section>
+ <aside class="telemetry" aria-label="飞行遥测">
+  <div class="telemetry-head"><span>FLIGHT SYSTEM</span><span id="flight-mode">观景模式</span></div>
+  <div class="reticle-map"><svg id="radar" viewBox="0 0 164 164" aria-label="星城俯视导航图"><circle cx="82" cy="82" r="68"/><circle cx="82" cy="82" r="46"/><circle cx="82" cy="82" r="25"/><path d="M82 7V157M7 82H157M29 29L135 135M29 135L135 29"/><circle class="radar-city" cx="82" cy="82" r="7"/><g id="radar-camera"><path d="M0 -6L4 4L0 2L-4 4Z"/></g></svg><span class="compass north">N</span><span class="compass east">E</span><span class="map-caption">WUJIA ORBIT / 07</span></div>
+  <div class="data-row"><span>速度</span><b><span id="speed">0</span> <small>m/s</small></b></div><div class="data-row"><span>相对高度</span><b><span id="altitude">0</span> <small>m</small></b></div><div class="data-row"><span>坐标</span><b id="coords">000 · 000</b></div>
+  <div class="telemetry-foot"><span class="status-dot"></span><span id="render-status">正在建立视野</span></div>
+ </aside>
+ <div class="scene-marker" id="scene-marker"><span class="marker-ring"></span><span id="marker-text">中央枢纽</span><small id="marker-dist"></small></div>
+ <section class="destination-bar" aria-label="目的地导航">
+  <div class="section-heading"><span><b>发现星城</b><em>SELECT A DESTINATION</em></span><button class="tour-state" id="tour-stop" hidden>■　停止漫游</button><span class="catalog-no">01 — 05</span></div>
+  <div class="destinations">
+   <button class="destination selected" data-dest="overview"><span class="dest-art art-overview">◎</span><span class="dest-copy"><small>01 / OBSERVATORY</small><strong>星城全景</strong><span>轨道上的第一眼</span></span><span class="dest-arrow">↗</span></button>
+   <button class="destination" data-dest="garden"><span class="dest-art art-garden">♧</span><span class="dest-copy"><small>02 / BIOSPHERE</small><strong>穹顶花园</strong><span>向星海生长的绿洲</span></span><span class="dest-arrow">↗</span></button>
+   <button class="destination" data-dest="core"><span class="dest-art art-core">♜</span><span class="dest-copy"><small>03 / THE NEXUS</small><strong>中央枢纽</strong><span>城市的脉动与交汇</span></span><span class="dest-arrow">↗</span></button>
+   <button class="destination" data-dest="port"><span class="dest-art art-port">⌁</span><span class="dest-copy"><small>04 / STARPORT</small><strong>远航星港</strong><span>下一次出发的地方</span></span><span class="dest-arrow">↗</span></button>
+   <button class="destination" data-dest="habitat"><span class="dest-art art-habitat">▥</span><span class="dest-copy"><small>05 / RESIDENTIAL</small><strong>晨光居住环</strong><span>万家灯火，星际日常</span></span><span class="dest-arrow">↗</span></button>
+  </div>
+ </section>
+</main>
+<footer class="bottombar"><div class="controls-hint"><kbd>拖动</kbd> 环顾 <i></i><kbd>W A S D</kbd> 飞行 <i></i><kbd>Q / E</kbd> 升降 <i></i><kbd>Shift</kbd> 加速 <i></i><kbd>滚轮</kbd> 前进 / 后退</div><div class="view-tools"><button id="home" title="回到全景 [H]">⌂ <span>全景</span></button><button id="clean" title="隐藏界面 [Tab]">⛶ <span>纯净视野</span></button><button id="pause" title="暂停视觉模拟 [P]">Ⅱ <span>暂停</span></button><button id="quality" title="切换渲染清晰度">HD</button><span id="clock">--:-- UTC</span></div></footer>
+<button id="restore-ui" hidden>显示界面 · Tab</button>
+<div id="toast" role="status"></div>
+<div id="loading"><div class="load-orbit"></div><strong>正在抵达雾岬轨道</strong><span id="load-status">构建星球与城市</span></div>
+<div class="touch-controls" aria-label="触屏飞行控制"><div id="joystick"><span></span></div><div class="touch-lift"><button id="lift-up" aria-label="上升">↑</button><button id="lift-down" aria-label="下降">↓</button></div></div>
+<dialog id="info"><button class="close" id="info-close" aria-label="关闭">×</button><span class="eyebrow">WORLD ARCHIVE / 007</span><h2>雾岬轨道城</h2><p class="lead">一颗蓝色行星之上，一处面向未知的共同居所。</p><p>环形主甲板连接中央枢纽、穹顶花园、远航星港与晨光居住环。城市拥有分层结构、循环交通与多处观景航点，你可以随时接管飞行，自由探索。</p><div class="archive-grid"><div><small>行星</small><b>澜星 / LANTHE</b></div><div><small>城市直径 · 场景尺度</small><b>约 3.4 km</b></div><div><small>轨道高度 · 世界设定</small><b>420 km</b></div><div><small>运行方式</small><b>本地 WebGL 2 实时渲染</b></div></div><h3>一个可继续生长的起点</h3><p>场景是原创程序化 3D 原型，城市交通属于视觉模拟。账号与版本状态来自本机 WRP 个人节点。当前未实现多人位置同步、建筑内景、轨道力学、AI 居民或生产级分布式运行。</p><a class="text-link" href="/">查看 WRP 运行控制台 ↗</a><a class="text-link" href="http://127.0.0.1:__OTHER__/orbit/" target="_blank" rel="noopener">以另一端节点进入 ↗</a></dialog>
+<dialog id="help"><button class="close" id="help-close" aria-label="关闭">×</button><span class="eyebrow">FLIGHT MANUAL</span><h2>自由探索，无需下载</h2><p>点击底部目的地，飞船会平滑前往观景点。漫游会依次探访所有区域。任何方向操作都会接管飞行。</p><ul><li>按住鼠标左键拖动，环顾四周</li><li>W / S 前后飞行，A / D 横向移动</li><li>Q 下降，E 上升，Shift 加速</li><li>滚轮前后推进，H 回到全景</li><li>Tab 隐藏界面，P 暂停视觉模拟</li><li>触屏拖动画面转向，左下摇杆移动，右侧箭头升降</li></ul><p>自由飞行尚未加入碰撞约束，可以穿行城市结构。按 H 或点「全景」可随时回到安全观景点。暂停仅作用于本页的视觉模拟，不影响 WRP 节点。</p></dialog>
+<script type="module" src="/orbit/scene.js"></script>
+</body></html>

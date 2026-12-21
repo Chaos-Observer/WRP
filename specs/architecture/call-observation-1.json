@@ -1,0 +1,483 @@
+{
+  "schema": "wrp-logical-observation-vectors/1",
+  "contract": "wrp-call-observation/1-candidate",
+  "status": "candidate",
+  "scope": "logical views only, proof references are untrusted fixture labels",
+  "operation_fields": [
+    "profile",
+    "domain",
+    "subject",
+    "stream",
+    "key",
+    "body_ref"
+  ],
+  "statuses": [
+    "locally_prepared",
+    "request_refused",
+    "accepted",
+    "decided",
+    "installed",
+    "fulfilled",
+    "rejected",
+    "unknown"
+  ],
+  "retry_actions": [
+    "none",
+    "same_request",
+    "query_original",
+    "wait",
+    "refresh_context"
+  ],
+  "errors": [
+    "UNSUPPORTED_PROFILE",
+    "REQUIRED_CAPABILITY_MISSING",
+    "UNKNOWN_ROOT",
+    "HISTORY_GAP",
+    "STALE_CONFIG",
+    "STALE_AUTH",
+    "KEY_CONFLICT",
+    "VERSION_CONFLICT",
+    "NO_QUORUM",
+    "STORAGE_FULL",
+    "RATE_LIMITED",
+    "PROOF_UNAVAILABLE",
+    "CONTENT_UNAVAILABLE",
+    "CONFLICTING_FINALITY",
+    "DEADLINE_EXCEEDED",
+    "TRANSPORT_FAILED",
+    "ACCESS_DENIED"
+  ],
+  "evidence_kinds": [
+    "admission",
+    "decision",
+    "installation",
+    "fulfillment"
+  ],
+  "valid": [
+    {
+      "id": "local",
+      "value": {
+        "contract": "wrp-call-observation/1-candidate",
+        "operation": {
+          "profile": "example-profile/1",
+          "domain": "example-domain",
+          "subject": "example-person",
+          "stream": "inventory",
+          "key": "operation-0001",
+          "body_ref": "example-original-body"
+        },
+        "status": "locally_prepared",
+        "retry": "same_request",
+        "error": null,
+        "evidence": [],
+        "rejection_scope": null
+      }
+    },
+    {
+      "id": "request-refused-without-finality",
+      "value": {
+        "contract": "wrp-call-observation/1-candidate",
+        "operation": {
+          "profile": "example-profile/1",
+          "domain": "example-domain",
+          "subject": "example-person",
+          "stream": "inventory",
+          "key": "operation-0001",
+          "body_ref": "example-original-body"
+        },
+        "status": "request_refused",
+        "retry": "query_original",
+        "error": {
+          "code": "TRANSPORT_FAILED",
+          "retry_after_ms": null
+        },
+        "rejection_scope": "request",
+        "evidence": []
+      }
+    },
+    {
+      "id": "accepted",
+      "value": {
+        "contract": "wrp-call-observation/1-candidate",
+        "operation": {
+          "profile": "example-profile/1",
+          "domain": "example-domain",
+          "subject": "example-person",
+          "stream": "inventory",
+          "key": "operation-0001",
+          "body_ref": "example-original-body"
+        },
+        "status": "accepted",
+        "retry": "query_original",
+        "error": null,
+        "evidence": [
+          {
+            "kind": "admission",
+            "ref": "receipt-1",
+            "operation": {
+              "profile": "example-profile/1",
+              "domain": "example-domain",
+              "subject": "example-person",
+              "stream": "inventory",
+              "key": "operation-0001",
+              "body_ref": "example-original-body"
+            },
+            "position": null,
+            "decision_ref": null,
+            "node": "node-a",
+            "outcome": null,
+            "proof_family": "domain-cft/1",
+            "root_ref": "root-domain-A"
+          }
+        ],
+        "rejection_scope": null
+      }
+    },
+    {
+      "id": "decision",
+      "value": {
+        "contract": "wrp-call-observation/1-candidate",
+        "operation": {
+          "profile": "example-profile/1",
+          "domain": "example-domain",
+          "subject": "example-person",
+          "stream": "inventory",
+          "key": "operation-0001",
+          "body_ref": "example-original-body"
+        },
+        "status": "decided",
+        "retry": "none",
+        "error": null,
+        "evidence": [
+          {
+            "kind": "decision",
+            "ref": "decision-1",
+            "operation": {
+              "profile": "example-profile/1",
+              "domain": "example-domain",
+              "subject": "example-person",
+              "stream": "inventory",
+              "key": "operation-0001",
+              "body_ref": "example-original-body"
+            },
+            "position": 3,
+            "decision_ref": null,
+            "node": null,
+            "outcome": "committed",
+            "proof_family": "domain-cft/1",
+            "root_ref": "root-domain-A"
+          }
+        ],
+        "rejection_scope": null
+      }
+    },
+    {
+      "id": "installed",
+      "value": {
+        "contract": "wrp-call-observation/1-candidate",
+        "operation": {
+          "profile": "example-profile/1",
+          "domain": "example-domain",
+          "subject": "example-person",
+          "stream": "inventory",
+          "key": "operation-0001",
+          "body_ref": "example-original-body"
+        },
+        "status": "installed",
+        "retry": "none",
+        "error": null,
+        "evidence": [
+          {
+            "kind": "decision",
+            "ref": "decision-1",
+            "operation": {
+              "profile": "example-profile/1",
+              "domain": "example-domain",
+              "subject": "example-person",
+              "stream": "inventory",
+              "key": "operation-0001",
+              "body_ref": "example-original-body"
+            },
+            "position": 3,
+            "decision_ref": null,
+            "node": null,
+            "outcome": "committed",
+            "proof_family": "domain-cft/1",
+            "root_ref": "root-domain-A"
+          },
+          {
+            "kind": "installation",
+            "ref": "install-1",
+            "operation": {
+              "profile": "example-profile/1",
+              "domain": "example-domain",
+              "subject": "example-person",
+              "stream": "inventory",
+              "key": "operation-0001",
+              "body_ref": "example-original-body"
+            },
+            "position": 3,
+            "decision_ref": "decision-1",
+            "node": "node-a",
+            "outcome": null,
+            "proof_family": "domain-cft/1",
+            "root_ref": "root-domain-A"
+          }
+        ],
+        "rejection_scope": null
+      }
+    },
+    {
+      "id": "fulfilled",
+      "value": {
+        "contract": "wrp-call-observation/1-candidate",
+        "operation": {
+          "profile": "example-profile/1",
+          "domain": "example-domain",
+          "subject": "example-person",
+          "stream": "inventory",
+          "key": "operation-0001",
+          "body_ref": "example-original-body"
+        },
+        "status": "fulfilled",
+        "retry": "none",
+        "error": null,
+        "evidence": [
+          {
+            "kind": "decision",
+            "ref": "decision-1",
+            "operation": {
+              "profile": "example-profile/1",
+              "domain": "example-domain",
+              "subject": "example-person",
+              "stream": "inventory",
+              "key": "operation-0001",
+              "body_ref": "example-original-body"
+            },
+            "position": 3,
+            "decision_ref": null,
+            "node": null,
+            "outcome": "committed",
+            "proof_family": "domain-cft/1",
+            "root_ref": "root-domain-A"
+          },
+          {
+            "kind": "fulfillment",
+            "ref": "execution-1",
+            "operation": {
+              "profile": "example-profile/1",
+              "domain": "example-domain",
+              "subject": "example-person",
+              "stream": "inventory",
+              "key": "operation-0001",
+              "body_ref": "example-original-body"
+            },
+            "position": 3,
+            "decision_ref": "decision-1",
+            "node": "executor-a",
+            "outcome": null,
+            "proof_family": "executor/1",
+            "root_ref": "root-executor-A"
+          }
+        ],
+        "rejection_scope": null
+      }
+    },
+    {
+      "id": "fulfilled-with-install",
+      "value": {
+        "contract": "wrp-call-observation/1-candidate",
+        "operation": {
+          "profile": "example-profile/1",
+          "domain": "example-domain",
+          "subject": "example-person",
+          "stream": "inventory",
+          "key": "operation-0001",
+          "body_ref": "example-original-body"
+        },
+        "status": "fulfilled",
+        "retry": "none",
+        "error": null,
+        "evidence": [
+          {
+            "kind": "decision",
+            "ref": "decision-1",
+            "operation": {
+              "profile": "example-profile/1",
+              "domain": "example-domain",
+              "subject": "example-person",
+              "stream": "inventory",
+              "key": "operation-0001",
+              "body_ref": "example-original-body"
+            },
+            "position": 3,
+            "decision_ref": null,
+            "node": null,
+            "outcome": "committed",
+            "proof_family": "domain-cft/1",
+            "root_ref": "root-domain-A"
+          },
+          {
+            "kind": "installation",
+            "ref": "install-1",
+            "operation": {
+              "profile": "example-profile/1",
+              "domain": "example-domain",
+              "subject": "example-person",
+              "stream": "inventory",
+              "key": "operation-0001",
+              "body_ref": "example-original-body"
+            },
+            "position": 3,
+            "decision_ref": "decision-1",
+            "node": "node-a",
+            "outcome": null,
+            "proof_family": "domain-cft/1",
+            "root_ref": "root-domain-A"
+          },
+          {
+            "kind": "fulfillment",
+            "ref": "execution-1",
+            "operation": {
+              "profile": "example-profile/1",
+              "domain": "example-domain",
+              "subject": "example-person",
+              "stream": "inventory",
+              "key": "operation-0001",
+              "body_ref": "example-original-body"
+            },
+            "position": 3,
+            "decision_ref": "decision-1",
+            "node": "executor-a",
+            "outcome": null,
+            "proof_family": "executor/1",
+            "root_ref": "root-executor-A"
+          }
+        ],
+        "rejection_scope": null
+      }
+    },
+    {
+      "id": "preflight-rejection",
+      "value": {
+        "contract": "wrp-call-observation/1-candidate",
+        "operation": {
+          "profile": "example-profile/1",
+          "domain": "example-domain",
+          "subject": "example-person",
+          "stream": "inventory",
+          "key": "operation-0001",
+          "body_ref": "example-original-body"
+        },
+        "status": "request_refused",
+        "retry": "query_original",
+        "error": {
+          "code": "RATE_LIMITED",
+          "retry_after_ms": 100
+        },
+        "evidence": [],
+        "rejection_scope": "request"
+      }
+    },
+    {
+      "id": "ordered-rejection",
+      "value": {
+        "contract": "wrp-call-observation/1-candidate",
+        "operation": {
+          "profile": "example-profile/1",
+          "domain": "example-domain",
+          "subject": "example-person",
+          "stream": "inventory",
+          "key": "operation-0001",
+          "body_ref": "example-original-body"
+        },
+        "status": "rejected",
+        "retry": "none",
+        "error": {
+          "code": "VERSION_CONFLICT",
+          "retry_after_ms": null
+        },
+        "evidence": [
+          {
+            "kind": "decision",
+            "ref": "rejection-1",
+            "operation": {
+              "profile": "example-profile/1",
+              "domain": "example-domain",
+              "subject": "example-person",
+              "stream": "inventory",
+              "key": "operation-0001",
+              "body_ref": "example-original-body"
+            },
+            "position": 4,
+            "decision_ref": null,
+            "node": null,
+            "outcome": "rejected",
+            "proof_family": "domain-cft/1",
+            "root_ref": "root-domain-A"
+          }
+        ],
+        "rejection_scope": "ordered"
+      }
+    },
+    {
+      "id": "unknown",
+      "value": {
+        "contract": "wrp-call-observation/1-candidate",
+        "operation": {
+          "profile": "example-profile/1",
+          "domain": "example-domain",
+          "subject": "example-person",
+          "stream": "inventory",
+          "key": "operation-0001",
+          "body_ref": "example-original-body"
+        },
+        "status": "unknown",
+        "retry": "query_original",
+        "error": {
+          "code": "TRANSPORT_FAILED",
+          "retry_after_ms": null
+        },
+        "evidence": [],
+        "rejection_scope": null
+      }
+    }
+  ],
+  "notes": "request_refused is a request or route observation with no claim that the operation is absent. Re-submit only the identical bytes or query the original key. rejected requires ordered decision evidence.",
+  "proof_families": [
+    "domain-cft/1",
+    "executor/1"
+  ],
+  "decision_reference_vectors": [
+    {
+      "id": "same-decision-different-proof-locators",
+      "semantic": {
+        "profile": "example-profile/1",
+        "domain": "example-domain",
+        "history_id": "history-A",
+        "config_ref": "config-2",
+        "position": 3,
+        "operation_ref": "34689d1b756214a2d26ea2e39efa89cb48ef8a99b9cc2d86ab89dd7b6b85dac3",
+        "outcome": "committed",
+        "effect_ref": "effect-1",
+        "state_root": "state-3",
+        "rules_ref": "rules-9"
+      },
+      "proof_locators": [
+        "decision-certificate-a",
+        "decision-certificate-b"
+      ],
+      "proof_sets": [
+        [
+          "vote-a",
+          "vote-b"
+        ],
+        [
+          "vote-b",
+          "vote-c"
+        ]
+      ],
+      "expected_reference": "28c20c980133b1fc07daaaee08e272990df69e319caad56e63a4b6239f1c9a0e"
+    }
+  ]
+}

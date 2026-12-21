@@ -1,0 +1,745 @@
+{
+  "document": "wrp-release-design",
+  "revision": 3,
+  "status": "design-candidate",
+  "last_reviewed": "2026-12-21",
+  "normative_status": "candidate-design; not a frozen public wire profile",
+  "baseline": [
+    "docs/project/WRP-v1-complete-design.md",
+    "docs/project/v1-runtime-implementation-status.md",
+    "docs/project/release-design/README.md"
+  ],
+  "readiness_rule": "Design readiness does not imply implementation, public-network reachability, independent operators, or release authorization.",
+  "evidence_levels": [
+    "D",
+    "C",
+    "U",
+    "P",
+    "H",
+    "G",
+    "O"
+  ],
+  "status_vocabulary": [
+    "candidate",
+    "specified",
+    "implemented_unverified",
+    "verified_scoped",
+    "blocked_external",
+    "deferred"
+  ],
+  "requirements": [
+    {
+      "id": "SYS-001",
+      "scope": "architecture",
+      "contract": "One WRP network supports independently operated domains and replaceable portal and directories.",
+      "depends_on": [],
+      "independent_root": true,
+      "owner_component": "wrp-node; domain profiles",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "verified_scoped",
+      "evidence": [
+        "docs/project/first-distributed-design.md",
+        "docs/project/v1-runtime-implementation-status.md",
+        "docs/project/project-review-20261221.md",
+        "docs/project/release-design/README.md",
+        "docs/project/real-machine-validation-and-observability-v1.md",
+        "specs/validation/real-machine-run-v1.json",
+        "tools/collect_real_machine_preflight.ps1"
+      ],
+      "blocking_reason": "Current services use static trusted CFT groups and do not constitute a public independent-operator mesh.",
+      "acceptance_scenarios": [
+        "AC-PORTAL-OFFLINE",
+        "AC-OPERATOR-EXIT"
+      ],
+      "next_action": "Keep portal and domain authority separately configured, preserve the offline portal boundary, and validate service profiles against independent clients."
+    },
+    {
+      "id": "WIRE-001",
+      "scope": "protocol",
+      "contract": "Every interoperable record has frozen deterministic bytes, signature scope, bounds, errors and cross-language vectors.",
+      "depends_on": [
+        "SYS-001"
+      ],
+      "owner_component": "wrp-protocol",
+      "design_status": "candidate",
+      "implementation_status": "implemented_unverified",
+      "test_status": "verified_scoped",
+      "evidence": [
+        "specs/p2p/",
+        "docs/project/architecture/freeze.md"
+      ],
+      "blocking_reason": "Selected peer-advertisement, transfer-receipt, content-manifest and asset families have vectors. Unified identity, authorization, world and all asset records are not frozen across implementations.",
+      "acceptance_scenarios": [
+        "AC-WIRE-CROSS-IMPL",
+        "AC-INVALID-BOUNDS"
+      ],
+      "next_action": "Define an independent versioned schema and golden/negative vectors for each record family."
+    },
+    {
+      "id": "AUTH-001",
+      "scope": "identity",
+      "contract": "One stable self-controlled account reference spans worlds with devices, control epochs and explicit recovery.",
+      "depends_on": [
+        "WIRE-001"
+      ],
+      "owner_component": "wrp-core::account; wrp-node",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "verified_scoped",
+      "evidence": [
+        "docs/project/identity-recovery-v1.md",
+        "docs/project/v1-runtime-implementation-status.md",
+        "docs/project/account-region-v1.md",
+        "crates/wrp-replication/src/account_region.rs",
+        "crates/wrp-replication/src/account_region/tests.rs",
+        "crates/wrp-node/src/account_region.rs",
+        "crates/wrp-node/tests/account_region.rs",
+        "crates/wrp-node/src/account_client.rs",
+        "crates/wrp-node/src/bin/wrp-account-client.rs",
+        "crates/wrp-node/src/bin/wrp-account-replica.rs",
+        "crates/wrp-node/src/bin/wrp-account-companion.rs",
+        "tools/verify_account_region.py",
+        "artifacts/account-region-process-20261221-v1/verification.json"
+      ],
+      "blocking_reason": "The account/region adapter and companion are verified in a single fixed trusted voter group. Cross-service admission, portable device enrollment, global freshness and independent-operator federation remain open.",
+      "acceptance_scenarios": [
+        "AC-ACCOUNT-MULTIDEVICE",
+        "AC-ACCOUNT-RECOVERY",
+        "AC-CONTROL-EPOCH"
+      ],
+      "next_action": "Bind account and device proofs to world, asset and social service admission, then freeze exchange vectors and extend verification beyond the Pelagos profile."
+    },
+    {
+      "id": "AUTH-002",
+      "scope": "authorization",
+      "contract": "Delegations bind target domain, operation key, ancestry, budgets and revocation semantics.",
+      "depends_on": [
+        "AUTH-001",
+        "WIRE-001"
+      ],
+      "owner_component": "wrp-core::agent; wrp-node",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "verified_scoped",
+      "evidence": [
+        "docs/project/ai-agent-delegation-v1.md",
+        "docs/project/v1-runtime-implementation-status.md"
+      ],
+      "blocking_reason": "No complete trusted execution chain or all-service authorization integration.",
+      "acceptance_scenarios": [
+        "AC-AI-REVOKE",
+        "AC-AI-BUDGET",
+        "AC-AI-PROMPT-INJECTION"
+      ],
+      "next_action": "Integrate bounded sandbox tool execution, durable receipts and service-side authorization."
+    },
+    {
+      "id": "WRITE-001",
+      "scope": "replication",
+      "contract": "Concurrent strict writes produce one deterministic history with durable same-key recovery.",
+      "depends_on": [
+        "WIRE-001"
+      ],
+      "owner_component": "wrp-replication",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "verified_scoped",
+      "evidence": [
+        "docs/project/distributed-write-semantics-v1.md",
+        "docs/project/v1-runtime-implementation-status.md"
+      ],
+      "blocking_reason": "Evidence belongs to fixed-membership trusted crash-fault profiles.",
+      "acceptance_scenarios": [
+        "AC-SAME-KEY",
+        "AC-LOST-ACK",
+        "AC-MINORITY",
+        "AC-OLD-LEADER"
+      ],
+      "next_action": "Exercise a frozen end-to-end interface over independent physical nodes and record quorum/unknown semantics."
+    },
+    {
+      "id": "WRITE-002",
+      "scope": "membership",
+      "contract": "Member changes preserve old/new quorum overlap and old members cannot regain write authority.",
+      "depends_on": [
+        "WRITE-001"
+      ],
+      "owner_component": "wrp-replication",
+      "design_status": "specified",
+      "implementation_status": "candidate",
+      "test_status": "candidate",
+      "evidence": [
+        "docs/project/membership-transition-v1.md"
+      ],
+      "blocking_reason": "Dynamic membership and operator lifecycle are not implemented for public operation.",
+      "acceptance_scenarios": [
+        "AC-MEMBER-JOINT-CONSENSUS",
+        "AC-REVOKED-VOTER-RETURN"
+      ],
+      "next_action": "Implement learner catch-up, joint transition, revocation and interrupted-activation recovery."
+    },
+    {
+      "id": "STORE-001",
+      "scope": "persistence",
+      "contract": "State, decision, dedup, authorization epochs, unresolved transfers and outbox are atomically recoverable.",
+      "depends_on": [
+        "WRITE-001"
+      ],
+      "owner_component": "wrp-store; wrp-replication",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "verified_scoped",
+      "evidence": [
+        "docs/project/release-design/operations-evolution.md",
+        "docs/project/v1-runtime-implementation-status.md"
+      ],
+      "blocking_reason": "Archive lifecycle, full backup/restore and disk-exhaustion runbooks need a common candidate evidence set.",
+      "acceptance_scenarios": [
+        "AC-DISK-FULL",
+        "AC-POWER-LOSS",
+        "AC-COLD-RESTORE",
+        "AC-ROLLBACK-REJECT"
+      ],
+      "next_action": "Add cold restore and forced storage-failure scenarios to the release runner."
+    },
+    {
+      "id": "NET-001",
+      "scope": "network",
+      "contract": "Cross-network access uses globally routable IPv6 unicast with authenticated dual-stack and explicit path policy.",
+      "depends_on": [
+        "WIRE-001"
+      ],
+      "owner_component": "wrp-transport-quic; wrp-node",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "blocked_external",
+      "evidence": [
+        "docs/project/global-p2p-network-v1.md",
+        "docs/project/release-design/global-deployment.md",
+        "docs/project/release-design/ipv6-preflight.md",
+        "tools/check_public_ipv6.ps1",
+        "docs/project/real-machine-validation-and-observability-v1.md",
+        "specs/validation/real-machine-run-v1.json",
+        "tools/collect_real_machine_preflight.ps1"
+      ],
+      "blocking_reason": "The current workstation has no global IPv6 address or default IPv6 route. Another test network must supply routes and reachability.",
+      "acceptance_scenarios": [
+        "AC-GLOBAL-IPV6",
+        "AC-IPV4-FALLBACK",
+        "AC-UDP-BLOCK",
+        "AC-PATH-CHANGE"
+      ],
+      "next_action": "Run the read-only preflight and prepared N2 procedure on machines and networks with global IPv6 and a verified return route."
+    },
+    {
+      "id": "NET-002",
+      "scope": "network",
+      "contract": "Signed discovery supplies bounded candidate routes and grants no business authority.",
+      "depends_on": [
+        "NET-001",
+        "AUTH-001"
+      ],
+      "owner_component": "wrp-node; directory adapter",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "candidate",
+      "evidence": [
+        "docs/project/global-p2p-network-v1.md",
+        "specs/p2p/"
+      ],
+      "blocking_reason": "Revocation propagation, Sybil resistance and transport-bound enrollment are not public-ready.",
+      "acceptance_scenarios": [
+        "AC-DISCOVERY-POISON",
+        "AC-PRIVATE-INVITE-REVOKE",
+        "AC-BOOTSTRAP-OFFLINE"
+      ],
+      "next_action": "Specify route-record wire profile, admission policy, expiry and revocation proof."
+    },
+    {
+      "id": "NET-003",
+      "scope": "network",
+      "contract": "Relays preserve endpoint application identity, enforce quotas and declare metadata exposure.",
+      "depends_on": [
+        "NET-001"
+      ],
+      "owner_component": "transport adapter",
+      "design_status": "specified",
+      "implementation_status": "candidate",
+      "test_status": "candidate",
+      "evidence": [
+        "docs/project/global-p2p-network-v1.md"
+      ],
+      "blocking_reason": "No production relay policy, implementation or multi-network evidence.",
+      "acceptance_scenarios": [
+        "AC-RELAY-FAILOVER",
+        "AC-RELAY-ABUSE",
+        "AC-RELAY-UNKNOWN-OP"
+      ],
+      "next_action": "Select and threat-review a mature relay adapter and run direct/relay differential traces."
+    },
+    {
+      "id": "ASSET-001",
+      "scope": "assets",
+      "contract": "Unique assets and measurable balances use bounded deterministic IDs, state and ownership invariants.",
+      "depends_on": [
+        "AUTH-001",
+        "WRITE-001"
+      ],
+      "owner_component": "wrp-core::asset_instance; wrp-replication",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "verified_scoped",
+      "evidence": [
+        "docs/project/asset-object-world-interactions-v1.md",
+        "docs/project/v1-runtime-implementation-status.md"
+      ],
+      "blocking_reason": "Ownership-independent location, authenticated account binding and all-service composition remain incomplete.",
+      "acceptance_scenarios": [
+        "AC-UNIQUE-PICKUP",
+        "AC-CONTAINER-CYCLE",
+        "AC-ASSET-RESTORE",
+        "AC-RESOURCE-CONSERVATION"
+      ],
+      "next_action": "Connect stable account admission to item, inventory, world and replicated asset applications."
+    },
+    {
+      "id": "ASSET-002",
+      "scope": "assets",
+      "contract": "Personal asset library is an authorized verifiable projection over domain-issued rights.",
+      "depends_on": [
+        "ASSET-001",
+        "AUTH-001"
+      ],
+      "owner_component": "wrp-node; asset client/SDK",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "candidate",
+      "evidence": [
+        "docs/project/release-design/applications.md"
+      ],
+      "blocking_reason": "There is no complete federated index, revocation-aware import or user-facing proof verification flow.",
+      "acceptance_scenarios": [
+        "AC-PORTABLE-ASSET-INDEX",
+        "AC-REVOKED-ASSET-ISSUER"
+      ],
+      "next_action": "Define index evidence, freshness and item status UI before connecting domains."
+    },
+    {
+      "id": "TRANSFER-001",
+      "scope": "federation",
+      "contract": "Cross-domain transfer uses target prepare and one unique source export-or-abort finality.",
+      "depends_on": [
+        "ASSET-001",
+        "WRITE-001"
+      ],
+      "owner_component": "wrp-replication; domain adapters",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "verified_scoped",
+      "evidence": [
+        "docs/project/architecture/state.md",
+        "docs/project/release-design/core-contracts.md",
+        "docs/project/rust-transfer-coordinator.md",
+        "crates/wrp-protocol/src/transfer_proof.rs",
+        "crates/wrp-core/src/transfer.rs",
+        "crates/wrp-replication/src/transfers.rs",
+        "crates/wrp-replication/src/foundation_cluster_tests.rs",
+        "artifacts/release-design-20261221-transfer-verified/",
+        "specs/transfers/receipt-v1-vectors.json",
+        "tools/verify_transfer_receipt_v1.mjs"
+      ],
+      "blocking_reason": "The internal deterministic coordinator and candidate signed receipt profile are verified on three same-host IPv6 loopback voters. Persistent enrollment/revocation, external checkpoint authentication, inventory/capacity atomicity, crash-at-each-boundary multi-domain orchestration and public interoperation remain incomplete.",
+      "acceptance_scenarios": [
+        "AC-TRANSFER-EVERY-CRASH",
+        "AC-TRANSFER-SOURCE-PARTITION",
+        "AC-TRANSFER-REPLAY"
+      ],
+      "next_action": "Integrate a host-verified proof adapter and transactional inventory/capacity boundary, then fault-inject source and target groups across process restart."
+    },
+    {
+      "id": "SOCIAL-001",
+      "scope": "social",
+      "contract": "Relationship, consent, block, membership, room role and delivery state are independent scopes.",
+      "depends_on": [
+        "AUTH-001",
+        "WIRE-001"
+      ],
+      "owner_component": "wrp-social; wrp-social-store",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "verified_scoped",
+      "evidence": [
+        "docs/project/social-and-messaging-v1.md",
+        "docs/project/rust-social-service-design.md"
+      ],
+      "blocking_reason": "Current replicated service and synthetic-message tests are not a public account-integrated social network. Account admission and independent-operator federation remain incomplete.",
+      "acceptance_scenarios": [
+        "AC-BLOCK-BEFORE-DELIVERY",
+        "AC-COMMUNITY-ROLE-REVOKE"
+      ],
+      "next_action": "Bind stable account/device proofs to replicated social commands and route."
+    },
+    {
+      "id": "IM-001",
+      "scope": "messaging",
+      "contract": "Production private/group messages use an audited MLS-compatible application profile.",
+      "depends_on": [
+        "AUTH-001",
+        "SOCIAL-001"
+      ],
+      "owner_component": "wrp-social; client crypto adapter",
+      "design_status": "specified",
+      "implementation_status": "candidate",
+      "test_status": "candidate",
+      "evidence": [
+        "docs/project/social-e2ee-v1.md",
+        "docs/project/release-design/applications.md"
+      ],
+      "blocking_reason": "No integrated MLS library/profile, durable multi-device group state or release interoperability evidence.",
+      "acceptance_scenarios": [
+        "AC-MLS-ADD-REMOVE",
+        "AC-MLS-OFFLINE-REDELIVERY",
+        "AC-MLS-DEVICE-RECOVERY",
+        "AC-MLS-INTEROP"
+      ],
+      "next_action": "Evaluate maintained MLS libraries and freeze credential, persistence, device and wire profiles."
+    },
+    {
+      "id": "AI-001",
+      "scope": "ai",
+      "contract": "AI models propose; bounded authorized Rust execution records and decides tool effects under parent delegation.",
+      "depends_on": [
+        "AUTH-002",
+        "WRITE-001",
+        "ASSET-001"
+      ],
+      "owner_component": "wrp-core::agent; executor adapter",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "verified_scoped",
+      "evidence": [
+        "docs/project/ai-agent-delegation-v1.md",
+        "docs/project/v1-runtime-implementation-status.md"
+      ],
+      "blocking_reason": "Task state is not the complete executor, tool sandbox and service-recovery path.",
+      "acceptance_scenarios": [
+        "AC-AI-TOOL-REPLAY",
+        "AC-AI-PARENT-REVOKE",
+        "AC-AI-HUMAN-CONFIRM"
+      ],
+      "next_action": "Implement durable call receipts and enforce all tool actions through public service interfaces."
+    },
+    {
+      "id": "CONTENT-001",
+      "scope": "content",
+      "contract": "World/code/assets are immutable manifest-addressed versions with license, provenance and bounded execution declarations.",
+      "depends_on": [
+        "WIRE-001"
+      ],
+      "owner_component": "content adapter; client",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "verified_scoped",
+      "evidence": [
+        "docs/project/content-manifest-v1.md",
+        "crates/wrp-protocol/src/content.rs",
+        "crates/wrp-protocol/examples/content_manifest_vector.rs",
+        "specs/content/manifest-v1-vectors.json",
+        "tools/verify_content_manifest_v1.mjs",
+        "docs/project/playable-worlds-v1.md",
+        "docs/project/release-design/applications.md"
+      ],
+      "blocking_reason": "内容清单完整性已实现并有独立向量验证。完整内容分发、发布者身份、许可真实性、资源解析器沙箱与生产导入流程仍未集成。",
+      "acceptance_scenarios": [
+        "AC-CONTENT-DIGEST",
+        "AC-CONTENT-OVERBUDGET",
+        "AC-PORTAL-INDEPENDENT-LOAD"
+      ],
+      "next_action": "将清单摘要绑定到发布者签名和受限导入服务，加入资源解析器沙箱与可撤销分发元数据。"
+    },
+    {
+      "id": "WORLD-001",
+      "scope": "world",
+      "contract": "Shared 3D world client renders but does not decide assets, authoritative collisions or durable region state.",
+      "depends_on": [
+        "ASSET-001",
+        "WRITE-001",
+        "CONTENT-001"
+      ],
+      "owner_component": "wrp-world; world client",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "verified_scoped",
+      "evidence": [
+        "docs/project/playable-worlds-v1.md",
+        "docs/project/rust-world-alpha-status.md"
+      ],
+      "blocking_reason": "Existing Helios and Alpine are constrained procedural scenarios, not full planet/city, region handoff and public world runtime.",
+      "acceptance_scenarios": [
+        "AC-WORLD-CONTENDED-PICKUP",
+        "AC-WORLD-REGION-HANDOFF",
+        "AC-WORLD-REJOIN"
+      ],
+      "next_action": "Integrate authoritative unique-instance interactions into a shared replicated playable world."
+    },
+    {
+      "id": "WORLD-002",
+      "scope": "procedural",
+      "contract": "Fixed generator version and seed reproduce bounded region content; user deltas survive regeneration.",
+      "depends_on": [
+        "CONTENT-001",
+        "WORLD-001"
+      ],
+      "owner_component": "world generator adapters",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "verified_scoped",
+      "evidence": [
+        "docs/project/playable-worlds-v1.md",
+        "crates/wrp-world/src/pelagos.rs",
+        "crates/wrp-replication/src/pelagos.rs",
+        "crates/wrp-replication/src/foundation_cluster_tests.rs",
+        "crates/wrp-node/src/bin/wrp-pelagos.rs",
+        "crates/wrp-node/tests/pelagos_cli.rs",
+        "specs/content/pelagos-v1.json",
+        "docs/project/pelagos-atoll-v1.md"
+      ],
+      "blocking_reason": "Full deterministic planetary, orbital city, biome, navigation and accessibility generators are not delivered.",
+      "acceptance_scenarios": [
+        "AC-PROC-REPRODUCE",
+        "AC-PROC-DENY-OVERBUDGET",
+        "AC-PROC-USER-DELTA"
+      ],
+      "next_action": "Connect the Pelagos application to authenticated client listeners and test remote admission, capacity and continuous movement."
+    },
+    {
+      "id": "WORLD-003",
+      "scope": "experience",
+      "contract": "Web rendering degrades from WebGPU/WebGL to 2D/text without changing authoritative protocol behavior.",
+      "depends_on": [
+        "WORLD-001"
+      ],
+      "owner_component": "WRP-Platform; TypeScript client",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "verified_scoped",
+      "evidence": [
+        "docs/project/playable-worlds-v1.md",
+        "docs/project/current-acceptance.md"
+      ],
+      "blocking_reason": "Current browser alpha evidence does not include final shared world transactions, full responsive accessibility or all devices.",
+      "acceptance_scenarios": [
+        "AC-WEBGPU-FALLBACK",
+        "AC-ACCESSIBILITY-CORE",
+        "AC-LOW-BANDWIDTH"
+      ],
+      "next_action": "Preserve existing web baseline and add world interaction/weak-device conformance."
+    },
+    {
+      "id": "TWIN-001",
+      "scope": "digital-twin",
+      "contract": "Observation, prediction, recommendation, authorized control and external receipt are distinct events.",
+      "depends_on": [
+        "AUTH-002",
+        "WRITE-001"
+      ],
+      "owner_component": "external adapter",
+      "design_status": "specified",
+      "implementation_status": "candidate",
+      "test_status": "candidate",
+      "evidence": [
+        "docs/project/first-distributed-design.md",
+        "docs/project/release-design/applications.md"
+      ],
+      "blocking_reason": "No public reference device instance; external action cannot provide universal exactly-once guarantees.",
+      "acceptance_scenarios": [
+        "AC-TWIN-SIMULATION-ONLY",
+        "AC-TWIN-UNKNOWN-RECEIPT"
+      ],
+      "next_action": "Implement simulated device conformance package and unsafe real actuator denial cases."
+    },
+    {
+      "id": "OPS-001",
+      "scope": "operations",
+      "contract": "Nodes expose quorum-aware health, capacity and recovery state, and enforce resource ceilings.",
+      "depends_on": [
+        "WRITE-001",
+        "STORE-001"
+      ],
+      "owner_component": "wrp-node; stores",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "candidate",
+      "evidence": [
+        "docs/project/release-design/operations-evolution.md",
+        "docs/project/real-machine-validation-and-observability-v1.md",
+        "specs/validation/real-machine-run-v1.json",
+        "tools/collect_real_machine_preflight.ps1"
+      ],
+      "blocking_reason": "Unified fault-drill and long-soak report does not cover all capacity, archive, disk and rollback paths.",
+      "acceptance_scenarios": [
+        "AC-DISK-FULL",
+        "AC-24H-SOAK",
+        "AC-COLD-RESTORE"
+      ],
+      "next_action": "Implement signed diagnostic bundles, bounded event export, offline verification and the staged real-machine runbook."
+    },
+    {
+      "id": "EVOL-001",
+      "scope": "evolution",
+      "contract": "Wire changes are profile-versioned and activated only after compatible implementation and staged migration evidence.",
+      "depends_on": [
+        "WIRE-001",
+        "STORE-001"
+      ],
+      "owner_component": "protocol governance",
+      "design_status": "specified",
+      "implementation_status": "candidate",
+      "test_status": "candidate",
+      "evidence": [
+        "docs/project/release-design/operations-evolution.md",
+        "docs/project/membership-transition-v1.md"
+      ],
+      "blocking_reason": "Unified freeze, migration tooling, independent review and change governance are incomplete.",
+      "acceptance_scenarios": [
+        "AC-VERSION-CROSS-READ",
+        "AC-UPGRADE-INTERRUPT",
+        "AC-ROLLBACK-HISTORY"
+      ],
+      "next_action": "Adopt a versioned profile registry, lifecycle rules, compatibility vectors and migration runner."
+    },
+    {
+      "id": "SEC-001",
+      "scope": "security",
+      "contract": "Security claims state attacker model, key roles, recovery, resource limits and response actions.",
+      "depends_on": [
+        "AUTH-001",
+        "WRITE-001",
+        "NET-001"
+      ],
+      "owner_component": "all services; release security",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "candidate",
+      "evidence": [
+        "docs/project/release-design/operations-evolution.md",
+        "docs/project/global-p2p-network-v1.md"
+      ],
+      "blocking_reason": "No independent full-stack security review or finished compromised-root/malicious-member procedure.",
+      "acceptance_scenarios": [
+        "AC-KEY-ROTATE",
+        "AC-CA-COMPROMISE",
+        "AC-SSRF-ANNOUNCEMENT",
+        "AC-RESOURCE-FLOOD"
+      ],
+      "next_action": "Conduct threat-led review and convert mitigations into adversarial vectors and operator runbooks."
+    },
+    {
+      "id": "REL-001",
+      "scope": "release",
+      "contract": "Reproducible signed artifacts include source/dependency provenance, SBOM, licenses and recovery documentation.",
+      "depends_on": [
+        "WIRE-001",
+        "OPS-001",
+        "EVOL-001",
+        "SEC-001"
+      ],
+      "owner_component": "release engineering",
+      "design_status": "specified",
+      "implementation_status": "implemented_unverified",
+      "test_status": "candidate",
+      "evidence": [
+        "docs/project/publication.md",
+        "docs/project/release-gap-review-20261221.md",
+        "docs/project/project-review-20261221.md",
+        "docs/project/real-machine-validation-and-observability-v1.md",
+        "specs/validation/real-machine-run-v1.json",
+        "tools/collect_real_machine_preflight.ps1"
+      ],
+      "blocking_reason": "No final release source freeze, public cross-implementation gate, global network report, signed reproducible package or whole-workspace completion.",
+      "acceptance_scenarios": [
+        "AC-REPRO-BUILD",
+        "AC-SIGNATURE-VERIFY",
+        "AC-UPGRADE-RECOVERY",
+        "AC-PORTAL-OFFLINE"
+      ],
+      "next_action": "Assemble signed release pipeline only after applicable protocol, distributed, dependency and real-machine evidence gates have current evidence."
+    }
+  ],
+  "acceptance_scenarios": [
+    "AC-PORTAL-OFFLINE",
+    "AC-OPERATOR-EXIT",
+    "AC-WIRE-CROSS-IMPL",
+    "AC-INVALID-BOUNDS",
+    "AC-ACCOUNT-MULTIDEVICE",
+    "AC-ACCOUNT-RECOVERY",
+    "AC-CONTROL-EPOCH",
+    "AC-AI-REVOKE",
+    "AC-AI-BUDGET",
+    "AC-AI-PROMPT-INJECTION",
+    "AC-SAME-KEY",
+    "AC-LOST-ACK",
+    "AC-MINORITY",
+    "AC-OLD-LEADER",
+    "AC-MEMBER-JOINT-CONSENSUS",
+    "AC-REVOKED-VOTER-RETURN",
+    "AC-DISK-FULL",
+    "AC-POWER-LOSS",
+    "AC-COLD-RESTORE",
+    "AC-ROLLBACK-REJECT",
+    "AC-GLOBAL-IPV6",
+    "AC-IPV4-FALLBACK",
+    "AC-UDP-BLOCK",
+    "AC-PATH-CHANGE",
+    "AC-DISCOVERY-POISON",
+    "AC-PRIVATE-INVITE-REVOKE",
+    "AC-BOOTSTRAP-OFFLINE",
+    "AC-RELAY-FAILOVER",
+    "AC-RELAY-ABUSE",
+    "AC-RELAY-UNKNOWN-OP",
+    "AC-UNIQUE-PICKUP",
+    "AC-CONTAINER-CYCLE",
+    "AC-ASSET-RESTORE",
+    "AC-RESOURCE-CONSERVATION",
+    "AC-PORTABLE-ASSET-INDEX",
+    "AC-REVOKED-ASSET-ISSUER",
+    "AC-TRANSFER-EVERY-CRASH",
+    "AC-TRANSFER-SOURCE-PARTITION",
+    "AC-TRANSFER-REPLAY",
+    "AC-BLOCK-BEFORE-DELIVERY",
+    "AC-COMMUNITY-ROLE-REVOKE",
+    "AC-MLS-ADD-REMOVE",
+    "AC-MLS-OFFLINE-REDELIVERY",
+    "AC-MLS-DEVICE-RECOVERY",
+    "AC-MLS-INTEROP",
+    "AC-AI-TOOL-REPLAY",
+    "AC-AI-PARENT-REVOKE",
+    "AC-AI-HUMAN-CONFIRM",
+    "AC-CONTENT-DIGEST",
+    "AC-CONTENT-OVERBUDGET",
+    "AC-PORTAL-INDEPENDENT-LOAD",
+    "AC-WORLD-CONTENDED-PICKUP",
+    "AC-WORLD-REGION-HANDOFF",
+    "AC-WORLD-REJOIN",
+    "AC-PROC-REPRODUCE",
+    "AC-PROC-DENY-OVERBUDGET",
+    "AC-PROC-USER-DELTA",
+    "AC-WEBGPU-FALLBACK",
+    "AC-ACCESSIBILITY-CORE",
+    "AC-LOW-BANDWIDTH",
+    "AC-TWIN-SIMULATION-ONLY",
+    "AC-TWIN-UNKNOWN-RECEIPT",
+    "AC-24H-SOAK",
+    "AC-VERSION-CROSS-READ",
+    "AC-UPGRADE-INTERRUPT",
+    "AC-ROLLBACK-HISTORY",
+    "AC-KEY-ROTATE",
+    "AC-CA-COMPROMISE",
+    "AC-SSRF-ANNOUNCEMENT",
+    "AC-RESOURCE-FLOOD",
+    "AC-REPRO-BUILD",
+    "AC-SIGNATURE-VERIFY",
+    "AC-UPGRADE-RECOVERY"
+  ]
+}

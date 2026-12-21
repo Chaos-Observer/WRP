@@ -1,0 +1,19 @@
+{
+  "accept": [
+    "00", "17", "1818", "18ff", "190100", "1a00010000", "1b0000000100000000",
+    "1bffffffffffffffff", "3bffffffffffffffff", "83f4f5f6", "63efbbbf", "63e6989f",
+    "a261610162616102", "81818181818181818181818181818100"
+  ],
+  "reject": {
+    "empty": "", "trailing": "0102", "truncated": "1a01",
+    "wideInteger": "1817", "wideNegative": "3900ff", "wideLength": "780161",
+    "wideArray": "9800", "wideMap": "b800", "wideBytes": "5800",
+    "duplicateKey": "a2616101616102", "unordered": "a2616201616102",
+    "integerKey": "a10001", "nonAsciiKey": "a163e6989f00",
+    "indefinite": "9f00ff", "indefiniteText": "7f6161ff", "break": "ff",
+    "reserved": "1c", "tag": "c000", "float": "f93c00", "undefined": "f7",
+    "badUtf8": "62c080", "surrogate": "63eda080", "missingValue": "a16161",
+    "depth17": "8181818181818181818181818181818100",
+    "hugeArray": "9bffffffffffffffff", "hugeBytes": "5bffffffffffffffff"
+  }
+}

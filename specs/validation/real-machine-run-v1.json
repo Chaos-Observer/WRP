@@ -1,0 +1,68 @@
+{
+  "profile": "wrp-real-machine-run/1",
+  "status": "candidate",
+  "purpose": "Collect independently reviewable evidence from real WRP machines without transferring credentials or making the portal authoritative.",
+  "required_files": [
+    "manifest.json",
+    "source-manifest.json",
+    "controller/events.ndjson",
+    "faults.json",
+    "cleanup.json",
+    "checksums.sha256"
+  ],
+  "required_manifest_fields": [
+    "profile",
+    "run_id",
+    "started_utc",
+    "completed_utc",
+    "result",
+    "scope",
+    "network_scope",
+    "source_unchanged",
+    "toolchain",
+    "operating_system",
+    "architecture",
+    "nodes",
+    "faults",
+    "commands",
+    "boundaries",
+    "contains_sensitive_data",
+    "signature"
+  ],
+  "result_values": [
+    "passed",
+    "failed",
+    "blocked_external",
+    "preflight_failed",
+    "inconclusive"
+  ],
+  "scope_values": [
+    "L0",
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "L5"
+  ],
+  "network_scope_values": [
+    "loopback",
+    "private_lan",
+    "global_ipv6",
+    "dual_stack",
+    "relay"
+  ],
+  "privacy_rules": [
+    "never_collect_private_keys",
+    "never_collect_passwords_or_access_tokens",
+    "default_to_payload_digests_and_lengths",
+    "mark_sensitive_bundles_explicitly",
+    "preserve_failed_bundles"
+  ],
+  "release_rules": [
+    "L1_cannot_claim_host_failure_tolerance",
+    "L3_requires_three_independent_physical_hosts",
+    "global_ipv6_requires_two_external_network_paths",
+    "L4_requires_two_network_operators_and_independent_control",
+    "portal_is_never_business_authority"
+  ]
+}

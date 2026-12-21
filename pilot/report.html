@@ -1,0 +1,10 @@
+<div class="pilot"><strong>内测版 0.1.0-alpha.1</strong>　仅本机运行 · 无自动上传　<button id="previewReport">预览并导出运行数据</button> <button id="aggregate">汇总报告</button></div>
+<dialog id="collect"><h2>本地汇总</h2><p>选择收到的 JSON 文件。相同运行编号只计一次。所有数据留在本机。</p>
+<input type="file" id="files" accept=".json" multiple><p>文件无法读取时，可在下方粘贴报告。每份占一行。</p><textarea id="pasteData" rows="4" aria-label="粘贴报告"></textarea><button id="parseText">汇总粘贴内容</button><div id="overview"></div>
+<p>耗时为本机请求处理时间的分桶上界，状态查询包含自动刷新。</p>
+<button id="closeCollect">关闭</button></dialog>
+<dialog id="pilotReport"><h2>本次启动的运行数据</h2>
+<p>包含版本、随机运行编号、运行秒数、各操作成功、拒绝、错误次数及耗时分布。同一台电脑上本次运行的所有账户合并统计。关闭程序后统计清空。</p>
+<p>不含姓名、账户、口令、地址、资产或聊天内容。要参与反馈，请保存 JSON 文件并手动发给邀请人。</p>
+<pre id="reportText"></pre><button id="copy">复制报告</button> <button id="saveReport">保存 JSON</button> <button id="closeReport">取消</button></dialog>
+<script defer src="/metrics.js"></script>

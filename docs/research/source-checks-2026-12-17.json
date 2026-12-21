@@ -1,0 +1,140 @@
+{
+  "checked_on": "2026-12-17",
+  "note": "Access and introductory excerpts, not a compliance or security audit",
+  "sources": [
+    {
+      "name": "QUIC",
+      "url": "https://www.rfc-editor.org/rfc/rfc9000.txt",
+      "final_url": "https://www.rfc-editor.org/rfc/rfc9000.txt",
+      "status": "accessed",
+      "scope": "introductory excerpt only",
+      "excerpt": "Abstract\n\n   This document defines the core of the QUIC transport protocol.  QUIC\n   provides applications with flow-controlled streams for structured\n   communication, low-latency connection establishment, and network path\n   migration.  QUIC includes security measures that ensure\n   confidentiality, integrity, and availability in a range of deployment\n   circumstances.  Accompanying documents describe the integration of\n   TLS for key negotiation, loss detection, and an exemplary congestion\n   control algorithm.\n\nStatus of This Memo\n\n   This is an Internet Standards Track document.\n\n   This document is a product of the Internet Engineering Task Force\n   (IETF).  It represents the consensus of the IETF community.  It has\n   received public review and has been approved for publication by the\n   Internet Engineering Steering Group (IESG).  Further information on\n   Internet Standards is available in Section 2 of RFC 7841.\n\n   Information about the current status of this document, any errata,\n   and how to provide feedback on it may be obtained at\n   https://www.rfc-editor.org/info/rfc9000.\n\nCopyright Notice\n\n   Copyright (c) 2021 IETF Trust and the persons identified as the\n   document authors.  All rights reserved.\n\n   This document is subject to BCP 78 and the IETF Trust's Legal\n   Provisions Relating to IETF Documents\n   (https://trustee.ietf.org/license-info) in effect on the date of\n   publication of this document.  Please review these documents\n   carefully, as they desc"
+    },
+    {
+      "name": "QUIC TLS",
+      "url": "https://www.rfc-editor.org/rfc/rfc9001.txt",
+      "final_url": "https://www.rfc-editor.org/rfc/rfc9001.txt",
+      "status": "accessed",
+      "scope": "introductory excerpt only",
+      "excerpt": "Abstract\n\n   This document describes how Transport Layer Security (TLS) is used to\n   secure QUIC.\n\nStatus of This Memo\n\n   This is an Internet Standards Track document.\n\n   This document is a product of the Internet Engineering Task Force\n   (IETF).  It represents the consensus of the IETF community.  It has\n   received public review and has been approved for publication by the\n   Internet Engineering Steering Group (IESG).  Further information on\n   Internet Standards is available in Section 2 of RFC 7841.\n\n   Information about the current status of this document, any errata,\n   and how to provide feedback on it may be obtained at\n   https://www.rfc-editor.org/info/rfc9001.\n\nCopyright Notice\n\n   Copyright (c) 2021 IETF Trust and the persons identified as the\n   document authors.  All rights reserved.\n\n   This document is subject to BCP 78 and the IETF Trust's Legal\n   Provisions Relating to IETF Documents\n   (https://trustee.ietf.org/license-info) in effect on the date of\n   publication of this document.  Please review these documents\n   carefully, as they describe your rights and restrictions with respect\n   to this document.  Code Components extracted from this document must\n   include Simplified BSD License text as described in Section 4.e of\n   the Trust Legal Provisions and are provided without warranty as\n   described in the Simplified BSD License.\n\nTable of Contents\n\n   1.  Introduction\n   2.  Notational Conventions\n     2.1.  TLS Overview\n   3.  Protocol Overview\n  "
+    },
+    {
+      "name": "QUIC DATAGRAM",
+      "url": "https://www.rfc-editor.org/rfc/rfc9221.txt",
+      "final_url": "https://www.rfc-editor.org/rfc/rfc9221.txt",
+      "status": "accessed",
+      "scope": "introductory excerpt only",
+      "excerpt": "Abstract\n\n   This document defines an extension to the QUIC transport protocol to\n   add support for sending and receiving unreliable datagrams over a\n   QUIC connection.\n\nStatus of This Memo\n\n   This is an Internet Standards Track document.\n\n   This document is a product of the Internet Engineering Task Force\n   (IETF).  It represents the consensus of the IETF community.  It has\n   received public review and has been approved for publication by the\n   Internet Engineering Steering Group (IESG).  Further information on\n   Internet Standards is available in Section 2 of RFC 7841.\n\n   Information about the current status of this document, any errata,\n   and how to provide feedback on it may be obtained at\n   https://www.rfc-editor.org/info/rfc9221.\n\nCopyright Notice\n\n   Copyright (c) 2022 IETF Trust and the persons identified as the\n   document authors.  All rights reserved.\n\n   This document is subject to BCP 78 and the IETF Trust's Legal\n   Provisions Relating to IETF Documents\n   (https://trustee.ietf.org/license-info) in effect on the date of\n   publication of this document.  Please review these documents\n   carefully, as they describe your rights and restrictions with respect\n   to this document.  Code Components extracted from this document must\n   include Revised BSD License text as described in Section 4.e of the\n   Trust Legal Provisions and are provided without warranty as described\n   in the Revised BSD License.\n\nTable of Contents\n\n   1.  Introduction\n     1.1.  Spec"
+    },
+    {
+      "name": "IPv6",
+      "url": "https://www.rfc-editor.org/rfc/rfc8200.txt",
+      "final_url": "https://www.rfc-editor.org/rfc/rfc8200.txt",
+      "status": "accessed",
+      "scope": "introductory excerpt only",
+      "excerpt": "Abstract\n\n   This document specifies version 6 of the Internet Protocol (IPv6).\n   It obsoletes RFC 2460.\n\nStatus of This Memo\n\n   This is an Internet Standards Track document.\n\n   This document is a product of the Internet Engineering Task Force\n   (IETF).  It represents the consensus of the IETF community.  It has\n   received public review and has been approved for publication by the\n   Internet Engineering Steering Group (IESG).  Further information on\n   Internet Standards is available in Section 2 of RFC 7841.\n\n   Information about the current status of this document, any errata,\n   and how to provide feedback on it may be obtained at\n   http://www.rfc-editor.org/info/rfc8200.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nDeering & Hinden             Standards Track                    [Page 1]\n\f\nRFC 8200                   IPv6 Specification                  July 2017\n\n\nCopyright Notice\n\n   Copyright (c) 2017 IETF Trust and the persons identified as the\n   document authors.  All rights reserved.\n\n   This document is subject to BCP 78 and the IETF Trust's Legal\n   Provisions Relating to IETF Documents\n   (http://trustee.ietf.org/license-info) in effect on the date of\n   publication of this document.  Please review these documents\n   carefully, as they describe your rights and restrictions with respect\n   to this document.  Code Components extracted from this document must\n   include Simplified BSD License text as described in Section 4.e of\n   the Trust Legal Provisions and are provided without "
+    },
+    {
+      "name": "BPv7",
+      "url": "https://www.rfc-editor.org/rfc/rfc9171.txt",
+      "final_url": "https://www.rfc-editor.org/rfc/rfc9171.txt",
+      "status": "accessed",
+      "scope": "introductory excerpt only",
+      "excerpt": "Abstract\n\n   This document presents a specification for the Bundle Protocol,\n   adapted from the experimental Bundle Protocol specification developed\n   by the Delay-Tolerant Networking Research Group of the Internet\n   Research Task Force and documented in RFC 5050.\n\nStatus of This Memo\n\n   This is an Internet Standards Track document.\n\n   This document is a product of the Internet Engineering Task Force\n   (IETF).  It represents the consensus of the IETF community.  It has\n   received public review and has been approved for publication by the\n   Internet Engineering Steering Group (IESG).  Further information on\n   Internet Standards is available in Section 2 of RFC 7841.\n\n   Information about the current status of this document, any errata,\n   and how to provide feedback on it may be obtained at\n   https://www.rfc-editor.org/info/rfc9171.\n\nCopyright Notice\n\n   Copyright (c) 2022 IETF Trust and the persons identified as the\n   document authors.  All rights reserved.\n\n   This document is subject to BCP 78 and the IETF Trust's Legal\n   Provisions Relating to IETF Documents\n   (https://trustee.ietf.org/license-info) in effect on the date of\n   publication of this document.  Please review these documents\n   carefully, as they describe your rights and restrictions with respect\n   to this document.  Code Components extracted from this document must\n   include Revised BSD License text as described in Section 4.e of the\n   Trust Legal Provisions and are provided without warranty as"
+    },
+    {
+      "name": "MLS",
+      "url": "https://www.rfc-editor.org/rfc/rfc9420.txt",
+      "final_url": "https://www.rfc-editor.org/rfc/rfc9420.txt",
+      "status": "accessed",
+      "scope": "introductory excerpt only",
+      "excerpt": "Abstract\n\n   Messaging applications are increasingly making use of end-to-end\n   security mechanisms to ensure that messages are only accessible to\n   the communicating endpoints, and not to any servers involved in\n   delivering messages.  Establishing keys to provide such protections\n   is challenging for group chat settings, in which more than two\n   clients need to agree on a key but may not be online at the same\n   time.  In this document, we specify a key establishment protocol that\n   provides efficient asynchronous group key establishment with forward\n   secrecy (FS) and post-compromise security (PCS) for groups in size\n   ranging from two to thousands.\n\nStatus of This Memo\n\n   This is an Internet Standards Track document.\n\n   This document is a product of the Internet Engineering Task Force\n   (IETF).  It represents the consensus of the IETF community.  It has\n   received public review and has been approved for publication by the\n   Internet Engineering Steering Group (IESG).  Further information on\n   Internet Standards is available in Section 2 of RFC 7841.\n\n   Information about the current status of this document, any errata,\n   and how to provide feedback on it may be obtained at\n   https://www.rfc-editor.org/info/rfc9420.\n\nCopyright Notice\n\n   Copyright (c) 2023 IETF Trust and the persons identified as the\n   document authors.  All rights reserved.\n\n   This document is subject to BCP 78 and the IETF Trust's Legal\n   Provisions Relating to IETF Documents\n   (https"
+    },
+    {
+      "name": "RATS",
+      "url": "https://www.rfc-editor.org/rfc/rfc9334.txt",
+      "final_url": "https://www.rfc-editor.org/rfc/rfc9334.txt",
+      "status": "accessed",
+      "scope": "introductory excerpt only",
+      "excerpt": "Abstract\n\n   In network protocol exchanges, it is often useful for one end of a\n   communication to know whether the other end is in an intended\n   operating state.  This document provides an architectural overview of\n   the entities involved that make such tests possible through the\n   process of generating, conveying, and evaluating evidentiary Claims.\n   It provides a model that is neutral toward processor architectures,\n   the content of Claims, and protocols.\n\nStatus of This Memo\n\n   This document is not an Internet Standards Track specification; it is\n   published for informational purposes.\n\n   This document is a product of the Internet Engineering Task Force\n   (IETF).  It represents the consensus of the IETF community.  It has\n   received public review and has been approved for publication by the\n   Internet Engineering Steering Group (IESG).  Not all documents\n   approved by the IESG are candidates for any level of Internet\n   Standard; see Section 2 of RFC 7841.\n\n   Information about the current status of this document, any errata,\n   and how to provide feedback on it may be obtained at\n   https://www.rfc-editor.org/info/rfc9334.\n\nCopyright Notice\n\n   Copyright (c) 2023 IETF Trust and the persons identified as the\n   document authors.  All rights reserved.\n\n   This document is subject to BCP 78 and the IETF Trust's Legal\n   Provisions Relating to IETF Documents\n   (https://trustee.ietf.org/license-info) in effect on the date of\n   publication of this document.  Ple"
+    },
+    {
+      "name": "W3C VC 2.0",
+      "url": "https://www.w3.org/TR/vc-data-model-2.0/",
+      "final_url": "https://www.w3.org/TR/vc-data-model-2.0/",
+      "status": "accessed",
+      "scope": "introductory excerpt only",
+      "excerpt": " Verifiable Credentials Data Model v2.0 Verifiable Credentials Data Model v2.0 W3C Recommendation 15 May 2025 More details about this document This version: https://www.w3.org/TR/2025/REC-vc-data-model-2.0-20250515/ Latest published version: https://www.w3.org/TR/vc-data-model-2.0/ Latest editor's draft: https://w3c.github.io/vc-data-model/ History: https://www.w3.org/standards/history/vc-data-model-2.0/ Commit history Implementation report: https://w3c.github.io/vc-data-model-2.0-test-suite/ Editors: Manu Sporny ( Digital Bazaar ) (v1.0, v1.1, v2.0) Ted Thibodeau Jr ( OpenLink Software ) (v2.0) Ivan Herman ( W3C ) (v2.0) Gabe Cohen ( Block ) (v2.0) Michael B. Jones ( Invited Expert ) (v2.0) Former editors: Grant Noble ( ConsenSys ) (v1.0) Dave Longley ( Digital Bazaar ) (v1.0) Daniel C. Burnett ( ConsenSys ) (v1.0) Brent Zundel ( Evernym ) (v1.0) Kyle Den Hartog ( MATTR ) (v1.1) Authors: Manu Sporny ( Digital Bazaar ) (v1.0, v1.1, v2.0) Dave Longley ( Digital Bazaar ) (v1.0, v1.1, v2.0) David Chadwick ( Invited Expert ) (v1.0, v1.1, v2.0) Ivan Herman ( W3C ) (v2.0) Feedback: GitHub w3c/vc-data-model ( pull requests , new issue , open issues ) Errata: Errata exists . See also translations . Copyright © 2025 World Wide Web Consortium . W3C ® liability , trademark and permissive document license rules apply. Abstract A verifiable credential is a specific way to express a set of claims made by an issuer , such as a driver's license or an education certificate. This specification describes the extensible data model for verifiable credentials , how they can be secured from tampering, and a three-party ecosystem for the exchange of these credentials that is composed of issuers , holders , and verifiers . This document also covers a variety of security, privacy, internationalization, and accessibility considerations for ecosystems that use the technologies described in this specification. Status of This Document This section describes the status of this document at the time of its publication. A list of current W3C publications and the latest revision of this technical report can be found in the W3C standards and drafts index at https://www.w3.org/TR/. Comments regardi"
+    },
+    {
+      "name": "NIST ML-KEM",
+      "url": "https://csrc.nist.gov/pubs/fips/203/final",
+      "status": "not_verified",
+      "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired (_ssl.c:1082)>"
+    },
+    {
+      "name": "WASI",
+      "url": "https://wasi.dev/",
+      "final_url": "https://wasi.dev/",
+      "status": "accessed",
+      "scope": "introductory excerpt only",
+      "excerpt": " Introduction · WASI.dev Skip to main content WASI.dev GitHub Introduction Releases Languages Security Roadmap Resources Contribute Introduction On this page Introduction The WebAssembly System Interface (WASI) is a group of standards-track API specifications for software compiled to the W3C WebAssembly (Wasm) standard . WASI is designed to provide a secure standard interface for applications that can be compiled to Wasm from any language, and that may run anywhere, from browsers to clouds to embedded devices. By standardizing APIs for WebAssembly, WASI provides a way to compose software written in different languages without costly and clunky interface systems like HTTP-based microservices. We believe that every project with a plugin model should be using WASI, and that WASI is ideally suited for projects with SDKs for multiple languages, e.g. client libraries. To date, WASI has seen three milestone releases: 0.1 , 0.2 , and 0.3 . (Sometimes you will see these referred to as Preview 1/2/3 or P1/P2/P3.) WASI 0.3 adds native async support to the Component Model and refactors WASI interfaces to take advantage of async primitives like stream&lt;T&gt; and future&lt;T&gt; . For more details, see WASI 0.3 . Who are we? ​ WASI is an open standard under active development by the WASI Subgroup in the W3C WebAssembly Community Group . Discussions happen in GitHub issues , pull requests , and bi-weekly Zoom meetings . Who are you? ​ WASI and Wasm are tools for any type of software developer: whether you&#x27;re writing web apps, plugins, serverless functions, User-Defined Functions (UDFs) in a database, embedded controller components, sidecar networking filters, or something completely different. This site is intended to introduce the concepts and vocabulary of WASI regardless of your background, use-case, or familiarity with the WebAssembly ecosystem. How to get started ​ There are many different runtimes that support WASI including Wasmtime , WAMR , WasmEdge , wazero , Wasmer , wasmi , wasm3 , jco , pywasm and zwasm . Many of these runtimes have different areas of focus (i.e., IoT, embedded devices, and edge for WAMR, server-side and non-web embeddings with components fo"
+    },
+    {
+      "name": "libp2p",
+      "url": "https://raw.githubusercontent.com/libp2p/specs/master/README.md",
+      "final_url": "https://raw.githubusercontent.com/libp2p/specs/master/README.md",
+      "status": "accessed",
+      "scope": "introductory excerpt only",
+      "excerpt": "# libp2p specification\n\n\n<h1 align=\"center\">\n  <img src=\"https://raw.githubusercontent.com/libp2p/libp2p/a13997787e57d40d6315b422afbe1ceb62f45511/logo/libp2p-logo.png\" alt=\"libp2p logo\"/>\n</h1>\n\n<a href=\"http://protocol.ai\"><img src=\"https://img.shields.io/badge/made%20by-Protocol%20Labs-blue.svg?style=flat-square\" /></a>\n<a href=\"http://libp2p.io/\"><img src=\"https://img.shields.io/badge/project-libp2p-yellow.svg?style=flat-square\" /></a>\n<a href=\"http://webchat.freenode.net/?channels=%23libp2p\"><img src=\"https://img.shields.io/badge/freenode-%23libp2p-yellow.svg?style=flat-square\" /></a>\n<a href=\"https://discuss.libp2p.io\"><img src=\"https://img.shields.io/discourse/https/discuss.libp2p.io/posts.svg\" /></a>\n\n## Overview\n\nThis repository contains the specifications for [`libp2p`](https://libp2p.io), a\nframework and suite of protocols for building peer-to-peer network applications.\nlibp2p has several [implementations](https://libp2p.io/projects), with more in development.\n\nThe main goal of this repository is to provide accurate reference documentation\nfor the aspects of libp2p that are independent of language or implementation.\nThis includes wire protocols, addressing conventions, and other \"network level\"\nconcerns.\n\nFor user-facing documentation, please see https://docs.libp2p.io\n\nIn addition to describing the current state of libp2p, the specs repository\nserves as a coordination point and a venue to drive future developments in\nlibp2p. For the short and long term roadmap see [ROADMAP.md](./ROADMAP.md). To\nparticipate in the evolution of libp2p via the specs process, please see the\n[Contributions section](#contributions).\n\n## Status\n\nThe specifications for libp2p are currently incomplete, and we are working to\naddress this by revising existing specs to ensure correctness"
+    },
+    {
+      "name": "OpenUSD",
+      "url": "https://openusd.org/release/intro.html",
+      "final_url": "https://openusd.org/release/intro.html",
+      "status": "accessed",
+      "scope": "introductory excerpt only",
+      "excerpt": " Introduction to USD &mdash; Universal Scene Description 26.11 documentation Universal Scene Description Learn Introduction to USD Introduction to OpenExec Terms and Concepts Tutorials Hello World - Creating Your First USD Stage Hello World Redux - Using Generic Prims Inspecting and Authoring Properties Referencing Layers Converting Between Layer Formats Traversing a Stage Authoring Variants Variants Example in Katana Transformations, Animation, and Layer Offsets Simple Shading in USD End to End Example Houdini USD Example Workflow Generating New Schema Classes Creating a Usdview Plugin Downloads and Videos Products Using USD User Guides Collections and Patterns Basic Usage Configuring Membership Mode Relationship-Mode Collections Configuring Relationship-Mode Collections Pattern-Based Collections Path Expressions Path Patterns Additional Expressions Considerations Configuring Pattern-Based Collections Getting the Expression for a Relationship-Mode Collection Color Working With Color in OpenUSD Color Spaces Supported by OpenUSD Working With Color Space Schemas Color Space Inheritance and Resolution Default Color Space What is a Color Space? Gamut Limitations and Considerations Common White Points Linear vs. Non-Linear Spaces Considerations in Content Creation Glossary of Color Terms Namespace Editing Using UsdNamespaceEditor Setting Editor Options Working With Relocates Fixing Paths For Moved Objects Applying Edits to Dependent Stages Batch Edits Namespace Editing Best Practices Use CanApplyEdits() To Validate Edit Operations Built-In Properties From Schemas Are Not Editable Be Aware of Relocates Performance Impact Rendering with USD Configuring Imageable Content Configuring the Stage Coordinate System Understanding Render Visibility Using the Visibility Attribute Using Imageable Purpose Understanding Intrinsic and Explicit Normals Working with Lights Using Light-linking to Filter Objects Affected by Lights Working with Materials Using the USD Preview Material Using GLSLFX Shaders Working with Primvars Primvar Interpolation Indexed Primvars Consuming Primvars in Materials Material Primvar Fallbacks Using Material Binding Purpose Binding Materials to Collections "
+    },
+    {
+      "name": "OpenTelemetry",
+      "url": "https://opentelemetry.io/docs/what-is-opentelemetry/",
+      "status": "not_verified",
+      "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired (_ssl.c:1082)>"
+    },
+    {
+      "name": "C2PA",
+      "url": "https://c2pa.org/specifications/specifications/2.2/index.html",
+      "final_url": "https://spec.c2pa.org/specifications/specifications/2.2/index.html",
+      "status": "accessed",
+      "scope": "introductory excerpt only",
+      "excerpt": " C2PA Specifications :: C2PA Specifications C2PA Specifications Download Technical Specifications (2.3) Explainer (2.3) Guidance for Implementers (2.3) CDDL and JSON Schemas (2.3) Technical Specifications (2.2) Explainer (2.2) UX Recommendations Security Considerations Harms Modelling C2PA Specifications Technical Specifications Content Credentials Attestations Soft Binding API Informative Documents Explainer Guidance for Implementers User Experience Guidance C2PA Security Considerations C2PA Harms Modelling Guidance for Artificial Intelligence and Machine Learning C2PA Specifications 2.2 C2PA Specifications 2.5 2.4 2.3 2.2 2.1 2.0 1.4 1.3 1.2 1.1 1.0 C2PA Specifications 2.2 2.5 2.4 2.3 2.2 2.1 2.0 1.4 1.3 1.2 1.1 1.0 C2PA Specifications The Coalition for Content Provenance and Authenticity (C2PA) addresses the prevalence of misleading information online through the development of technical standards for certifying the source and history (or provenance) of media content. C2PA is a Joint Development Foundation project. This site contains the various specifications and documents produced by the C2PA. Technical Specifications Content Credentials Attestations Soft Binding API Guidance &amp; Informative Documents Explainer Guidance for Implementers User Experience Guidance Security Considerations Harms Modelling Guidance for Artificial Intelligence and Machine Learning PDF Versions of these documents are also available via the Download button in the page header. C2PA Home Docs Project @C2PA_org Copyright © 2026 Coalition for Content Provenance and Authenticity (C2PA). Except where noted, the content is licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) license. The UI for this site is the Antora default UI, licensed under the MPL-2.0 license. Thanks to our membership for helping to make this project possible. Authored in AsciiDoc. Produced by Antora and Asciidoctor . "
+    },
+    {
+      "name": "OMA3",
+      "url": "https://www.oma3.org/",
+      "status": "not_verified",
+      "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired (_ssl.c:1082)>"
+    },
+    {
+      "name": "MCP",
+      "url": "https://modelcontextprotocol.io/specification/latest",
+      "status": "not_verified",
+      "error": "<urlopen error timed out>"
+    },
+    {
+      "name": "A2A",
+      "url": "https://raw.githubusercontent.com/a2aproject/A2A/main/README.md",
+      "final_url": "https://raw.githubusercontent.com/a2aproject/A2A/main/README.md",
+      "status": "accessed",
+      "scope": "introductory excerpt only",
+      "excerpt": "# Agent2Agent (A2A) Protocol\n\nPart of the <a href=\"https://aaif.io/\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"docs/assets/aaif/AAIF_Primary_Logo_White.svg\"><img src=\"docs/assets/aaif/AAIF_Primary_Logo_Black.svg\" alt=\"Agentic AI Foundation\" height=\"40\" style=\"vertical-align: middle;\"></picture></a>\n\n[![PyPI - Version](https://img.shields.io/pypi/v/a2a-sdk)](https://pypi.org/project/a2a-sdk)\n[![Apache License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)\n<a href=\"https://codewiki.google/github.com/a2aproject/a2a\">\n  <img src=\"https://www.gstatic.com/_/boq-sdlc-agents-ui/_/r/Mvosg4klCA4.svg\" alt=\"Ask Code Wiki\" height=\"20\">\n</a>\n\n<div style=\"text-align: left;\">\n  <details>\n    <summary>🌐 Language</summary>\n    <div>\n      <div style=\"text-align: center;\">\n        <a href=\"https://openaitx.github.io/view.html?user=a2aproject&project=A2A&lang=en\">English</a>\n        | <a href=\"https://openaitx.github.io/view.html?user=a2aproject&project=A2A&lang=zh-CN\">简体中文</a>\n        | <a href=\"https://openaitx.github.io/view.html?user=a2aproject&project=A2A&lang=zh-TW\">繁體中文</a>\n        | <a href=\"https://openaitx.github.io/view.html?user=a2aproject&project=A2A&lang=ja\">日本語</a>\n        | <a href=\"https://openaitx.github.io/view.html?user=a2aproject&project=A2A&lang=ko\">한국어</a>\n        | <a href=\"https://openaitx.github.io/view.html?user=a2aproject&project=A2A&lang=hi\">हिन्दी</a>\n        | <a href=\"https://openaitx.github.io/view.html?user=a2aproject&project=A2A&lang=th\">ไทย</a>\n        | <a href=\"https://openaitx.github.io/view.html?user=a2aproject&project=A2A&lang=fr\">Français</a>\n        | <a href=\"https://openaitx.github.io/view.html?user=a2aproject&project=A2A&lang=de\">Deutsch</a>\n        | <a href=\"https://openaitx.github.io/view.html?user=a"
+    },
+    {
+      "name": "WebTransport",
+      "url": "https://www.w3.org/TR/webtransport/",
+      "status": "not_verified",
+      "error": "<urlopen error timed out>"
+    }
+  ]
+}

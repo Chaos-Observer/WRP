@@ -1,0 +1,533 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wrp:assets:public-api:1",
+  "title": "WRP authenticated public asset API request",
+  "description": "Payload carried in a request frame. Actor identity is derived from authenticated mTLS enrollment and is never a request field. Frame-header operation must equal Submit.operation. UTF-8 byte limits and u64 maximum are semantic constraints.",
+  "oneOf": [
+    {
+      "type": "string",
+      "const": "Describe"
+    },
+    {
+      "type": "object",
+      "required": [
+        "Balance"
+      ],
+      "properties": {
+        "Balance": {
+          "type": "object",
+          "required": [
+            "item"
+          ],
+          "properties": {
+            "item": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96,
+              "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": [
+        "Lookup"
+      ],
+      "properties": {
+        "Lookup": {
+          "type": "object",
+          "required": [
+            "operation"
+          ],
+          "properties": {
+            "operation": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "minItems": 16,
+              "maxItems": 16
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": [
+        "Submit"
+      ],
+      "properties": {
+        "Submit": {
+          "type": "object",
+          "required": [
+            "operation",
+            "expected_revision",
+            "action"
+          ],
+          "properties": {
+            "operation": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "minItems": 16,
+              "maxItems": 16
+            },
+            "expected_revision": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,19})$",
+              "maxLength": 20,
+              "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
+            },
+            "action": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "Issue"
+                  ],
+                  "properties": {
+                    "Issue": {
+                      "type": "object",
+                      "required": [
+                        "item",
+                        "to",
+                        "quantity"
+                      ],
+                      "properties": {
+                        "item": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 96,
+                          "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
+                        },
+                        "quantity": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]{0,19})$",
+                          "maxLength": 20,
+                          "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
+                        },
+                        "to": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 255
+                          },
+                          "minItems": 32,
+                          "maxItems": 32
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "Transfer"
+                  ],
+                  "properties": {
+                    "Transfer": {
+                      "type": "object",
+                      "required": [
+                        "item",
+                        "to",
+                        "quantity"
+                      ],
+                      "properties": {
+                        "item": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 96,
+                          "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
+                        },
+                        "quantity": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]{0,19})$",
+                          "maxLength": 20,
+                          "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
+                        },
+                        "to": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 255
+                          },
+                          "minItems": 32,
+                          "maxItems": 32
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "Reserve"
+                  ],
+                  "properties": {
+                    "Reserve": {
+                      "type": "object",
+                      "required": [
+                        "item",
+                        "quantity"
+                      ],
+                      "properties": {
+                        "item": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 96,
+                          "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
+                        },
+                        "quantity": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]{0,19})$",
+                          "maxLength": 20,
+                          "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "Release"
+                  ],
+                  "properties": {
+                    "Release": {
+                      "type": "object",
+                      "required": [
+                        "item",
+                        "quantity"
+                      ],
+                      "properties": {
+                        "item": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 96,
+                          "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
+                        },
+                        "quantity": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]{0,19})$",
+                          "maxLength": 20,
+                          "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "identity": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 255
+      },
+      "minItems": 32,
+      "maxItems": 32
+    },
+    "operation": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 255
+      },
+      "minItems": 16,
+      "maxItems": 16
+    },
+    "decimal": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,19})$",
+      "maxLength": 20,
+      "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
+    },
+    "item": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 96,
+      "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
+    },
+    "publicReply": {
+      "title": "WRP authenticated public asset API reply",
+      "description": "Service reply variants. A successful Submit reply only means the replicated service returned its decision. Unavailable and Invalid do not resolve whether an operation was applied; clients retain and query or replay the original operation key and intent.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "Description"
+          ],
+          "properties": {
+            "Description": {
+              "type": "object",
+              "required": [
+                "host_profile",
+                "actor",
+                "world",
+                "enrollment_policy",
+                "read_policy",
+                "maximum_encoded_state_bytes",
+                "maximum_accepted_operations"
+              ],
+              "properties": {
+                "host_profile": {
+                  "const": "assets-raft-host/1"
+                },
+                "actor": {
+                  "$ref": "#/$defs/identity"
+                },
+                "world": {
+                  "$ref": "#/$defs/identity"
+                },
+                "enrollment_policy": {
+                  "$ref": "#/$defs/identity"
+                },
+                "read_policy": {
+                  "const": "quorum-read-index"
+                },
+                "maximum_encoded_state_bytes": {
+                  "const": 393216
+                },
+                "maximum_accepted_operations": {
+                  "const": 4096
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "Balance"
+          ],
+          "properties": {
+            "Balance": {
+              "type": "object",
+              "required": [
+                "item",
+                "actor",
+                "revision",
+                "available",
+                "reserved",
+                "may_issue"
+              ],
+              "properties": {
+                "item": {
+                  "$ref": "#/$defs/item"
+                },
+                "actor": {
+                  "$ref": "#/$defs/identity"
+                },
+                "revision": {
+                  "$ref": "#/$defs/decimal"
+                },
+                "available": {
+                  "$ref": "#/$defs/decimal"
+                },
+                "reserved": {
+                  "$ref": "#/$defs/decimal"
+                },
+                "may_issue": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "Found"
+          ],
+          "properties": {
+            "Found": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/decision"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "Applied"
+          ],
+          "properties": {
+            "Applied": {
+              "$ref": "#/$defs/decision"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "Rejected"
+          ],
+          "properties": {
+            "Rejected": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "NotInitialized",
+                    "AlreadyInitialized",
+                    "InvalidIssuers",
+                    "Forbidden",
+                    "KeyConflict",
+                    "ZeroQuantity",
+                    "InvalidItemName",
+                    "InsufficientAvailable",
+                    "QuantityOverflow",
+                    "Capacity",
+                    "RevisionExhausted",
+                    "InvariantViolation"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "Stale"
+                  ],
+                  "properties": {
+                    "Stale": {
+                      "type": "object",
+                      "required": [
+                        "expected",
+                        "actual"
+                      ],
+                      "properties": {
+                        "expected": {
+                          "$ref": "#/$defs/decimal"
+                        },
+                        "actual": {
+                          "$ref": "#/$defs/decimal"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "string",
+          "enum": [
+            "Invalid",
+            "Unavailable"
+          ]
+        }
+      ],
+      "$defs": {
+        "identity": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "minItems": 32,
+          "maxItems": 32
+        },
+        "operation": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "minItems": 16,
+          "maxItems": 16
+        },
+        "decimal": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "maxLength": 20,
+          "description": "Semantic validator additionally enforces unsigned 64-bit maximum."
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "description": "Semantic validator additionally enforces UTF-8 byte and control-character limits."
+        },
+        "decision": {
+          "type": "object",
+          "required": [
+            "operation",
+            "revision",
+            "outcome",
+            "replayed"
+          ],
+          "properties": {
+            "operation": {
+              "$ref": "#/$defs/operation"
+            },
+            "revision": {
+              "$ref": "#/$defs/decimal"
+            },
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "Issued",
+                "Transferred",
+                "Reserved",
+                "Released"
+              ]
+            },
+            "replayed": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  }
+}

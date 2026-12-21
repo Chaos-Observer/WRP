@@ -1,0 +1,22 @@
+[package]
+name = "wrp-transport-quic"
+version = "0.1.0-alpha.1"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Explicit-trust bounded QUIC transport adapter for WRP alpha frames"
+
+[dependencies]
+quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "io-util"] }
+wrp-protocol = { path = "../wrp-protocol" }
+
+[dev-dependencies]
+rcgen = "=0.13.2"
+time = "=0.3.47"
+wrp-core = { path = "../wrp-core" }
+
+[lints]
+workspace = true

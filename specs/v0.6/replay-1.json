@@ -1,0 +1,18 @@
+{
+  "profile": "wrp-replay/1",
+  "lookup": [
+    ["R1", "a", null, true, "NEW"],
+    ["R2", "a", "a", false, "REPLAY"],
+    ["R3", "b", "a", false, "ID_CONFLICT"],
+    ["R4", "a", null, false, "HISTORY_REQUIRED"]
+  ],
+  "sequence": [
+    ["R1", "first", "original", "ACCEPT", 1],
+    ["R2", "first", "original", "ACCEPT", 1],
+    ["R3", "first", "changed", "ID_CONFLICT", 1],
+    ["R5", "second", "blocked", "REJECT", 1],
+    ["R5", "second", "blocked", "REJECT", 1],
+    ["R2", "first", "original", "ACCEPT", 1],
+    ["R1", "third", "blocked", "ACCEPT", 2]
+  ]
+}

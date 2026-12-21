@@ -1,0 +1,30 @@
+{
+  "vector_id": "core-command-1",
+  "warning": "Public conformance key only. Never use as an operational key.",
+  "body": {
+    "action": "Move",
+    "actor": "wrp:principal:alice",
+    "domain": "wrp:domain:inventory",
+    "expected_version": 7,
+    "item": "wrp:item:ore-1",
+    "operation": "op-0001",
+    "target": "bag-b",
+    "world": "wrp:world:sample"
+  },
+  "body_cbor_hex": "a8646974656d6e7772703a6974656d3a6f72652d31656163746f72737772703a7072696e636970616c3a616c69636565776f726c64707772703a776f726c643a73616d706c6566616374696f6e644d6f766566646f6d61696e747772703a646f6d61696e3a696e76656e746f727966746172676574656261672d62696f7065726174696f6e676f702d303030317065787065637465645f76657273696f6e07",
+  "body_sha256_hex": "44000e52de51f2143bf81a2020baf99da604a5a023d01e341dd0991f11a148dc",
+  "context": {
+    "protocol_major": 0,
+    "profile_id": "wrp-core-v0.6-test",
+    "message_type": "Command",
+    "sender_principal": "wrp:principal:alice",
+    "signing_key_id": "alice-key-1",
+    "audience": "wrp:domain:inventory",
+    "message_id": "msg-0001",
+    "issued_at": 1800000000000,
+    "expires_at": 1800000060000
+  },
+  "signing_input_hex": "5752502d5349472d5630008a00727772702d636f72652d76302e362d7465737467436f6d6d616e64737772703a7072696e636970616c3a616c6963656b616c6963652d6b65792d31747772703a646f6d61696e3a696e76656e746f7279686d73672d303030311b000001a3185c50001b000001a3185d3a60582044000e52de51f2143bf81a2020baf99da604a5a023d01e341dd0991f11a148dc",
+  "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+  "signature_hex": "ca5c5c8619d55e5cb7a8e4f3d74669fd992e8859d1944eb9e17f11e8187399ad190adf82eeffa860bb6f479dafcedd2e8fbdb0e3ca0849ffaeae949a3823480c"
+}
