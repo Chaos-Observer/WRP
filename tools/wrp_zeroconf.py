@@ -258,6 +258,8 @@ class ZeroConfigServer:
         self.revocations = {}
         self.attached = {}
         self.sessions = {}
+        self.tunnels = {}
+        self.tunnel_listeners = {}
         self.rates = {}
         self.stopped = False
 
@@ -273,6 +275,139 @@ class ZeroConfigServer:
             return False
         self.rates[ip] = (tokens - 1.0, now)
         return True
+
+    def _bind_tunnel_socket(self):
+        sock = socket.socket(self.sock.family, socket.SOCK_DGRAM)
+        host = self.sock.addr[0]
+        if self.sock.family == socket.AF_INET6:
+            sock.bind((host, 0, 0, 0))
+        else:
+            sock.bind((host, 0))
+        sock.settimeout(0.02)
+        return sock
+
+    @staticmethod
+    def _forward_tunnel(client_sock, peer_sock, quota, deadline):
+        client_addr = None
+        peer_addr = None
+        total = 0
+        while time.monotonic() < deadline and total < quota:
+            for sock, is_client in ((client_sock, True), (peer_sock, False)):
+                try:
+                    data, addr = sock.recvfrom(4096)
+                except OSError:
+                    continue
+                if is_client:
+                    if client_addr is None:
+                        client_addr = addr
+                    if addr == client_addr and len(data) > 1:
+                        if peer_addr is not None:
+                            total += len(data)
+                            try:
+                                peer_sock.sendto(data, peer_addr)
+                            except OSError:
+                                pass
+                else:
+                    if peer_addr is None:
+                        peer_addr = addr
+                    if addr == peer_addr and len(data) > 1:
+                        if client_addr is not None:
+                            total += len(data)
+                            try:
+                                client_sock.sendto(data, client_addr)
+                            except OSError:
+                                pass
+
+    def _tunnel_open(self, msg, addr):
+        sid = msg.get("session")
+        initiator, peer = msg.get("initiator"), msg.get("peer")
+        if not valid_session(sid):
+            self.sock.send({"type": "error", "reason": "unattached"}, addr)
+            return
+        if not valid_id(initiator) or not valid_id(peer) or initiator == peer:
+            self.sock.send({"type": "error", "session": sid, "reason": "invalid"}, addr)
+            return
+        if self.attached.get(initiator) != addr or peer not in self.attached:
+            self.sock.send({"type": "error", "session": sid, "reason": "unattached"}, addr)
+            return
+        try:
+            quota = min(int(msg.get("quota_bytes", MAX_SESSION_QUOTA)), MAX_SESSION_QUOTA)
+        except (TypeError, ValueError):
+            quota = MAX_SESSION_QUOTA
+        if quota <= 0:
+            self.sock.send({"type": "error", "session": sid, "reason": "quota"}, addr)
+            return
+        now = time.monotonic()
+        for key in [key for key, item in self.tunnels.items() if now >= item["expires"]]:
+            self.tunnels.pop(key, None)
+        if sid in self.tunnels or sid in self.sessions:
+            self.sock.send({"type": "error", "session": sid, "reason": "session"}, addr)
+            return
+        if len(self.tunnels) + len(self.sessions) >= MAX_SESSIONS:
+            self.sock.send({"type": "error", "session": sid, "reason": "quota"}, addr)
+            return
+        try:
+            client_sock = self._bind_tunnel_socket()
+            peer_sock = self._bind_tunnel_socket()
+        except OSError:
+            self.sock.send({"type": "error", "session": sid, "reason": "quota"}, addr)
+            return
+        client_port = client_sock.getsockname()[1]
+        peer_port = peer_sock.getsockname()[1]
+        expires = now + MAX_SESSION_TTL
+        self.tunnels[sid] = {
+            "peer": peer,
+            "client_port": client_port,
+            "peer_port": peer_port,
+            "expires": expires,
+        }
+        threading.Thread(
+            target=self._forward_tunnel,
+            args=(client_sock, peer_sock, quota, expires),
+            daemon=True,
+        ).start()
+        reply = {
+            "type": "tunnel_opened",
+            "session": sid,
+            "client_port": client_port,
+            "peer_port": peer_port,
+            "ttl_seconds": MAX_SESSION_TTL,
+        }
+        self.sock.send(reply, addr)
+        listener = self.tunnel_listeners.get(peer)
+        if listener is not None:
+            self.sock.send(dict(reply, type="tunnel_offer"), listener)
+
+    def _tunnel_join(self, msg, addr):
+        sid = msg.get("session")
+        node = msg.get("node_id")
+        if not valid_session(sid):
+            self.sock.send({"type": "error", "reason": "session"}, addr)
+            return
+        if not valid_id(node) or self.attached.get(node) != addr:
+            self.sock.send({"type": "error", "session": sid, "reason": "forbidden"}, addr)
+            return
+        tunnel = self.tunnels.get(sid)
+        if tunnel is None:
+            self.sock.send({"type": "error", "session": sid, "reason": "session"}, addr)
+            return
+        if time.monotonic() >= tunnel["expires"]:
+            self.tunnels.pop(sid, None)
+            self.sock.send({"type": "error", "session": sid, "reason": "expired"}, addr)
+            return
+        if tunnel["peer"] != node:
+            self.sock.send({"type": "error", "session": sid, "reason": "forbidden"}, addr)
+            return
+        self.sock.send(
+            {
+                "type": "tunnel_joined",
+                "session": sid,
+                "client_port": tunnel["client_port"],
+                "peer_port": tunnel["peer_port"],
+                "ttl_seconds": MAX_SESSION_TTL,
+            },
+            addr,
+        )
 
     def run(self):
         while not self.stopped:
@@ -380,6 +515,20 @@ class ZeroConfigServer:
             self.records.pop(nid, None)
             self.record_sources.pop(nid, None)
             self.sock.send({"type": "revoked", "node_id": nid, "seq": str(seq_value)}, addr)
+        elif kind == "tunnel_listen":
+            nid = msg.get("node_id")
+            if not valid_id(nid) or self.attached.get(nid) != addr:
+                self.sock.send({"type": "error", "reason": "forbidden"}, addr)
+                return
+            if nid not in self.tunnel_listeners and len(self.tunnel_listeners) >= MAX_ATTACHED:
+                self.sock.send({"type": "error", "reason": "quota"}, addr)
+                return
+            self.tunnel_listeners[nid] = addr
+            self.sock.send({"type": "tunnel_listened", "node_id": nid}, addr)
+        elif kind == "tunnel_open":
+            self._tunnel_open(msg, addr)
+        elif kind == "tunnel_join":
+            self._tunnel_join(msg, addr)
         elif kind == "attach":
             nid = msg.get("node_id")
             if not valid_id(nid):

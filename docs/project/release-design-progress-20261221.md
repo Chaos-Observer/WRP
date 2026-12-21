@@ -108,3 +108,10 @@ WRP 与 WRP-Platform 均尚不能据此认定公开首版发布条件全部具�
 - 测试：`crates/wrp-node/tests/zero_config_e2e.rs` 4 项端到端（直连发现、显式会话 relay 隧道、监听模式 auto 会话、签名发布+刷新+错信任锚拒绝）全部通过；`wrp-node` 全量（lib 25、bin 8、集成 zeroconf_cli 2 + zero_config_e2e 4 + 既有 27 项）、`wrp-protocol` 27 项与 Clippy `-D warnings` 通过。
 - `tools/verify_zero_config_multihost.py`：`serve`/`host`/`client`/`local`/`preflight` 多机验证脚本；本机 `local` 实测 `passed: true`（LAN 地址 rendezvous 直连 + relay 隧道），证据 `artifacts/zero-config-multihost-local-20261221/verification.json`。
 - 边界：本机无公网 IPv6、无第二台真实物理主机；隧道为明文 UDP 转发原型，无 TURN/MASQUE 适配；“真实两台机器验收”仍待按 §17.2 执行。
+
+## 预发布补齐增量（2026-12-22）
+
+- 撤销持久化与传播：`wrp-zeroconf serve` 新增 `--revocation-store FILE`（启动加载/更新写回，损坏拒绝启动）与 `--propagate-to HOST[,..]`（签名撤销经 `revoke_sync` 转发，对端验签+信任锚后应用并继续转发、单调阈值止环）；签名撤销不再要求同源端点（由 Ed25519 密钥认证），简化撤销保持同源+seq 校验。单测 1 项 + 双服务端进程测试（传播、重启持久化、重放拒绝）。
+- 副本组发现接入：`ClientConfig` 与 `ReplicaTargetConfig` 增加可选 `discovery_file`；`open_service_client` 为主目标与各 `alternates` 解析 `DISCOVERY.json`（支持隧道回退），按该目标固定证书 pin 展开多个 `ClientTarget`，按 `bind`/`alternate_bind` 过滤地址族，无 `replica_group` 时拒绝；world/social/asset/Alpine/account 共用。新增 config 单测 1 项。
+- Python 原型隧道对齐：`tools/wrp_zeroconf.py` 新增 `tunnel_listen/open/join`、双向临时端口与转发线程；`verify_zero_config_net.py` 新增第 8 场景（监听 offer、join、双端数据转发、错误节点拒绝）8/8 通过。
+- 边界：真实双机/公网 N2、TURN/MASQUE、真实 NAT、enrollment 链与密钥轮换仍待做；Python 原型仍无签名发布/撤销传播。

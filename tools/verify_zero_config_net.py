@@ -11,6 +11,7 @@ import os
 import socket
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, "wrp_zeroconf.py")
@@ -179,6 +180,93 @@ def run_scenarios():
             and rc != 0
             and result.get("error") == "peer not found",
             {"revoke": revoke_reply.get("reply", {}).get("type"), "lookup_rc": rc},
+        )
+
+        # 5c. Python prototype tunnel forwarding (control plane + opaque data)
+        def raw_socket():
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.bind(("127.0.0.1", 0))
+            return sock
+
+        def raw_recv(sock, timeout=1.5):
+            sock.settimeout(timeout)
+            data, source = sock.recvfrom(65535)
+            return json.loads(data.decode()), source
+
+        control_a = raw_socket()
+        control_b = raw_socket()
+        server_addr = ("127.0.0.1", port)
+        control_a.sendto(json.dumps({"type": "attach", "node_id": "tun-alice"}).encode(), server_addr)
+        attached_a, _ = raw_recv(control_a)
+        control_b.sendto(json.dumps({"type": "attach", "node_id": "tun-bob"}).encode(), server_addr)
+        attached_b, _ = raw_recv(control_b)
+        control_a.sendto(json.dumps({"type": "tunnel_listen", "node_id": "tun-alice"}).encode(), server_addr)
+        listened, _ = raw_recv(control_a)
+        control_b.sendto(
+            json.dumps({
+                "type": "tunnel_open",
+                "session": "py-tunnel-1",
+                "initiator": "tun-bob",
+                "peer": "tun-alice",
+                "quota_bytes": 65536,
+            }).encode(),
+            server_addr,
+        )
+        opened, _ = raw_recv(control_b)
+        offer, _ = raw_recv(control_a)
+        control_a.sendto(
+            json.dumps({"type": "tunnel_join", "session": "py-tunnel-1", "node_id": "tun-alice"}).encode(),
+            server_addr,
+        )
+        joined, _ = raw_recv(control_a)
+        control_b.sendto(
+            json.dumps({"type": "tunnel_join", "session": "py-tunnel-1", "node_id": "tun-bob"}).encode(),
+            server_addr,
+        )
+        wrong_join, _ = raw_recv(control_b)
+
+        data_a = raw_socket()
+        data_b = raw_socket()
+        if opened.get("type") == "tunnel_opened":
+            relay_port = opened["client_port"]
+            peer_port = opened["peer_port"]
+            data_b.sendto(b"\0", ("127.0.0.1", relay_port))
+            data_a.sendto(b"\0", ("127.0.0.1", peer_port))
+            time.sleep(0.1)
+            data_b.sendto(b"quic-ping", ("127.0.0.1", relay_port))
+            data_a.settimeout(1.5)
+            ping, ping_src = data_a.recvfrom(4096)
+            data_a.sendto(b"quic-pong", ("127.0.0.1", peer_port))
+            data_b.settimeout(1.5)
+            pong, pong_src = data_b.recvfrom(4096)
+            tunnel_ok = (
+                attached_a.get("type") == "attached"
+                and attached_b.get("type") == "attached"
+                and listened.get("type") == "tunnel_listened"
+                and offer.get("type") == "tunnel_offer"
+                and offer.get("session") == "py-tunnel-1"
+                and joined.get("type") == "tunnel_joined"
+                and joined.get("peer_port") == peer_port
+                and wrong_join.get("type") == "error"
+                and wrong_join.get("reason") == "forbidden"
+                and ping == b"quic-ping"
+                and ping_src[1] == peer_port
+                and pong == b"quic-pong"
+                and pong_src[1] == relay_port
+            )
+        else:
+            tunnel_ok = False
+        for sock in (control_a, control_b, data_a, data_b):
+            sock.close()
+        record(
+            "python-tunnel-forwarding",
+            tunnel_ok,
+            {
+                "opened": opened.get("type"),
+                "offer": offer.get("type"),
+                "joined": joined.get("type"),
+                "wrong_join": wrong_join.get("reason"),
+            },
         )
 
         # 6. Multi-rendezvous fallback after first server stops

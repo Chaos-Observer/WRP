@@ -350,6 +350,7 @@ mod tests {
                 certificate: PathBuf::new(),
                 private_key: PathBuf::new(),
                 server_certificate: PathBuf::new(),
+                discovery_file: None,
             };
             let client = Client {
                 endpoint,
@@ -361,6 +362,7 @@ mod tests {
                     policy: [7; 32],
                     targets,
                 }),
+                discovery: Vec::new(),
             };
             Self {
                 client,

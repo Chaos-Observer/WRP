@@ -186,3 +186,117 @@ fn rust_server_revocation_removes_lookup_record() {
     assert!(!ok);
     assert_eq!(missing["error"], "peer not found");
 }
+
+fn raw_lookup(server: &str, peer: &str) -> Value {
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_millis(500)))
+        .unwrap();
+    let request = json!({"type": "lookup", "peer": peer}).to_string();
+    socket.send_to(request.as_bytes(), server).unwrap();
+    let mut buffer = [0u8; 8192];
+    let (size, _) = socket.recv_from(&mut buffer).unwrap();
+    serde_json::from_slice(&buffer[..size]).unwrap()
+}
+
+#[test]
+fn signed_revocation_propagates_to_peer_server_and_survives_restart() {
+    let seed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+    let public = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+    let dir = std::env::temp_dir().join(format!(
+        "wrp-zeroconf-propagation-{}-{}",
+        std::process::id(),
+        free_port()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store_a = dir.join("a.json").to_string_lossy().to_string();
+    let store_b = dir.join("b.json").to_string_lossy().to_string();
+
+    let port_a = free_port();
+    let port_b = free_port();
+    let addr_a = format!("127.0.0.1:{port_a}");
+    let addr_b = format!("127.0.0.1:{port_b}");
+    let rendezvous = format!("{addr_a},{addr_b}");
+    let (_server_a, listen_a) = spawn_reader(&[
+        "serve",
+        "--listen",
+        &addr_a,
+        "--trust-key",
+        public,
+        "--revocation-store",
+        &store_a,
+        "--propagate-to",
+        &addr_b,
+    ]);
+    assert_eq!(listen_a["event"], "listening");
+    let (server_b, listen_b) = spawn_reader(&[
+        "serve",
+        "--listen",
+        &addr_b,
+        "--trust-key",
+        public,
+        "--revocation-store",
+        &store_b,
+    ]);
+    assert_eq!(listen_b["event"], "listening");
+
+    let (_publisher, ready) = spawn_reader(&[
+        "node",
+        "--signing-key",
+        seed,
+        "--listen",
+        "127.0.0.1:0",
+        "--rendezvous",
+        &rendezvous,
+        "--advertise",
+        "192.168.1.60:7810",
+    ]);
+    assert_eq!(ready["event"], "ready", "{ready}");
+    assert_eq!(ready["node_id"], public);
+    assert_eq!(raw_lookup(&addr_a, public)["type"], "record");
+    assert_eq!(raw_lookup(&addr_b, public)["type"], "record");
+
+    let (ok, revoked) = run_sender(&[
+        "node",
+        "--signing-key",
+        seed,
+        "--listen",
+        "127.0.0.1:0",
+        "--rendezvous",
+        &rendezvous,
+        "--advertise",
+        "192.168.1.60:7810",
+        "--revoke",
+        "--revoke-seq",
+        "1",
+    ]);
+    assert!(ok, "{revoked}");
+    assert_eq!(revoked["event"], "revoke");
+    assert_eq!(revoked["reply"]["type"], "revoked");
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let mut propagated = false;
+    while std::time::Instant::now() < deadline {
+        let reply = raw_lookup(&addr_b, public);
+        if reply["type"] == "not_found" {
+            propagated = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(propagated, "revocation did not reach peer server");
+
+    drop(server_b);
+    let (_restarted_b, listen_b2) = spawn_reader(&[
+        "serve",
+        "--listen",
+        &addr_b,
+        "--trust-key",
+        public,
+        "--revocation-store",
+        &store_b,
+    ]);
+    assert_eq!(listen_b2["event"], "listening");
+    assert_eq!(raw_lookup(&addr_b, public)["type"], "not_found");
+    let _ = std::fs::remove_dir_all(&dir);
+}

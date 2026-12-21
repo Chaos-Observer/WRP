@@ -17,6 +17,7 @@ use std::{
     collections::BTreeMap,
     io::Write,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket},
+    path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use wrp_protocol::connectivity::{Advertisement, Candidate};
@@ -118,6 +119,55 @@ struct State {
     tunnel_listeners: BTreeMap<String, SocketAddr>,
     sessions: BTreeMap<String, Session>,
     tunnels: BTreeMap<String, TunnelEntry>,
+    revocation_store: Option<PathBuf>,
+    propagate: Vec<SocketAddr>,
+}
+
+fn load_revocations(path: &Path) -> Result<BTreeMap<String, u64>, String> {
+    if !path.exists() {
+        return Ok(BTreeMap::new());
+    }
+    let bytes = std::fs::read(path).map_err(|error| format!("revocation store: {error}"))?;
+    let value: Value =
+        serde_json::from_slice(&bytes).map_err(|error| format!("revocation store: {error}"))?;
+    let Some(object) = value.as_object() else {
+        return Err("revocation store must be a JSON object".into());
+    };
+    let mut map = BTreeMap::new();
+    for (node, seq) in object {
+        let Some(seq) = seq.as_u64().filter(|value| *value > 0) else {
+            return Err("revocation store has an invalid threshold".into());
+        };
+        if node.is_empty() || node.len() > 64 {
+            return Err("revocation store has an invalid node id".into());
+        }
+        map.insert(node.clone(), seq);
+    }
+    Ok(map)
+}
+
+fn save_revocations(path: &Path, revocations: &BTreeMap<String, u64>) {
+    if let Ok(bytes) = serde_json::to_vec(revocations) {
+        let _ = std::fs::write(path, bytes);
+    }
+}
+
+fn persist_revocations(state: &State) {
+    if let Some(path) = &state.revocation_store {
+        save_revocations(path, &state.revocations);
+    }
+}
+
+fn apply_revocation(state: &mut State, node: &str, seq: u64) -> bool {
+    let threshold = state.revocations.entry(node.to_owned()).or_insert(0);
+    let changed = seq > *threshold;
+    *threshold = (*threshold).max(seq);
+    state.records.remove(node);
+    state.record_sources.remove(node);
+    if changed {
+        persist_revocations(state);
+    }
+    changed
 }
 
 fn valid_id(value: Option<&Value>) -> Option<&str> {
@@ -159,6 +209,41 @@ fn epoch_seconds() -> u64 {
         .unwrap_or(0)
 }
 
+/// Replicated signed revocation from a peer rendezvous. Only a valid signed
+/// advertisement is accepted; trust anchors apply when configured.
+fn revoke_sync(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, SocketAddr)> {
+    let Some(ad_value) = msg.get("advertisement") else {
+        return vec![];
+    };
+    let Ok(ad) = serde_json::from_value::<Advertisement>(ad_value.clone()) else {
+        return vec![];
+    };
+    if ad.validate().is_err() || ad.verify_signature().is_err() {
+        return vec![];
+    }
+    if !state.trust_keys.is_empty() && !state.trust_keys.contains(&ad.signing_key) {
+        return vec![];
+    }
+    let Some(seq) = ad.seq.parse::<u64>().ok().filter(|seq| *seq > 0) else {
+        return vec![];
+    };
+    if !apply_revocation(state, &ad.node_id, seq) {
+        return vec![];
+    }
+    // Forward once to other configured peers; monotonic thresholds stop loops.
+    state
+        .propagate
+        .iter()
+        .filter(|peer| **peer != addr)
+        .map(|peer| {
+            (
+                json!({"type": "revoke_sync", "advertisement": ad_value.clone()}),
+                *peer,
+            )
+        })
+        .collect()
+}
+
 /// Process one control message and return the datagrams to send back.
 fn handle(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, SocketAddr)> {
     match msg.get("type").and_then(Value::as_str) {
@@ -186,6 +271,7 @@ fn handle(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Socke
             vec![(reply, addr)]
         }
         Some("revoke") => revoke(state, msg, addr),
+        Some("revoke_sync") => revoke_sync(state, msg, addr),
         Some("attach") => {
             let Some(node) = valid_id(msg.get("node_id")) else {
                 return vec![];
@@ -353,7 +439,6 @@ fn revoke(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Socke
         };
         if record["advertisement"]["advertisement_id"] != json!(ad.advertisement_id)
             || record["advertisement"]["seq"] != json!(ad.seq)
-            || state.record_sources.get(&ad.node_id) != Some(&addr)
         {
             return vec![(error(None, "forbidden"), addr)];
         }
@@ -361,14 +446,18 @@ fn revoke(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Socke
             return vec![(error(None, "forbidden"), addr)];
         };
         let node = ad.node_id.clone();
-        let threshold = state.revocations.entry(node.clone()).or_insert(0);
-        *threshold = (*threshold).max(seq);
-        state.records.remove(&node);
-        state.record_sources.remove(&node);
-        return vec![(
+        apply_revocation(state, &node, seq);
+        let mut replies = vec![(
             json!({"type": "revoked", "node_id": node, "seq": seq.to_string()}),
             addr,
         )];
+        for peer in &state.propagate {
+            replies.push((
+                json!({"type": "revoke_sync", "advertisement": ad_value.clone()}),
+                *peer,
+            ));
+        }
+        return replies;
     }
     let Some(node) = valid_id(msg.get("node_id")) else {
         return vec![(error(None, "forbidden"), addr)];
@@ -386,10 +475,7 @@ fn revoke(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Socke
     if current_seq != Some(seq) || state.record_sources.get(node) != Some(&addr) {
         return vec![(error(None, "forbidden"), addr)];
     }
-    let threshold = state.revocations.entry(node.to_owned()).or_insert(0);
-    *threshold = (*threshold).max(seq);
-    state.records.remove(node);
-    state.record_sources.remove(node);
+    apply_revocation(state, node, seq);
     vec![(
         json!({"type": "revoked", "node_id": node, "seq": seq.to_string()}),
         addr,
@@ -682,7 +768,12 @@ struct TunnelHostArgs {
 
 enum Command {
     Help,
-    Serve(String, Vec<String>),
+    Serve {
+        listen: String,
+        trust_keys: Vec<String>,
+        revocation_store: Option<PathBuf>,
+        propagate: Vec<SocketAddr>,
+    },
     Node(Box<NodeArgs>),
     TunnelHost(Box<TunnelHostArgs>),
 }
@@ -1432,6 +1523,8 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
         "serve" => {
             let mut listen = "0.0.0.0:9000".to_string();
             let mut trust_keys = Vec::new();
+            let mut revocation_store = None;
+            let mut propagate = Vec::new();
             let mut index = 1;
             while index < args.len() {
                 match args[index].as_str() {
@@ -1449,11 +1542,30 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
                         trust_keys.push(value.clone());
                         index += 1;
                     }
+                    "--revocation-store" => {
+                        let Some(value) = args.get(index + 1) else {
+                            return Err("--revocation-store requires a value".into());
+                        };
+                        revocation_store = Some(PathBuf::from(value));
+                        index += 1;
+                    }
+                    "--propagate-to" => {
+                        let Some(value) = args.get(index + 1) else {
+                            return Err("--propagate-to requires a value".into());
+                        };
+                        propagate.extend(resolve_list(value)?);
+                        index += 1;
+                    }
                     other => return Err(format!("unexpected argument: {other}")),
                 }
                 index += 1;
             }
-            Ok(Command::Serve(listen, trust_keys))
+            Ok(Command::Serve {
+                listen,
+                trust_keys,
+                revocation_store,
+                propagate,
+            })
         }
         "node" => Ok(Command::Node(Box::new(parse_node_args(&args[1..])?))),
         "tunnel-host" => {
@@ -1495,7 +1607,12 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
     }
 }
 
-fn run_serve(listen: &str, trust_keys: &[String]) {
+fn run_serve(
+    listen: &str,
+    trust_keys: &[String],
+    revocation_store: Option<&Path>,
+    propagate: &[SocketAddr],
+) {
     if trust_keys.iter().any(|key| {
         key.len() != 64
             || !key
@@ -1531,10 +1648,23 @@ fn run_serve(listen: &str, trust_keys: &[String]) {
     );
     let _ = std::io::stdout().flush();
     let bind_ip = local.ip();
+    let revocations = match revocation_store {
+        Some(path) => match load_revocations(path) {
+            Ok(map) => map,
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(2);
+            }
+        },
+        None => BTreeMap::new(),
+    };
     let mut buffer = [0u8; MAX_CONTROL_BYTES + 1];
     let mut limiter = RateLimiter::new();
     let mut state = State {
         trust_keys: trust_keys.to_vec(),
+        revocation_store: revocation_store.map(Path::to_path_buf),
+        propagate: propagate.to_vec(),
+        revocations,
         ..State::default()
     };
     loop {
@@ -1906,9 +2036,19 @@ fn main() {
     };
     match command {
         Command::Help => {
-            println!("wrp-zeroconf serve --listen HOST:PORT [--trust-key HEX] | node --id ID [--listen HOST:PORT] --rendezvous HOST:PORT[,..] [--relay HOST:PORT[,..]] [--peer ID] [--text TEXT] [--advertise ADDR[:PORT],..] [--peer-invite JSON|@FILE] [--secret S] [--signing-key HEX64] [--refresh-seconds N] [--no-direct] [--revoke [--revoke-seq N]] | tunnel-host --id ID --relay HOST:PORT [--session ID] --target HOST:PORT [--listen HOST:PORT]\nRendezvous + relay, node and QUIC tunnel forwarder CLI for wrp-zero-config/1 §6.1 over UDP. Prototype: plain UDP tunnel, no TURN/MASQUE adapters.");
+            println!("wrp-zeroconf serve --listen HOST:PORT [--trust-key HEX] [--revocation-store FILE] [--propagate-to HOST:PORT[,..]] | node --id ID [--listen HOST:PORT] --rendezvous HOST:PORT[,..] [--relay HOST:PORT[,..]] [--peer ID] [--text TEXT] [--advertise ADDR[:PORT],..] [--peer-invite JSON|@FILE] [--secret S] [--signing-key HEX64] [--refresh-seconds N] [--no-direct] [--revoke [--revoke-seq N]] | tunnel-host --id ID --relay HOST:PORT [--session ID] --target HOST:PORT [--listen HOST:PORT]\nRendezvous + relay, node and QUIC tunnel forwarder CLI for wrp-zero-config/1 §6.1 over UDP. Prototype: plain UDP tunnel, no TURN/MASQUE adapters.");
         }
-        Command::Serve(listen, trust_keys) => run_serve(&listen, &trust_keys),
+        Command::Serve {
+            listen,
+            trust_keys,
+            revocation_store,
+            propagate,
+        } => run_serve(
+            &listen,
+            &trust_keys,
+            revocation_store.as_deref(),
+            &propagate,
+        ),
         Command::Node(node_args) => match run_node(&node_args) {
             Ok(code) => {
                 if code != 0 {
@@ -2204,10 +2344,12 @@ mod tests {
         assert_eq!(bad[0].0["reason"], "invalid");
 
         let revoke = json!({"type": "revoke", "advertisement": ad_value});
-        let wrong_source = handle(&mut state, &revoke, other);
-        assert_eq!(wrong_source[0].0["reason"], "forbidden");
-        let revoked = handle(&mut state, &revoke, node_addr);
+        // Signed revocation is authenticated by the key, so another endpoint
+        // (for example after a restart or network change) may revoke it.
+        let revoked = handle(&mut state, &revoke, other);
         assert_eq!(revoked[0].0["type"], "revoked");
+        let replayed_revoke = handle(&mut state, &revoke, node_addr);
+        assert_eq!(replayed_revoke[0].0["reason"], "forbidden");
         let gone = handle(
             &mut state,
             &json!({"type": "lookup", "peer": node_id}),
@@ -2300,5 +2442,101 @@ mod tests {
             assert!(limiter.allow(ip));
         }
         assert!(!limiter.allow(ip));
+    }
+
+    #[test]
+    fn signed_revocation_propagates_and_persists() {
+        let dir = std::env::temp_dir().join(format!(
+            "wrp-zeroconf-revocation-store-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store_a = dir.join("a.json");
+        let store_b = dir.join("b.json");
+
+        let signer =
+            load_signer("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+                .unwrap();
+        let public = signer.public.clone();
+        let candidate = json!([{
+            "scope": "near-local",
+            "address": "192.168.1.20",
+            "port": "7810",
+            "priority": "250",
+            "generation": "1",
+        }]);
+        let advertisement =
+            build_advertisement(&signer, 1, candidate.as_array().unwrap(), epoch_seconds())
+                .unwrap();
+        let advertisement = serde_json::to_value(&advertisement).unwrap();
+        let register = json!({"type": "register", "advertisement": advertisement.clone()});
+
+        let node_addr = address(40400);
+        let other_addr = address(40401);
+        let peer_server = address(40402);
+        let mut state_a = State {
+            trust_keys: vec![public.clone()],
+            revocation_store: Some(store_a.clone()),
+            propagate: vec![peer_server],
+            ..State::default()
+        };
+        assert_eq!(
+            handle(&mut state_a, &register, node_addr)[0].0["type"],
+            "registered"
+        );
+
+        let revoke = json!({"type": "revoke", "advertisement": advertisement.clone()});
+        let replies = handle(&mut state_a, &revoke, other_addr);
+        assert_eq!(replies[0].0["type"], "revoked");
+        assert_eq!(replies[0].1, other_addr);
+        let sync = replies
+            .iter()
+            .find(|(value, target)| value["type"] == "revoke_sync" && *target == peer_server)
+            .expect("revocation must be propagated to configured peers");
+        assert_eq!(sync.0["advertisement"]["node_id"], public);
+        let stored: Value = serde_json::from_slice(&std::fs::read(&store_a).unwrap()).unwrap();
+        assert_eq!(stored[public.as_str()], 1);
+
+        let mut state_b = State {
+            trust_keys: vec![public.clone()],
+            revocation_store: Some(store_b.clone()),
+            propagate: vec![other_addr, address(40403)],
+            ..State::default()
+        };
+        handle(&mut state_b, &register, node_addr);
+        let tampered = json!({
+            "type": "revoke_sync",
+            "advertisement": {
+                "node_id": public,
+                "seq": "2",
+                "signature": "00".repeat(64),
+            },
+        });
+        assert!(handle(&mut state_b, &tampered, other_addr).is_empty());
+        assert!(!state_b.revocations.contains_key(&public));
+
+        let sync_message = json!({"type": "revoke_sync", "advertisement": advertisement});
+        let forwarded = handle(&mut state_b, &sync_message, other_addr);
+        assert_eq!(forwarded.len(), 1);
+        assert_eq!(forwarded[0].0["type"], "revoke_sync");
+        assert_eq!(forwarded[0].1, address(40403));
+        assert_eq!(state_b.revocations.get(&public), Some(&1));
+        let lookup_b = handle(
+            &mut state_b,
+            &json!({"type": "lookup", "peer": public}),
+            other_addr,
+        );
+        assert_eq!(lookup_b[0].0["type"], "not_found");
+
+        let mut reloaded = State {
+            trust_keys: vec![public.clone()],
+            revocations: load_revocations(&store_b).unwrap(),
+            ..State::default()
+        };
+        assert_eq!(reloaded.revocations.get(&public), Some(&1));
+        let replay = handle(&mut reloaded, &register, node_addr);
+        assert_eq!(replay[0].0["reason"], "revoked");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

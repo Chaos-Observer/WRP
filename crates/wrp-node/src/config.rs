@@ -52,6 +52,10 @@ pub struct ClientConfig {
     pub certificate: PathBuf,
     pub private_key: PathBuf,
     pub server_certificate: PathBuf,
+    /// Optional DISCOVERY.json (relative to this config) resolving the primary
+    /// replica target's candidate addresses. Only valid with `replica_group`.
+    #[serde(default)]
+    pub discovery_file: Option<String>,
 }
 
 /// Explicitly pinned alternate paths. These are user configuration, never redirects.
@@ -69,6 +73,10 @@ pub struct ReplicaTargetConfig {
     pub server_address: SocketAddr,
     pub server_name: String,
     pub server_certificate: PathBuf,
+    /// Optional DISCOVERY.json (relative to the client config) resolving this
+    /// replica target's candidate addresses while keeping its pinned certificate.
+    #[serde(default)]
+    pub discovery_file: Option<String>,
 }
 #[derive(Clone)]
 pub struct ClientTarget {
@@ -185,6 +193,8 @@ pub struct Client {
     pub pins: PeerPins,
     pub node: NodeId,
     pub config: ClientConfig,
+    /// Discovery results kept alive so tunnel listeners live as long as the client.
+    pub discovery: Vec<crate::discovery::Resolved>,
 }
 pub fn open_client(path: &Path) -> Result<Client> {
     open_service_client(path, crate::replicated_world::PROFILE)
@@ -230,43 +240,92 @@ pub(crate) fn open_service_client(path: &Path, profile: &str) -> Result<Client> 
     let server = certificate(base, &config.server_certificate)?;
     let primary_id = certificate_id(&server);
     let pins = PeerPins::new([primary_id])?;
+    if config.discovery_file.is_some() && config.replica_group.is_none() {
+        return Err(
+            "discovery_file requires replica_group; single-authority clients take DISCOVERY.json as a CLI argument"
+                .into(),
+        );
+    }
     let mut roots = RootCertStore::empty();
+    let mut discovered = Vec::new();
     let replicas = if let Some(group) = &config.replica_group {
         if config.actor.is_none() || group.alternates.len() > 7 {
             return Err("replica client requires an actor and at most eight targets".into());
         }
         let mut addresses = BTreeSet::new();
         let mut targets = Vec::new();
-        let mut add_target =
-            |address: SocketAddr, server_name: &str, cert: CertificateDer<'static>| -> Result<()> {
-                let id = certificate_id(&cert);
-                if address.port() == 0
-                    || address.ip().is_unspecified()
-                    || address.ip().is_multicast()
-                    || (address.is_ipv6() != config.bind.is_ipv6()
-                        && config
-                            .alternate_bind
-                            .is_none_or(|bind| bind.is_ipv6() != address.is_ipv6()))
-                    || server_name.is_empty()
-                    || server_name.len() > 253
-                    || !addresses.insert(address)
-                {
+        let mut add_target = |address: SocketAddr,
+                              server_name: &str,
+                              cert: CertificateDer<'static>,
+                              discovery_file: Option<&str>|
+         -> Result<()> {
+            let id = certificate_id(&cert);
+            if address.port() == 0
+                || address.ip().is_unspecified()
+                || address.ip().is_multicast()
+                || (address.is_ipv6() != config.bind.is_ipv6()
+                    && config
+                        .alternate_bind
+                        .is_none_or(|bind| bind.is_ipv6() != address.is_ipv6()))
+                || server_name.is_empty()
+                || server_name.len() > 253
+            {
+                return Err("invalid or duplicate replica client target".into());
+            }
+            let mut effective = vec![address];
+            if let Some(relative) = discovery_file {
+                let path = Path::new(relative);
+                let full = if path.is_absolute() {
+                    path.to_path_buf()
+                } else {
+                    base.join(path)
+                };
+                let resolved = crate::discovery::resolve(&full)?;
+                let bind_v4 = !config.bind.is_ipv6();
+                let can_v4 = bind_v4 || config.alternate_bind.is_some_and(|bind| !bind.is_ipv6());
+                let can_v6 = !bind_v4 || config.alternate_bind.is_some_and(|bind| bind.is_ipv6());
+                effective = resolved
+                    .addresses
+                    .iter()
+                    .copied()
+                    .filter(|candidate| {
+                        candidate.port() != 0
+                            && !candidate.ip().is_unspecified()
+                            && !candidate.ip().is_multicast()
+                            && if candidate.is_ipv6() { can_v6 } else { can_v4 }
+                    })
+                    .collect();
+                if effective.is_empty() {
+                    return Err("discovery produced no usable replica target address".into());
+                }
+                discovered.push(resolved);
+            }
+            roots.add(cert)?;
+            let pins = PeerPins::new([id])?;
+            for effective_address in effective {
+                if !addresses.insert(effective_address) {
                     return Err("invalid or duplicate replica client target".into());
                 }
-                roots.add(cert)?;
                 targets.push(ClientTarget {
-                    address,
+                    address: effective_address,
                     server_name: server_name.into(),
-                    pins: PeerPins::new([id])?,
+                    pins: pins.clone(),
                 });
-                Ok(())
-            };
-        add_target(config.server_address, &config.server_name, server)?;
+            }
+            Ok(())
+        };
+        add_target(
+            config.server_address,
+            &config.server_name,
+            server,
+            config.discovery_file.as_deref(),
+        )?;
         for alternate in &group.alternates {
             add_target(
                 alternate.server_address,
                 &alternate.server_name,
                 certificate(base, &alternate.server_certificate)?,
+                alternate.discovery_file.as_deref(),
             )?;
         }
         Some(ReplicaGroup {
@@ -301,6 +360,7 @@ pub(crate) fn open_service_client(path: &Path, profile: &str) -> Result<Client> 
         pins,
         node,
         config,
+        discovery: discovered,
     })
 }
 
@@ -349,5 +409,117 @@ impl Client {
             server_name: self.config.server_name.clone(),
             pins: self.pins.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_credentials(base: &Path, name: &str) {
+        let rcgen::CertifiedKey { cert, key_pair } =
+            rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        std::fs::write(base.join(format!("{name}.cert.der")), cert.der()).unwrap();
+        std::fs::write(
+            base.join(format!("{name}.key.der")),
+            key_pair.serialize_der(),
+        )
+        .unwrap();
+    }
+
+    fn entry(address: &str, port: &str) -> serde_json::Value {
+        serde_json::json!({
+            "scope": "near-local",
+            "address": address,
+            "port": port,
+            "priority": "250",
+            "generation": "1",
+        })
+    }
+
+    fn invite(node: &str, candidates: Vec<serde_json::Value>) -> String {
+        serde_json::json!({
+            "profile": wrp_protocol::connectivity::PROFILE,
+            "node_id": node,
+            "candidates": candidates,
+        })
+        .to_string()
+    }
+
+    #[tokio::test]
+    async fn replica_targets_expand_from_discovery_files() {
+        let base =
+            std::env::temp_dir().join(format!("wrp-config-discovery-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        write_credentials(&base, "client");
+        write_credentials(&base, "host");
+        write_credentials(&base, "alt");
+
+        std::fs::write(
+            base.join("primary-invite.json"),
+            invite(
+                "alice",
+                vec![entry("192.168.1.20", "7810"), entry("192.168.1.21", "7811")],
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            base.join("primary-discovery.json"),
+            r#"{"invite_file":"primary-invite.json","peer":"alice"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            base.join("alt-invite.json"),
+            invite("bob", vec![entry("192.168.1.30", "7810")]),
+        )
+        .unwrap();
+        std::fs::write(
+            base.join("alt-discovery.json"),
+            r#"{"invite_file":"alt-invite.json","peer":"bob"}"#,
+        )
+        .unwrap();
+        let config = serde_json::json!({
+            "actor": vec![1; 32],
+            "bind": "127.0.0.1:0",
+            "server_address": "127.0.0.1:1111",
+            "server_name": "localhost",
+            "world": vec![5; 32],
+            "certificate": "client.cert.der",
+            "private_key": "client.key.der",
+            "server_certificate": "host.cert.der",
+            "discovery_file": "primary-discovery.json",
+            "replica_group": {
+                "host_profile": "helios-raft-host/1",
+                "enrollment_policy": vec![7; 32],
+                "alternates": [{
+                    "server_address": "127.0.0.1:2222",
+                    "server_name": "localhost",
+                    "server_certificate": "alt.cert.der",
+                    "discovery_file": "alt-discovery.json",
+                }],
+            },
+        });
+        let path = base.join("client.json");
+        std::fs::write(&path, config.to_string()).unwrap();
+        let client = open_client(&path).unwrap();
+        let targets = &client.replicas.as_ref().unwrap().targets;
+        let addresses: Vec<String> = targets
+            .iter()
+            .map(|target| target.address.to_string())
+            .collect();
+        assert_eq!(addresses.len(), 3, "{addresses:?}");
+        assert!(addresses.contains(&"192.168.1.20:7810".to_string()));
+        assert!(addresses.contains(&"192.168.1.21:7811".to_string()));
+        assert!(addresses.contains(&"192.168.1.30:7810".to_string()));
+        assert!(!addresses.contains(&"127.0.0.1:1111".to_string()));
+        assert_eq!(client.discovery.len(), 2);
+        client.close().await;
+
+        let mut invalid = config.clone();
+        invalid.as_object_mut().unwrap().remove("replica_group");
+        std::fs::write(&path, invalid.to_string()).unwrap();
+        assert!(open_client(&path).is_err());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
