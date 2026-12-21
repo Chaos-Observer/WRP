@@ -5,6 +5,7 @@ Scope: loopback/lab verification of tools/wrp_zeroconf.py paths (direct IPv4,
 IPv6 loopback, dual-stack node, relay fallback, offline invite, multi-rendezvous
 fallback). It provides no public-network, TLS/QUIC or production relay evidence.
 """
+import itertools
 import json
 import os
 import socket
@@ -38,7 +39,13 @@ def spawn(args):
     return process, info
 
 
+_SEND_SEQUENCE = itertools.count(1)
+
+
 def send(args):
+    args = list(args)
+    if "--id" in args:
+        args[args.index("--id") + 1] = f"bob{next(_SEND_SEQUENCE)}"
     result = subprocess.run(
         [sys.executable, TOOL, "node"] + args,
         capture_output=True,
@@ -100,13 +107,13 @@ def run_scenarios():
         relay_port = free_port()
         relay_only, relay_info = spawn(
             [
-                "node", "--id", "alice", "--listen", f"127.0.0.1:{relay_port}",
+                "node", "--id", "relay-alice", "--listen", f"127.0.0.1:{relay_port}",
                 "--rendezvous", f"127.0.0.1:{port}", "--no-direct",
             ]
         )
         processes.append(relay_only)
         rc, online = send(
-            ["--id", "bob", "--rendezvous", f"127.0.0.1:{port}", "--peer", "alice", "--text", "relay"]
+            ["--id", "bob", "--rendezvous", f"127.0.0.1:{port}", "--peer", "relay-alice", "--text", "relay"]
         )
         rc2, invited = send(["--id", "bob", "--peer-invite", json.dumps(relay_info.get("invite")), "--text", "relay-invite"])
         record(

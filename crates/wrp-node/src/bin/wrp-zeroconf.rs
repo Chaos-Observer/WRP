@@ -24,12 +24,16 @@ pub const MAX_PAYLOAD_BYTES: usize = 2048;
 pub const DEFAULT_TTL_SECONDS: u64 = 600;
 pub const MAX_SESSION_TTL_SECONDS: u64 = 600;
 pub const MAX_SESSION_QUOTA: u64 = 1024 * 1024;
+pub const MAX_RECORDS: usize = 1024;
+pub const MAX_ATTACHED: usize = 1024;
+pub const MAX_SESSIONS: usize = 1024;
 
 struct Session {
     a: String,
     b: String,
     bytes: u64,
     quota: u64,
+    expires: Instant,
 }
 
 #[derive(Default)]
@@ -98,6 +102,16 @@ fn handle(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Socke
             let Some(node) = valid_id(msg.get("node_id")) else {
                 return vec![];
             };
+            if state
+                .attached
+                .get(node)
+                .is_some_and(|existing| *existing != addr)
+            {
+                return vec![(error(None, "forbidden"), addr)];
+            }
+            if !state.attached.contains_key(node) && state.attached.len() >= MAX_ATTACHED {
+                return vec![(error(None, "quota"), addr)];
+            }
             state.attached.insert(node.to_owned(), addr);
             vec![(json!({"type": "attached", "node_id": node}), addr)]
         }
@@ -117,6 +131,19 @@ fn register(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Soc
         }
         if !state.trust_keys.is_empty() && !state.trust_keys.contains(&ad.signing_key) {
             return vec![(error(None, "forbidden"), addr)];
+        }
+        let Some(seq) = ad.seq.parse::<u64>().ok().filter(|seq| *seq > 0) else {
+            return vec![(error(None, "invalid"), addr)];
+        };
+        if !state.records.contains_key(&ad.node_id) && state.records.len() >= MAX_RECORDS {
+            return vec![(error(None, "quota"), addr)];
+        }
+        if state
+            .revocations
+            .get(&ad.node_id)
+            .is_some_and(|revoked_seq| seq <= *revoked_seq)
+        {
+            return vec![(error(None, "revoked"), addr)];
         }
         let Ok(candidates) = serde_json::to_value(&ad.candidates) else {
             return vec![(error(None, "invalid"), addr)];
@@ -164,6 +191,9 @@ fn register(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Soc
         .is_some_and(|revoked_seq| seq <= *revoked_seq)
     {
         return vec![(error(None, "revoked"), addr)];
+    }
+    if !state.records.contains_key(node) && state.records.len() >= MAX_RECORDS {
+        return vec![(error(None, "quota"), addr)];
     }
     let record = json!({
         "type": "record",
@@ -260,6 +290,12 @@ fn allocate(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Soc
     if quota == 0 {
         return vec![(error(Some(session), "quota"), addr)];
     }
+    if state.sessions.contains_key(session) {
+        return vec![(error(Some(session), "session"), addr)];
+    }
+    if state.sessions.len() >= MAX_SESSIONS {
+        return vec![(error(Some(session), "quota"), addr)];
+    }
     state.sessions.insert(
         session.to_owned(),
         Session {
@@ -267,6 +303,7 @@ fn allocate(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Soc
             b: peer.to_owned(),
             bytes: 0,
             quota,
+            expires: Instant::now() + Duration::from_secs(MAX_SESSION_TTL_SECONDS),
         },
     );
     vec![(
@@ -289,6 +326,14 @@ fn data(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, SocketA
     let Some(payload) = msg.get("payload") else {
         return vec![(error(Some(session_id), "session"), addr)];
     };
+    if state
+        .sessions
+        .get(session_id)
+        .is_some_and(|session| Instant::now() >= session.expires)
+    {
+        state.sessions.remove(session_id);
+        return vec![(error(Some(session_id), "expired"), addr)];
+    }
     let Some(session) = state.sessions.get(session_id) else {
         return vec![(error(Some(session_id), "session"), addr)];
     };
@@ -1616,5 +1661,61 @@ mod tests {
             other,
         );
         assert_eq!(gone[0].0["type"], "not_found");
+        let replayed = handle(&mut state, &register, node_addr);
+        assert_eq!(replayed[0].0["reason"], "revoked");
+    }
+
+    #[test]
+    fn attach_hijack_session_overwrite_and_expiry_are_rejected() {
+        let mut state = State::default();
+        let alice = address(40200);
+        let bob = address(40201);
+        let intruder = address(40202);
+        handle(
+            &mut state,
+            &json!({"type": "attach", "node_id": "alice"}),
+            alice,
+        );
+        let hijack = handle(
+            &mut state,
+            &json!({"type": "attach", "node_id": "alice"}),
+            intruder,
+        );
+        assert_eq!(hijack[0].0["reason"], "forbidden");
+        assert_eq!(state.attached.get("alice"), Some(&alice));
+        handle(
+            &mut state,
+            &json!({"type": "attach", "node_id": "bob"}),
+            bob,
+        );
+
+        let allocate = json!({
+            "type": "allocate", "session": "bob.s1.relay",
+            "initiator": "bob", "peer": "alice", "quota_bytes": 512,
+        });
+        assert_eq!(handle(&mut state, &allocate, bob)[0].0["type"], "allocated");
+        let overwrite = handle(
+            &mut state,
+            &json!({
+                "type": "allocate", "session": "bob.s1.relay",
+                "initiator": "bob", "peer": "alice", "quota_bytes": 1048576,
+            }),
+            bob,
+        );
+        assert_eq!(overwrite[0].0["reason"], "session");
+
+        if let Some(session) = state.sessions.get_mut("bob.s1.relay") {
+            session.expires = Instant::now() - Duration::from_secs(1);
+        }
+        let expired = handle(
+            &mut state,
+            &json!({
+                "type": "data", "session": "bob.s1.relay", "from": "bob",
+                "payload": {"type": "op"},
+            }),
+            bob,
+        );
+        assert_eq!(expired[0].0["reason"], "expired");
+        assert!(!state.sessions.contains_key("bob.s1.relay"));
     }
 }

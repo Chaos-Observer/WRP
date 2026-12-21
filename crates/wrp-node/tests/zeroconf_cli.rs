@@ -98,7 +98,7 @@ fn rust_server_and_nodes_cover_direct_relay_and_invite() {
     let (ok, invited) = run_sender(&[
         "node",
         "--id",
-        "bob",
+        "bob-invite",
         "--peer-invite",
         &invite_arg,
         "--text",
@@ -113,7 +113,7 @@ fn rust_server_and_nodes_cover_direct_relay_and_invite() {
     let (_relay_only, relay_ready) = spawn_reader(&[
         "node",
         "--id",
-        "alice",
+        "relay-alice",
         "--listen",
         &relay_addr,
         "--rendezvous",
@@ -124,18 +124,18 @@ fn rust_server_and_nodes_cover_direct_relay_and_invite() {
     let (ok, relayed) = run_sender(&[
         "node",
         "--id",
-        "bob",
+        "bob-relay",
         "--rendezvous",
         &server_addr,
         "--peer",
-        "alice",
+        "relay-alice",
         "--text",
         "relay",
     ]);
     assert!(ok, "{relayed}");
     assert_eq!(relayed["status"], "ok");
     assert_eq!(relayed["path"], "relay");
-    assert_eq!(relayed["result"]["value"], "alice:relay");
+    assert_eq!(relayed["result"]["value"], "relay-alice:relay");
 }
 
 #[test]

@@ -115,6 +115,11 @@ fn candidates_from_record(
 ) -> Option<Vec<Candidate>> {
     let raw: Vec<serde_json::Value> = if let Some(ad_value) = record.get("advertisement") {
         let ad: Advertisement = serde_json::from_value(ad_value.clone()).ok()?;
+        if let Some(top) = record.get("node_id").and_then(serde_json::Value::as_str) {
+            if top != ad.node_id {
+                return None;
+            }
+        }
         if ad.verify_signature().is_err() {
             return None;
         }
@@ -156,7 +161,10 @@ fn lookup_one(
     let mut buffer = [0u8; MAX_RESPONSE_BYTES];
     while Instant::now() < deadline {
         match socket.recv_from(&mut buffer) {
-            Ok((size, _from)) => {
+            Ok((size, from)) => {
+                if from != remote {
+                    continue;
+                }
                 let Ok(value) = serde_json::from_slice::<serde_json::Value>(&buffer[..size]) else {
                     continue;
                 };
@@ -201,6 +209,19 @@ pub fn lookup(
     Err(last.into())
 }
 
+fn record_expiry(value: &serde_json::Value) -> Option<u64> {
+    value
+        .get("expires_at")
+        .and_then(serde_json::Value::as_str)
+        .or_else(|| {
+            value
+                .get("advertisement")
+                .and_then(|ad| ad.get("expires_at"))
+                .and_then(serde_json::Value::as_str)
+        })
+        .and_then(|text| text.parse::<u64>().ok())
+}
+
 fn invite_candidates(
     path: &Path,
     expected_peer: Option<&str>,
@@ -219,6 +240,15 @@ fn invite_candidates(
     if let Some(peer) = expected_peer {
         if node_id != peer {
             return Err("invite node_id does not match discovery peer".into());
+        }
+    }
+    if let Some(expiry) = record_expiry(&value) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs())
+            .unwrap_or(0);
+        if expiry <= now {
+            return Err("invite has expired".into());
         }
     }
     candidates_from_record(&value, trusted_keys)
@@ -404,14 +434,18 @@ mod tests {
             decode_hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
                 .try_into()
                 .unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs())
+            .unwrap_or(120);
         let mut ad = Advertisement {
             profile: wrp_protocol::connectivity::PROFILE.into(),
             node_id: "11".repeat(32),
             service_profiles: vec!["wrp-world/1".into()],
             advertisement_id: "22".repeat(32),
             seq: "1".into(),
-            issued_at: "100".into(),
-            expires_at: "700".into(),
+            issued_at: (now - 60).to_string(),
+            expires_at: (now + 600).to_string(),
             signing_key: "00".repeat(32),
             signature: "00".repeat(64),
             candidates: vec![Candidate {
@@ -485,6 +519,31 @@ mod tests {
         )
         .unwrap();
         assert!(resolve(&bad_config).is_err());
+
+        let expired_path = dir.join("expired-invite.json");
+        fs::write(
+            &expired_path,
+            serde_json::json!({
+                "profile": wrp_protocol::connectivity::PROFILE,
+                "node_id": "1111111111111111111111111111111111111111111111111111111111111111",
+                "expires_at": "1",
+                "candidates": [entry("near-local", "192.168.1.20", "7810", "250", "1")],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let expired_config = dir.join("expired.json");
+        fs::write(
+            &expired_config,
+            r#"{"invite_file":"expired-invite.json","peer":"1111111111111111111111111111111111111111111111111111111111111111"}"#,
+        )
+        .unwrap();
+        assert!(resolve(&expired_config).is_err());
+
+        let mut mismatched = record.clone();
+        mismatched["node_id"] =
+            serde_json::json!("2222222222222222222222222222222222222222222222222222222222222222");
+        assert!(candidates_from_record(&mismatched, &[signing_key]).is_none());
         let _ = fs::remove_dir_all(&dir);
     }
 }

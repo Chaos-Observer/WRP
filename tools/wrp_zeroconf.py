@@ -46,6 +46,9 @@ MAX_PAYLOAD_BYTES = 2048
 DEFAULT_TTL = 600
 MAX_SESSION_TTL = 600
 MAX_SESSION_QUOTA = 1024 * 1024
+MAX_RECORDS = 1024
+MAX_ATTACHED = 1024
+MAX_SESSIONS = 1024
 DEFAULT_SECRET = "wrp-zeroconf-demo-secret"
 SCOPE_RANK = {"global-v6": 0, "ipv4": 1, "near-local": 2, "relay": 3}
 PROBE_TIMEOUT = 0.25
@@ -282,6 +285,9 @@ class ZeroConfigServer:
             if nid in self.revocations and seq_value <= self.revocations[nid]:
                 self.sock.send({"type": "error", "reason": "revoked"}, addr)
                 return
+            if nid not in self.records and len(self.records) >= MAX_RECORDS:
+                self.sock.send({"type": "error", "reason": "quota"}, addr)
+                return
             self.records[nid] = {
                 "type": "record",
                 "node_id": nid,
@@ -328,6 +334,13 @@ class ZeroConfigServer:
             nid = msg.get("node_id")
             if not valid_id(nid):
                 return
+            existing = self.attached.get(nid)
+            if existing is not None and existing != addr:
+                self.sock.send({"type": "error", "reason": "forbidden"}, addr)
+                return
+            if existing is None and len(self.attached) >= MAX_ATTACHED:
+                self.sock.send({"type": "error", "reason": "quota"}, addr)
+                return
             self.attached[nid] = addr
             self.sock.send({"type": "attached", "node_id": nid}, addr)
         elif kind == "allocate":
@@ -347,7 +360,19 @@ class ZeroConfigServer:
             if quota <= 0:
                 self.sock.send({"type": "error", "session": sid, "reason": "quota"}, addr)
                 return
-            self.sessions[sid] = {"a": initiator, "b": peer, "bytes": 0, "quota": quota}
+            if sid in self.sessions:
+                self.sock.send({"type": "error", "session": sid, "reason": "session"}, addr)
+                return
+            if len(self.sessions) >= MAX_SESSIONS:
+                self.sock.send({"type": "error", "session": sid, "reason": "quota"}, addr)
+                return
+            self.sessions[sid] = {
+                "a": initiator,
+                "b": peer,
+                "bytes": 0,
+                "quota": quota,
+                "expires": time.monotonic() + MAX_SESSION_TTL,
+            }
             self.sock.send(
                 {
                     "type": "allocated",
@@ -365,6 +390,10 @@ class ZeroConfigServer:
                 return
             if self.attached.get(sender) != addr:
                 self.sock.send({"type": "error", "session": sid, "reason": "forbidden"}, addr)
+                return
+            if time.monotonic() >= session.get("expires", 0):
+                self.sessions.pop(sid, None)
+                self.sock.send({"type": "error", "session": sid, "reason": "expired"}, addr)
                 return
             payload = msg.get("payload")
             size = len(json.dumps(payload, separators=(",", ":")).encode())
