@@ -6,12 +6,14 @@
 //! quotas and attached source addresses. It does not verify signed
 //! advertisements, provide TLS/QUIC, or implement TURN/MASQUE adapters; these
 //! remain production work.
+use ring::hmac;
 use serde_json::{json, Value};
 use std::{
+    cmp::Reverse,
     collections::BTreeMap,
     io::Write,
-    net::{SocketAddr, ToSocketAddrs, UdpSocket},
-    time::{SystemTime, UNIX_EPOCH},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 pub const PROFILE: &str = "wrp-zero-config/1";
@@ -254,52 +256,681 @@ fn data(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, SocketA
     )]
 }
 
-fn parse_listen(args: &[String]) -> Option<String> {
-    let mut listen = None;
+const DEFAULT_SECRET: &str = "wrp-zeroconf-demo-secret";
+
+struct NodeArgs {
+    id: String,
+    listen: String,
+    rendezvous: Option<String>,
+    relay: Option<String>,
+    peer: Option<String>,
+    text: String,
+    advertise: Option<String>,
+    peer_invite: Option<String>,
+    secret: String,
+    no_direct: bool,
+    revoke: bool,
+    revoke_seq: String,
+}
+
+enum Command {
+    Help,
+    Serve(String),
+    Node(Box<NodeArgs>),
+}
+
+fn resolve_socket(text: &str) -> Result<SocketAddr, String> {
+    if let Ok(addr) = text.parse::<SocketAddr>() {
+        return Ok(addr);
+    }
+    let mut iter = text
+        .to_socket_addrs()
+        .map_err(|error| format!("cannot resolve {text}: {error}"))?;
+    iter.next().ok_or_else(|| format!("cannot resolve {text}"))
+}
+
+fn resolve_list(text: &str) -> Result<Vec<SocketAddr>, String> {
+    let mut out = Vec::new();
+    for part in text.split(',') {
+        let part = part.trim();
+        if !part.is_empty() {
+            out.push(resolve_socket(part)?);
+        }
+    }
+    Ok(out)
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn hex_decode(text: &str) -> Option<Vec<u8>> {
+    if !text.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).ok())
+        .collect()
+}
+
+fn valid_id_str(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 32
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+}
+
+fn is_public_v4(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    !(ip.is_unspecified()
+        || ip.is_loopback()
+        || ip.is_private()
+        || ip.is_link_local()
+        || ip.is_broadcast()
+        || ip.is_documentation()
+        || ip.is_multicast()
+        || o[0] == 0
+        || o[0] >= 240
+        || (o[0] == 100 && (o[1] & 0xc0) == 64)
+        || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+        || (o[0] == 198 && (o[1] == 18 || o[1] == 19)))
+}
+
+fn is_global_v6(ip: Ipv6Addr) -> bool {
+    let b = ip.octets();
+    (b[0] & 0xe0) == 0x20
+        && !(b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8)
+        && !(b[0] == 0x3f && b[1] == 0xff && (b[2] & 0xf0) == 0)
+}
+
+fn is_near_local_v6(ip: Ipv6Addr) -> bool {
+    let b = ip.octets();
+    (b[0] & 0xfe) == 0xfc || (b[0] == 0xfe && (b[1] & 0xc0) == 0x80)
+}
+
+fn candidate_scope(address: &str) -> Option<&'static str> {
+    let ip: IpAddr = address.parse().ok()?;
+    match ip {
+        IpAddr::V4(v4) => {
+            if v4.is_loopback() || v4.is_private() || v4.is_link_local() {
+                Some("near-local")
+            } else if is_public_v4(v4) && !v4.is_multicast() {
+                Some("ipv4")
+            } else {
+                None
+            }
+        }
+        IpAddr::V6(v6) => {
+            if v6.is_loopback() || is_near_local_v6(v6) {
+                Some("near-local")
+            } else if is_global_v6(v6) {
+                Some("global-v6")
+            } else {
+                None
+            }
+        }
+    }
+}
+
+fn make_candidate(
+    scope: &str,
+    address: &str,
+    port: u16,
+    priority: u32,
+    generation: u32,
+) -> Option<Value> {
+    let ip: IpAddr = address.parse().ok()?;
+    let canonical = ip.to_string();
+    if canonical != address || port == 0 || priority > 255 || generation == 0 {
+        return None;
+    }
+    let allowed = match scope {
+        "ipv4" => matches!(ip, IpAddr::V4(v) if is_public_v4(v) && !v.is_multicast()),
+        "global-v6" => matches!(ip, IpAddr::V6(v) if is_global_v6(v)),
+        "near-local" => match ip {
+            IpAddr::V4(v) => v.is_loopback() || v.is_private() || v.is_link_local(),
+            IpAddr::V6(v) => v.is_loopback() || is_near_local_v6(v),
+        },
+        "relay" => match ip {
+            IpAddr::V4(v) => {
+                v.is_loopback() || v.is_private() || (is_public_v4(v) && !v.is_multicast())
+            }
+            IpAddr::V6(v) => v.is_loopback() || is_near_local_v6(v) || is_global_v6(v),
+        },
+        _ => false,
+    };
+    if !allowed {
+        return None;
+    }
+    Some(json!({
+        "scope": scope,
+        "address": canonical,
+        "port": port.to_string(),
+        "priority": priority.to_string(),
+        "generation": generation.to_string(),
+    }))
+}
+
+fn candidate_ok(candidate: &Value) -> bool {
+    let (Some(scope), Some(address)) = (candidate["scope"].as_str(), candidate["address"].as_str())
+    else {
+        return false;
+    };
+    let (Some(port), Some(priority), Some(generation)) = (
+        candidate["port"]
+            .as_str()
+            .and_then(|s| s.parse::<u16>().ok()),
+        candidate["priority"]
+            .as_str()
+            .and_then(|s| s.parse::<u32>().ok()),
+        candidate["generation"]
+            .as_str()
+            .and_then(|s| s.parse::<u32>().ok()),
+    ) else {
+        return false;
+    };
+    make_candidate(scope, address, port, priority, generation).is_some()
+}
+
+fn sort_candidates(list: &mut [Value]) {
+    fn key(c: &Value) -> (u8, Reverse<u32>, Reverse<u32>, String, u16) {
+        let rank = match c["scope"].as_str().unwrap_or("") {
+            "global-v6" => 0,
+            "ipv4" => 1,
+            "near-local" => 2,
+            _ => 3,
+        };
+        (
+            rank,
+            Reverse(
+                c["priority"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0),
+            ),
+            Reverse(
+                c["generation"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0),
+            ),
+            c["address"].as_str().unwrap_or("").to_owned(),
+            c["port"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0),
+        )
+    }
+    list.sort_by_key(key);
+}
+
+fn proof_ok(secret: &[u8], authority: &str, op_id: &str, record: &Value) -> bool {
+    if record["type"] != "op_result" || record["op_id"] != op_id || record["authority"] != authority
+    {
+        return false;
+    }
+    let (Some(value), Some(proof)) = (record["value"].as_str(), record["proof"].as_str()) else {
+        return false;
+    };
+    let Some(signature) = hex_decode(proof) else {
+        return false;
+    };
+    let key = hmac::Key::new(hmac::HMAC_SHA256, secret);
+    hmac::verify(
+        &key,
+        format!("{authority}|{op_id}|{value}").as_bytes(),
+        &signature,
+    )
+    .is_ok()
+}
+
+fn parse_advertise_entry(entry: &str, default_port: u16) -> Result<(String, u16), String> {
+    if let Some(rest) = entry.strip_prefix('[') {
+        let (host, port_text) = rest
+            .split_once("]:")
+            .ok_or_else(|| format!("bad advertise address {entry:?}"))?;
+        let port = port_text
+            .parse::<u16>()
+            .map_err(|_| format!("bad advertise port {entry:?}"))?;
+        return Ok((host.to_string(), port));
+    }
+    if entry.matches(':').count() == 1 {
+        if let Some((host, port_text)) = entry.split_once(':') {
+            if let Ok(port) = port_text.parse::<u16>() {
+                return Ok((host.to_string(), port));
+            }
+        }
+    }
+    Ok((entry.to_string(), default_port))
+}
+
+struct NodeCli {
+    id: String,
+    secret: Vec<u8>,
+    socket: UdpSocket,
+    port: u16,
+    results: BTreeMap<String, Value>,
+}
+
+impl NodeCli {
+    fn send(&self, value: &Value, addr: SocketAddr) {
+        if let Ok(bytes) = serde_json::to_vec(value) {
+            let _ = self.socket.send_to(&bytes, addr);
+        }
+    }
+
+    fn recv(&self, timeout: Duration) -> Option<(Value, SocketAddr)> {
+        let _ = self
+            .socket
+            .set_read_timeout(Some(timeout.max(Duration::from_millis(1))));
+        let mut buffer = [0u8; MAX_CONTROL_BYTES + 1];
+        loop {
+            match self.socket.recv_from(&mut buffer) {
+                Ok((size, addr)) => {
+                    if size == 0 || size > MAX_CONTROL_BYTES {
+                        continue;
+                    }
+                    let Ok(value) = serde_json::from_slice::<Value>(&buffer[..size]) else {
+                        continue;
+                    };
+                    if value.is_object() {
+                        return Some((value, addr));
+                    }
+                }
+                Err(_) => return None,
+            }
+        }
+    }
+
+    fn sign(&self, op_id: &str, value: &str) -> String {
+        let key = hmac::Key::new(hmac::HMAC_SHA256, &self.secret);
+        let tag = hmac::sign(&key, format!("{}|{}|{}", self.id, op_id, value).as_bytes());
+        hex_encode(tag.as_ref())
+    }
+
+    fn apply(&mut self, op_id: &str, payload: Option<&Value>) -> Value {
+        if let Some(existing) = self.results.get(op_id) {
+            return existing.clone();
+        }
+        let cmd = payload
+            .and_then(|p| p.get("cmd"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let value = format!("{}:{cmd}", self.id);
+        let proof = self.sign(op_id, &value);
+        let result = json!({
+            "type": "op_result",
+            "op_id": op_id,
+            "authority": self.id,
+            "value": value,
+            "proof": proof,
+        });
+        self.results.insert(op_id.to_owned(), result.clone());
+        result
+    }
+
+    fn handle_local(&mut self, msg: &Value, addr: SocketAddr) -> bool {
+        match msg["type"].as_str() {
+            Some("probe") => {
+                self.send(
+                    &json!({
+                        "type": "probe_ack",
+                        "nonce": msg["nonce"].clone(),
+                        "node_id": self.id,
+                    }),
+                    addr,
+                );
+                true
+            }
+            Some("op") => {
+                if let Some(op_id) = msg["op_id"].as_str() {
+                    let reply = self.apply(op_id, msg.get("payload"));
+                    self.send(&reply, addr);
+                    true
+                } else {
+                    false
+                }
+            }
+            Some("data") => {
+                let payload = &msg["payload"];
+                if payload["type"] == "op" {
+                    if let Some(op_id) = payload["op_id"].as_str() {
+                        let reply = self.apply(op_id, payload.get("payload"));
+                        self.send(
+                            &json!({
+                                "type": "data",
+                                "session": msg["session"].clone(),
+                                "from": self.id,
+                                "payload": reply,
+                            }),
+                            addr,
+                        );
+                        return true;
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn wait_for<F>(&mut self, predicate: F, timeout: Duration) -> Option<(Value, SocketAddr)>
+    where
+        F: Fn(&Value, SocketAddr) -> bool,
+    {
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline {
+            let remaining = (deadline - Instant::now()).min(Duration::from_millis(50));
+            let Some((msg, addr)) = self.recv(remaining) else {
+                continue;
+            };
+            if self.handle_local(&msg, addr) {
+                continue;
+            }
+            if predicate(&msg, addr) {
+                return Some((msg, addr));
+            }
+        }
+        None
+    }
+
+    fn serve_forever(&mut self) {
+        loop {
+            if let Some((msg, addr)) = self.recv(Duration::from_millis(200)) {
+                self.handle_local(&msg, addr);
+            }
+        }
+    }
+
+    fn attach(&mut self, relay: SocketAddr) -> bool {
+        let id = self.id.clone();
+        self.send(&json!({"type": "attach", "node_id": id}), relay);
+        self.wait_for(
+            move |msg, _| msg["type"] == "attached" && msg["node_id"] == id.as_str(),
+            Duration::from_secs(1),
+        )
+        .is_some()
+    }
+
+    fn register(&mut self, server: SocketAddr, candidates: &[Value], seq: u32) -> Option<Value> {
+        let now = epoch_seconds();
+        self.send(
+            &json!({
+                "type": "register",
+                "node_id": self.id,
+                "seq": seq.to_string(),
+                "issued_at": now.to_string(),
+                "expires_at": (now + DEFAULT_TTL_SECONDS).to_string(),
+                "candidates": candidates,
+            }),
+            server,
+        );
+        self.wait_for(
+            |reply, _| reply["type"] == "registered",
+            Duration::from_secs(1),
+        )
+        .map(|(msg, _)| msg)
+    }
+
+    fn perform(&mut self, record: &Value, peer_id: &str, text: &str) -> Value {
+        let mut accepted = Vec::new();
+        let mut rejected = Vec::new();
+        for candidate in record["candidates"].as_array().cloned().unwrap_or_default() {
+            if candidate_ok(&candidate) {
+                accepted.push(candidate);
+            } else {
+                rejected.push(candidate);
+            }
+        }
+        sort_candidates(&mut accepted);
+        let mut op_bytes = [0u8; 8];
+        if getrandom::getrandom(&mut op_bytes).is_err() {
+            return json!({"status": "error", "error": "random source failed"});
+        }
+        let op_id = hex_encode(&op_bytes);
+
+        for candidate in accepted.iter().filter(|c| c["scope"] != "relay") {
+            let Ok(address) = candidate["address"]
+                .as_str()
+                .unwrap_or("")
+                .parse::<IpAddr>()
+            else {
+                continue;
+            };
+            let Some(port) = candidate["port"]
+                .as_str()
+                .and_then(|s| s.parse::<u16>().ok())
+            else {
+                continue;
+            };
+            let addr = SocketAddr::new(address, port);
+            let mut nonce_bytes = [0u8; 8];
+            if getrandom::getrandom(&mut nonce_bytes).is_err() {
+                continue;
+            }
+            let nonce = hex_encode(&nonce_bytes);
+            self.send(&json!({"type": "probe", "nonce": nonce}), addr);
+            let nonce_check = nonce.clone();
+            let got_ack = self
+                .wait_for(
+                    move |msg, from| {
+                        msg["type"] == "probe_ack"
+                            && msg["nonce"] == nonce_check.as_str()
+                            && from == addr
+                    },
+                    Duration::from_millis(250),
+                )
+                .is_some();
+            if !got_ack {
+                continue;
+            }
+            self.send(
+                &json!({"type": "op", "op_id": op_id, "payload": {"cmd": text}}),
+                addr,
+            );
+            let op_check = op_id.clone();
+            let reply = self
+                .wait_for(
+                    move |msg, from| {
+                        from == addr
+                            && msg["type"] == "op_result"
+                            && msg["op_id"] == op_check.as_str()
+                    },
+                    Duration::from_millis(1200),
+                )
+                .map(|(msg, _)| msg);
+            match reply {
+                None => {
+                    return json!({
+                        "status": "unknown",
+                        "path": "direct",
+                        "scope": candidate["scope"],
+                        "rejected": rejected,
+                    })
+                }
+                Some(reply) => {
+                    if proof_ok(&self.secret, peer_id, &op_id, &reply) {
+                        return json!({
+                            "status": "ok",
+                            "path": "direct",
+                            "scope": candidate["scope"],
+                            "result": reply,
+                            "rejected": rejected,
+                        });
+                    }
+                    return json!({
+                        "status": "rejected",
+                        "path": "direct",
+                        "scope": candidate["scope"],
+                        "rejected": rejected,
+                    });
+                }
+            }
+        }
+
+        for candidate in accepted.iter().filter(|c| c["scope"] == "relay") {
+            let Ok(address) = candidate["address"]
+                .as_str()
+                .unwrap_or("")
+                .parse::<IpAddr>()
+            else {
+                continue;
+            };
+            let Some(port) = candidate["port"]
+                .as_str()
+                .and_then(|s| s.parse::<u16>().ok())
+            else {
+                continue;
+            };
+            let relay_addr = SocketAddr::new(address, port);
+            let session = format!("{}.{}.relay", self.id, op_id);
+            self.send(
+                &json!({
+                    "type": "allocate",
+                    "session": session,
+                    "initiator": self.id,
+                    "peer": peer_id,
+                    "quota_bytes": 65536,
+                }),
+                relay_addr,
+            );
+            let session_check = session.clone();
+            let allocated = self
+                .wait_for(
+                    move |msg, _| {
+                        msg["session"] == session_check.as_str()
+                            && (msg["type"] == "allocated" || msg["type"] == "error")
+                    },
+                    Duration::from_millis(500),
+                )
+                .map(|(msg, _)| msg);
+            if !allocated.is_some_and(|msg| msg["type"] == "allocated") {
+                continue;
+            }
+            self.send(
+                &json!({
+                    "type": "data",
+                    "session": session,
+                    "from": self.id,
+                    "payload": {"type": "op", "op_id": op_id, "payload": {"cmd": text}},
+                }),
+                relay_addr,
+            );
+            let session_check = session.clone();
+            let op_check = op_id.clone();
+            let reply = self
+                .wait_for(
+                    move |msg, _| {
+                        msg["type"] == "data"
+                            && msg["session"] == session_check.as_str()
+                            && msg["payload"]["type"] == "op_result"
+                            && msg["payload"]["op_id"] == op_check.as_str()
+                    },
+                    Duration::from_millis(1200),
+                )
+                .map(|(msg, _)| msg);
+            match reply {
+                None => return json!({"status": "unknown", "path": "relay", "rejected": rejected}),
+                Some(reply) => {
+                    let inner = reply["payload"].clone();
+                    if proof_ok(&self.secret, peer_id, &op_id, &inner) {
+                        return json!({
+                            "status": "ok",
+                            "path": "relay",
+                            "result": inner,
+                            "rejected": rejected,
+                        });
+                    }
+                    return json!({"status": "rejected", "path": "relay", "rejected": rejected});
+                }
+            }
+        }
+        json!({"status": "unreachable", "path": Value::Null, "rejected": rejected})
+    }
+}
+
+fn parse_node_args(args: &[String]) -> Result<NodeArgs, String> {
+    let mut parsed = NodeArgs {
+        id: String::new(),
+        listen: "0.0.0.0:0".into(),
+        rendezvous: None,
+        relay: None,
+        peer: None,
+        text: "hello".into(),
+        advertise: None,
+        peer_invite: None,
+        secret: std::env::var("WRP_ZEROCONF_SECRET").unwrap_or_else(|_| DEFAULT_SECRET.to_string()),
+        no_direct: false,
+        revoke: false,
+        revoke_seq: "1".into(),
+    };
+    let take = |index: &mut usize, name: &str| -> Result<String, String> {
+        *index += 1;
+        args.get(*index)
+            .cloned()
+            .ok_or_else(|| format!("{name} requires a value"))
+    };
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
-            "serve" => {}
-            "--listen" => {
-                listen = args.get(index + 1).cloned();
-                index += 1;
-            }
-            "--help" | "-h" => {
-                return Some(String::new());
-            }
-            other => {
-                eprintln!("unexpected argument: {other}");
-                return None;
-            }
+            "--id" => parsed.id = take(&mut index, "--id")?,
+            "--listen" => parsed.listen = take(&mut index, "--listen")?,
+            "--rendezvous" => parsed.rendezvous = Some(take(&mut index, "--rendezvous")?),
+            "--relay" => parsed.relay = Some(take(&mut index, "--relay")?),
+            "--peer" => parsed.peer = Some(take(&mut index, "--peer")?),
+            "--text" => parsed.text = take(&mut index, "--text")?,
+            "--advertise" => parsed.advertise = Some(take(&mut index, "--advertise")?),
+            "--peer-invite" => parsed.peer_invite = Some(take(&mut index, "--peer-invite")?),
+            "--secret" => parsed.secret = take(&mut index, "--secret")?,
+            "--revoke-seq" => parsed.revoke_seq = take(&mut index, "--revoke-seq")?,
+            "--no-direct" => parsed.no_direct = true,
+            "--revoke" => parsed.revoke = true,
+            other => return Err(format!("unexpected argument: {other}")),
         }
         index += 1;
     }
-    Some(listen.unwrap_or_else(|| "0.0.0.0:9000".into()))
+    if parsed.id.is_empty() {
+        return Err("node requires --id".into());
+    }
+    Ok(parsed)
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some(listen) = parse_listen(&args) else {
-        std::process::exit(2);
+fn parse_command(args: &[String]) -> Result<Command, String> {
+    let Some(first) = args.first() else {
+        return Ok(Command::Help);
     };
-    if listen.is_empty() {
-        println!(
-            "wrp-zeroconf serve --listen HOST:PORT\nRendezvous + relay for wrp-zero-config/1 §6.1 over one UDP socket. Prototype: no signed advertisements, TLS/QUIC or TURN/MASQUE adapters."
-        );
-        return;
+    match first.as_str() {
+        "--help" | "-h" | "help" => Ok(Command::Help),
+        "serve" => {
+            let mut listen = "0.0.0.0:9000".to_string();
+            let mut index = 1;
+            while index < args.len() {
+                match args[index].as_str() {
+                    "--listen" => {
+                        let Some(value) = args.get(index + 1) else {
+                            return Err("--listen requires a value".into());
+                        };
+                        listen = value.clone();
+                        index += 1;
+                    }
+                    other => return Err(format!("unexpected argument: {other}")),
+                }
+                index += 1;
+            }
+            Ok(Command::Serve(listen))
+        }
+        "node" => Ok(Command::Node(Box::new(parse_node_args(&args[1..])?))),
+        other => Err(format!("unknown command: {other}")),
     }
-    let bind = listen
-        .parse::<SocketAddr>()
-        .or_else(|_| {
-            listen
-                .to_socket_addrs()
-                .map_err(|_| ())
-                .and_then(|mut iter| iter.next().ok_or(()))
-        })
-        .unwrap_or_else(|_| {
-            eprintln!("invalid --listen address: {listen}");
+}
+
+fn run_serve(listen: &str) {
+    let bind = match resolve_socket(listen) {
+        Ok(bind) => bind,
+        Err(error) => {
+            eprintln!("{error}");
             std::process::exit(2);
-        });
+        }
+    };
     let socket = match UdpSocket::bind(bind) {
         Ok(socket) => socket,
         Err(error) => {
@@ -350,6 +981,272 @@ fn main() {
                 break;
             }
         }
+    }
+}
+
+fn run_node(args: &NodeArgs) -> Result<i32, String> {
+    if !valid_id_str(&args.id) {
+        return Err("invalid --id".into());
+    }
+    let bind = resolve_socket(&args.listen)?;
+    let socket = UdpSocket::bind(bind).map_err(|error| format!("bind failed: {error}"))?;
+    let local = socket.local_addr().map_err(|error| error.to_string())?;
+    let mut node = NodeCli {
+        id: args.id.clone(),
+        secret: args.secret.clone().into_bytes(),
+        socket,
+        port: local.port(),
+        results: BTreeMap::new(),
+    };
+
+    if let Some(invite_arg) = &args.peer_invite {
+        let text = if let Some(path) = invite_arg.strip_prefix('@') {
+            std::fs::read_to_string(path).map_err(|error| format!("bad invite: {error}"))?
+        } else {
+            invite_arg.clone()
+        };
+        let invite: Value =
+            serde_json::from_str(&text).map_err(|error| format!("bad invite: {error}"))?;
+        if let Some(profile) = invite["profile"].as_str() {
+            if profile != PROFILE {
+                return Err("invite profile mismatch".into());
+            }
+        }
+        let target = args
+            .peer
+            .clone()
+            .or_else(|| invite["node_id"].as_str().map(str::to_owned))
+            .ok_or("invite has no valid node_id")?;
+        if !valid_id_str(&target) {
+            return Err("invite has no valid node_id".into());
+        }
+        for candidate in invite["candidates"].as_array().cloned().unwrap_or_default() {
+            if candidate["scope"] == "relay" {
+                if let (Some(address), Some(port)) = (
+                    candidate["address"].as_str(),
+                    candidate["port"]
+                        .as_str()
+                        .and_then(|s| s.parse::<u16>().ok()),
+                ) {
+                    if let Ok(ip) = address.parse::<IpAddr>() {
+                        let _ = node.attach(SocketAddr::new(ip, port));
+                    }
+                }
+            }
+        }
+        let mut outcome = node.perform(&invite, &target, &args.text);
+        if let Value::Object(map) = &mut outcome {
+            map.insert("event".into(), json!("result"));
+            map.insert("from".into(), json!(args.id));
+            map.insert("to".into(), json!(target));
+            map.insert("text".into(), json!(args.text));
+            map.insert("mode".into(), json!("invite"));
+        }
+        println!("{outcome}");
+        return Ok(if outcome["status"] == "ok" { 0 } else { 1 });
+    }
+
+    let servers_text = args
+        .rendezvous
+        .as_deref()
+        .or(args.relay.as_deref())
+        .ok_or("need --rendezvous, --relay or --peer-invite")?;
+    let relays_text = args
+        .relay
+        .as_deref()
+        .or(args.rendezvous.as_deref())
+        .unwrap_or(servers_text);
+    let servers = resolve_list(servers_text)?;
+    let relays = resolve_list(relays_text)?;
+    if servers.is_empty() {
+        return Err("no server endpoint".into());
+    }
+    for relay in &relays {
+        let _ = node.attach(*relay);
+    }
+
+    let mut candidates: Vec<Value> = Vec::new();
+    if !args.no_direct {
+        let addresses: Vec<String> = if local.ip().is_unspecified() {
+            vec!["127.0.0.1".into()]
+        } else {
+            vec![local.ip().to_string()]
+        };
+        for address in addresses {
+            if let Some(candidate) = make_candidate("near-local", &address, node.port, 250, 1) {
+                if !candidates.contains(&candidate) {
+                    candidates.push(candidate);
+                }
+            }
+        }
+    }
+    for entry in args
+        .advertise
+        .as_deref()
+        .unwrap_or("")
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+    {
+        let (address, port) = parse_advertise_entry(entry, node.port)?;
+        let scope = candidate_scope(&address)
+            .ok_or_else(|| format!("cannot advertise address {entry:?}"))?;
+        let candidate = make_candidate(scope, &address, port, 230, 1)
+            .ok_or_else(|| format!("cannot advertise address {entry:?}"))?;
+        if !candidates.contains(&candidate) {
+            candidates.push(candidate);
+        }
+    }
+    for (index, relay) in relays.iter().enumerate() {
+        let priority = 50u32.saturating_sub(index as u32);
+        if let Some(candidate) =
+            make_candidate("relay", &relay.ip().to_string(), relay.port(), priority, 1)
+        {
+            candidates.push(candidate);
+        }
+    }
+
+    let mut registered_once = false;
+    let mut observed_reply: Option<Value> = None;
+    for server in &servers {
+        if let Some(reply) = node.register(*server, &candidates, 1) {
+            registered_once = true;
+            if observed_reply.is_none() {
+                observed_reply = reply.get("observed").cloned();
+            }
+        }
+    }
+    if !registered_once {
+        return Err("rendezvous register failed".into());
+    }
+
+    if !args.no_direct {
+        if let Some(observed) = &observed_reply {
+            if let (Some(address), Some(port)) =
+                (observed["address"].as_str(), observed["port"].as_u64())
+            {
+                if let Ok(ip) = address.parse::<IpAddr>() {
+                    let text = ip.to_string();
+                    let port = port as u16;
+                    let port_text = port.to_string();
+                    let exists = candidates.iter().any(|c| {
+                        c["address"] == text && c["port"].as_str() == Some(port_text.as_str())
+                    });
+                    if !exists {
+                        if let Some(scope) = candidate_scope(&text) {
+                            if let Some(candidate) = make_candidate(scope, &text, port, 240, 1) {
+                                candidates.push(candidate);
+                                for server in &servers {
+                                    let _ = node.register(*server, &candidates, 2);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let now = epoch_seconds();
+    let invite = json!({
+        "profile": PROFILE,
+        "node_id": args.id,
+        "issued_at": now.to_string(),
+        "expires_at": (now + DEFAULT_TTL_SECONDS).to_string(),
+        "candidates": candidates,
+    });
+    println!(
+        "{}",
+        json!({
+            "event": "ready",
+            "profile": PROFILE,
+            "node_id": args.id,
+            "listen_port": node.port,
+            "candidates": candidates,
+            "invite": invite,
+            "mode": if args.peer.is_some() { "send" } else { "responder" },
+        })
+    );
+    let _ = std::io::stdout().flush();
+
+    if args.revoke {
+        node.send(
+            &json!({"type": "revoke", "node_id": args.id, "seq": args.revoke_seq}),
+            servers[0],
+        );
+        let reply = node
+            .wait_for(
+                |msg, _| msg["type"] == "revoked" || msg["type"] == "error",
+                Duration::from_secs(1),
+            )
+            .map(|(msg, _)| msg)
+            .unwrap_or(Value::Null);
+        let ok = reply["type"] == "revoked";
+        println!(
+            "{}",
+            json!({"event": "revoke", "node_id": args.id, "reply": reply})
+        );
+        return Ok(if ok { 0 } else { 1 });
+    }
+    if args.peer.is_none() {
+        node.serve_forever();
+        return Ok(0);
+    }
+    let peer = args.peer.clone().unwrap_or_default();
+    let mut record = None;
+    for server in &servers {
+        node.send(&json!({"type": "lookup", "peer": peer}), *server);
+        if let Some((msg, _)) = node.wait_for(
+            |msg, _| msg["type"] == "record" && msg["node_id"] == peer,
+            Duration::from_secs(1),
+        ) {
+            record = Some(msg);
+            break;
+        }
+    }
+    let Some(record) = record else {
+        println!(
+            "{}",
+            json!({"event": "error", "error": "peer not found", "peer": peer})
+        );
+        return Ok(1);
+    };
+    let mut outcome = node.perform(&record, &peer, &args.text);
+    if let Value::Object(map) = &mut outcome {
+        map.insert("event".into(), json!("result"));
+        map.insert("from".into(), json!(args.id));
+        map.insert("to".into(), json!(peer));
+        map.insert("text".into(), json!(args.text));
+    }
+    println!("{outcome}");
+    Ok(if outcome["status"] == "ok" { 0 } else { 1 })
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let command = match parse_command(&args) {
+        Ok(command) => command,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(2);
+        }
+    };
+    match command {
+        Command::Help => {
+            println!("wrp-zeroconf serve --listen HOST:PORT | node --id ID [--listen HOST:PORT] --rendezvous HOST:PORT[,..] [--relay HOST:PORT[,..]] [--peer ID] [--text TEXT] [--advertise ADDR[:PORT],..] [--peer-invite JSON|@FILE] [--secret S] [--no-direct] [--revoke [--revoke-seq N]]\nRendezvous + relay and node CLI for wrp-zero-config/1 §6.1 over UDP. Prototype: no signed advertisements, TLS/QUIC or TURN/MASQUE adapters.");
+        }
+        Command::Serve(listen) => run_serve(&listen),
+        Command::Node(node_args) => match run_node(&node_args) {
+            Ok(code) => {
+                if code != 0 {
+                    std::process::exit(code);
+                }
+            }
+            Err(error) => {
+                eprintln!("{}", json!({"event": "error", "error": error}));
+                std::process::exit(1);
+            }
+        },
     }
 }
 
@@ -499,5 +1396,45 @@ mod tests {
             addr,
         );
         assert_eq!(missing[0].0["type"], "not_found");
+    }
+
+    #[test]
+    fn node_candidates_validate_filter_and_sort() {
+        let mut list = vec![
+            make_candidate("near-local", "192.168.1.20", 7810, 250, 1).unwrap(),
+            make_candidate("ipv4", "8.8.8.8", 7810, 180, 1).unwrap(),
+            make_candidate("global-v6", "2001:4860:4860::8888", 7810, 200, 1).unwrap(),
+        ];
+        list.push(json!({
+            "scope": "ipv4", "address": "10.0.0.5", "port": "1", "priority": "1", "generation": "1"
+        }));
+        let mut accepted: Vec<_> = list.into_iter().filter(candidate_ok).collect();
+        sort_candidates(&mut accepted);
+        assert_eq!(accepted.len(), 3);
+        assert_eq!(accepted[0]["address"], "2001:4860:4860::8888");
+        assert_eq!(accepted[1]["address"], "8.8.8.8");
+        assert_eq!(accepted[2]["address"], "192.168.1.20");
+        assert!(candidate_ok(
+            &make_candidate("relay", "127.0.0.1", 9000, 50, 1).unwrap()
+        ));
+        assert!(make_candidate("ipv4", "10.0.0.5", 7810, 1, 1).is_none());
+    }
+
+    #[test]
+    fn proof_rejects_tampering_and_wrong_authority() {
+        let mut node = NodeCli {
+            id: "alice".into(),
+            secret: b"secret".to_vec(),
+            socket: UdpSocket::bind("127.0.0.1:0").unwrap(),
+            port: 0,
+            results: BTreeMap::new(),
+        };
+        let reply = node.apply("op1", Some(&json!({"cmd": "hi"})));
+        assert!(proof_ok(b"secret", "alice", "op1", &reply));
+        assert!(!proof_ok(b"other", "alice", "op1", &reply));
+        let mut tampered = reply.clone();
+        tampered["value"] = json!("alice:hacked");
+        assert!(!proof_ok(b"secret", "alice", "op1", &tampered));
+        assert!(!proof_ok(b"secret", "alice", "op2", &reply));
     }
 }

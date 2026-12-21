@@ -91,7 +91,7 @@ WRP 与 WRP-Platform 均尚不能据此认定公开首版发布条件全部具�
 - 两机连接原型 `tools/wrp_zeroconf.py`：按 §6.1 控制消息实现单端口引导+中继+节点，含 observed 映射候选、多引导/中继列表、离线邀请、撤销、IPv6/双栈监听；`tools/verify_zero_config_net.py` 7 项子进程场景通过（IPv4 直连、IPv6 回环、双栈、离线邀请、中继回退、撤销、多引导回退）。设计新增 §15 记录 12 类连接方式的完成矩阵与缺口。
 - 公告签名与撤销：`wrp-protocol::connectivity` 增加 Ed25519 `sign`/`verify_signature`（签名输入 = 域分隔符 + signature 置零的规范 CBOR），向量包含固定 RFC 8032 测试密钥签名，Node 独立验签（2 向量、31 项负向：27 结构 + 4 签名）；原型支持 `revoke` 消息与单调撤销阈值。
 - 初版客户端接入：新增 `wrp-node::discovery`（读 `DISCOVERY.json` 的 rendezvous 列表或 `invite_file`，校验/排序 `wrp-zero-config/1` 候选，过滤 relay 与非直连项），`wrp-world-client` / `wrp-social-client` 接受可选第二参数 `DISCOVERY.json`，按序以现有 QUIC+TLS pin 尝试 `connect`，首个成功连接发送唯一一次业务请求；`wrp_zeroconf.py --advertise HOST:PORT` 可把真实 `wrp-world-host`/`wrp-social-host` 端口登记进记录。库测试 24 项（含 discovery 2 项）、Clippy `-D warnings` 通过；QUIC 中继、其余客户端与真实跨机 e2e 未做。
-- Rust 引导/中继服务 `wrp-zeroconf`（`crates/wrp-node/src/bin/wrp-zeroconf.rs`）：实现 §6.1 `register/lookup/revoke/attach/allocate/data/error` 与预算、源校验、撤销阈值、会话配额，3 项单测；与 Python 节点交叉验证 direct 与 relay 路径均 `ok`。`wrp_zeroconf.py` 会话标识上限修正为 96 字符以支持长节点名。
+- Rust 引导/中继服务与节点 CLI `wrp-zeroconf`（`crates/wrp-node/src/bin/wrp-zeroconf.rs`）：`serve` 实现 §6.1 `register/lookup/revoke/attach/allocate/data/error` 与预算、源校验、撤销阈值、会话配额；`node` 实现注册/observed/查询/直连/中继/离线邀请/撤销。5 项单测 + 2 项进程级集成测试（`tests/zeroconf_cli.rs`：直连/中继/邀请/撤销）通过；与 Python 节点双向交叉验证（Rust↔Python 服务、Python↔Rust 服务、Rust↔Rust）direct/relay/invite 均 `ok`。`wrp_zeroconf.py` 会话标识上限修正为 96 字符。
 
 设计状态更新为 `specified`（2026-12-21 冻结）：§6.1 冻结控制消息、§12 五项已定决策（默认入口可替换、TURN 优先 MASQUE 适配、STUN 同源、浏览器走 companion、最小遥测与降级明示）。
 

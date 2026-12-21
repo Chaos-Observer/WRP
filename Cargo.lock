@@ -1451,6 +1451,7 @@ dependencies = [
  "openraft",
  "quinn",
  "rcgen",
+ "ring",
  "rusqlite",
  "rustls",
  "serde",
