@@ -64,8 +64,12 @@ async fn run() -> Result<()> {
         },
         serde_json::to_vec(&input.request)?,
     )?;
-    let addresses = match discovery {
-        Some(path) => wrp_node::discovery::resolve(path)?,
+    let resolved = match discovery {
+        Some(path) => Some(wrp_node::discovery::resolve(path)?),
+        None => None,
+    };
+    let addresses = match &resolved {
+        Some(resolved) => resolved.addresses.clone(),
         None => vec![client.config.server_address],
     };
     let mut connection = None;

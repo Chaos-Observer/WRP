@@ -6,7 +6,7 @@
 //! configured pinned certificate before sending the business request once.
 //! Relay candidates are filtered out because QUIC datagram relay is not wired
 //! into the Rust clients in this revision.
-use crate::Result;
+use crate::{tunnel::TunnelClient, Result};
 use serde::Deserialize;
 use std::{
     net::{IpAddr, SocketAddr, ToSocketAddrs, UdpSocket},
@@ -40,6 +40,31 @@ pub struct DiscoveryConfig {
     /// Accept signed advertisements with no configured trusted_keys (default false).
     #[serde(default)]
     pub allow_self_signed: bool,
+    /// Accept loopback near-local candidates (local harnesses only; default false).
+    #[serde(default)]
+    pub allow_loopback: bool,
+    /// Optional relay tunnel fallback tried after direct candidates.
+    #[serde(default)]
+    pub tunnel: Option<TunnelConfig>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TunnelConfig {
+    /// Relay control endpoint `HOST:PORT` (`wrp-zeroconf serve`).
+    pub relay: String,
+    /// Local node id attached to the relay for this tunnel client.
+    pub node_id: String,
+    /// Tunnel session id agreed with the host-side forwarder.
+    pub session: String,
+    /// Host-side node id; defaults to the discovery `peer` field.
+    #[serde(default)]
+    pub peer: Option<String>,
+    #[serde(default)]
+    pub quota_bytes: Option<u64>,
+    /// Local UDP bind for the tunnel listener (default `127.0.0.1:0`).
+    #[serde(default)]
+    pub local_bind: Option<String>,
 }
 
 fn sort_candidates(mut list: Vec<Candidate>) -> Vec<Candidate> {
@@ -63,15 +88,32 @@ fn sort_candidates(mut list: Vec<Candidate>) -> Vec<Candidate> {
     list
 }
 
+fn candidate_valid(candidate: &Candidate, allow_loopback: bool) -> bool {
+    if candidate.validate().is_ok() {
+        return true;
+    }
+    if !allow_loopback || candidate.scope != Scope::NearLocal {
+        return false;
+    }
+    let Ok(ip) = candidate.address.parse::<IpAddr>() else {
+        return false;
+    };
+    ip.is_loopback()
+        && ip.to_string() == candidate.address
+        && candidate.port_value().is_some()
+        && candidate.priority_value().is_some()
+        && candidate.generation_value().is_some()
+}
+
 /// Validate, filter and order raw candidate values from a record.
 /// Invalid entries and relay candidates are dropped (relay is JSON-prototype only).
-fn valid_candidates(raw: &[serde_json::Value]) -> Vec<Candidate> {
+fn valid_candidates(raw: &[serde_json::Value], allow_loopback: bool) -> Vec<Candidate> {
     let mut list: Vec<Candidate> = Vec::new();
     for entry in raw {
         let Ok(candidate) = serde_json::from_value::<Candidate>(entry.clone()) else {
             continue;
         };
-        if candidate.scope == Scope::Relay || candidate.validate().is_err() {
+        if candidate.scope == Scope::Relay || !candidate_valid(&candidate, allow_loopback) {
             continue;
         }
         if list
@@ -85,7 +127,7 @@ fn valid_candidates(raw: &[serde_json::Value]) -> Vec<Candidate> {
     sort_candidates(list)
 }
 
-fn socket_addresses(candidates: &[Candidate]) -> Result<Vec<SocketAddr>> {
+fn socket_addresses(candidates: &[Candidate], allow_empty: bool) -> Result<Vec<SocketAddr>> {
     let mut out = Vec::new();
     for candidate in candidates {
         let ip: IpAddr = candidate.address.parse()?;
@@ -97,10 +139,8 @@ fn socket_addresses(candidates: &[Candidate]) -> Result<Vec<SocketAddr>> {
             out.push(address);
         }
     }
-    if out.is_empty() {
-        return Err(
-            "no usable direct candidate addresses (relay is not wired to QUIC clients)".into(),
-        );
+    if out.is_empty() && !allow_empty {
+        return Err("no usable direct candidate addresses".into());
     }
     Ok(out)
 }
@@ -116,6 +156,7 @@ fn candidates_from_record(
     record: &serde_json::Value,
     trusted_keys: &[String],
     allow_self_signed: bool,
+    allow_loopback: bool,
 ) -> Option<Vec<Candidate>> {
     let raw: Vec<serde_json::Value> = if let Some(ad_value) = record.get("advertisement") {
         let ad: Advertisement = serde_json::from_value(ad_value.clone()).ok()?;
@@ -141,7 +182,7 @@ fn candidates_from_record(
     } else {
         record.get("candidates")?.as_array()?.clone()
     };
-    let candidates = valid_candidates(&raw);
+    let candidates = valid_candidates(&raw, allow_loopback);
     (!candidates.is_empty()).then_some(candidates)
 }
 
@@ -151,6 +192,7 @@ fn lookup_one(
     timeout: Duration,
     trusted_keys: &[String],
     allow_self_signed: bool,
+    allow_loopback: bool,
 ) -> Result<Vec<Candidate>> {
     let remote = server
         .to_socket_addrs()?
@@ -180,8 +222,13 @@ fn lookup_one(
                 if value["type"] != "record" || value["node_id"] != peer {
                     continue;
                 }
-                return candidates_from_record(&value, trusted_keys, allow_self_signed)
-                    .ok_or_else(|| "record failed signature or trust-anchor checks".into());
+                return candidates_from_record(
+                    &value,
+                    trusted_keys,
+                    allow_self_signed,
+                    allow_loopback,
+                )
+                .ok_or_else(|| "record failed signature or trust-anchor checks".into());
             }
             Err(error)
                 if matches!(
@@ -207,10 +254,18 @@ pub fn lookup(
     timeout: Duration,
     trusted_keys: &[String],
     allow_self_signed: bool,
+    allow_loopback: bool,
 ) -> Result<Vec<Candidate>> {
     let mut last = String::from("no rendezvous configured");
     for server in rendezvous {
-        match lookup_one(server, peer, timeout, trusted_keys, allow_self_signed) {
+        match lookup_one(
+            server,
+            peer,
+            timeout,
+            trusted_keys,
+            allow_self_signed,
+            allow_loopback,
+        ) {
             Ok(candidates) if !candidates.is_empty() => return Ok(candidates),
             Ok(_) => last = format!("{server}: no valid direct candidates"),
             Err(error) => last = format!("{server}: {error}"),
@@ -237,6 +292,7 @@ fn invite_candidates(
     expected_peer: Option<&str>,
     trusted_keys: &[String],
     allow_self_signed: bool,
+    allow_loopback: bool,
 ) -> Result<Vec<Candidate>> {
     let bytes = crate::config::read_bounded(path, MAX_DISCOVERY_BYTES)?;
     let value: serde_json::Value = serde_json::from_slice(&bytes)?;
@@ -262,18 +318,27 @@ fn invite_candidates(
             return Err("invite has expired".into());
         }
     }
-    candidates_from_record(&value, trusted_keys, allow_self_signed)
+    candidates_from_record(&value, trusted_keys, allow_self_signed, allow_loopback)
         .ok_or("invite has no valid direct candidates".into())
 }
 
-/// Resolve a discovery config file to ordered direct QUIC candidate addresses.
-pub fn resolve(path: &Path) -> Result<Vec<SocketAddr>> {
+/// Resolved ordered connection targets. Keeps any tunnel listener alive for
+/// the lifetime of this value.
+pub struct Resolved {
+    pub addresses: Vec<SocketAddr>,
+    _tunnel: Option<TunnelClient>,
+}
+
+/// Resolve a discovery config file to ordered QUIC candidate addresses and an
+/// optional relay tunnel fallback listener (appended last).
+pub fn resolve(path: &Path) -> Result<Resolved> {
     let bytes = crate::config::read_bounded(path, MAX_DISCOVERY_BYTES)?;
     let config: DiscoveryConfig = serde_json::from_slice(&bytes)?;
     if config.trusted_keys.iter().any(|key| !is_hex64(key)) {
         return Err("trusted_keys entries must be 64 lowercase hex characters".into());
     }
-    if let Some(invite_file) = &config.invite_file {
+    let allow_tunnel = config.tunnel.is_some();
+    let mut addresses = if let Some(invite_file) = &config.invite_file {
         let candidate_path = Path::new(invite_file);
         let invite_path = if candidate_path.is_absolute() {
             candidate_path.to_path_buf()
@@ -287,27 +352,66 @@ pub fn resolve(path: &Path) -> Result<Vec<SocketAddr>> {
             config.peer.as_deref(),
             &config.trusted_keys,
             config.allow_self_signed,
+            config.allow_loopback,
         )?;
-        return socket_addresses(&candidates);
+        socket_addresses(&candidates, allow_tunnel)?
+    } else if !config.rendezvous.is_empty() {
+        let peer = config
+            .peer
+            .as_deref()
+            .ok_or("discovery config requires peer when no invite_file is set")?;
+        let timeout = Duration::from_millis(
+            config
+                .timeout_ms
+                .unwrap_or(DEFAULT_LOOKUP_TIMEOUT_MS)
+                .clamp(1, MAX_LOOKUP_TIMEOUT_MS),
+        );
+        let candidates = lookup(
+            &config.rendezvous,
+            peer,
+            timeout,
+            &config.trusted_keys,
+            config.allow_self_signed,
+            config.allow_loopback,
+        )?;
+        socket_addresses(&candidates, allow_tunnel)?
+    } else if allow_tunnel {
+        Vec::new()
+    } else {
+        return Err("discovery config requires peer or invite_file".into());
+    };
+    let tunnel = match &config.tunnel {
+        Some(tunnel) => {
+            if tunnel.relay.is_empty() || tunnel.node_id.is_empty() || tunnel.session.is_empty() {
+                return Err("tunnel config requires relay, node_id and session".into());
+            }
+            let peer = tunnel
+                .peer
+                .as_deref()
+                .or(config.peer.as_deref())
+                .ok_or("tunnel config requires peer (or discovery peer)")?;
+            let client = crate::tunnel::start_client(
+                &tunnel.relay,
+                &tunnel.node_id,
+                &tunnel.session,
+                peer,
+                tunnel
+                    .quota_bytes
+                    .unwrap_or(crate::tunnel::DEFAULT_QUOTA_BYTES),
+                tunnel.local_bind.as_deref().unwrap_or("127.0.0.1:0"),
+            )?;
+            addresses.push(client.listen);
+            Some(client)
+        }
+        None => None,
+    };
+    if addresses.is_empty() {
+        return Err("no usable direct or tunnel candidate addresses".into());
     }
-    let peer = config
-        .peer
-        .as_deref()
-        .ok_or("discovery config requires peer when no invite_file is set")?;
-    let timeout = Duration::from_millis(
-        config
-            .timeout_ms
-            .unwrap_or(DEFAULT_LOOKUP_TIMEOUT_MS)
-            .clamp(1, MAX_LOOKUP_TIMEOUT_MS),
-    );
-    let candidates = lookup(
-        &config.rendezvous,
-        peer,
-        timeout,
-        &config.trusted_keys,
-        config.allow_self_signed,
-    )?;
-    socket_addresses(&candidates)
+    Ok(Resolved {
+        addresses,
+        _tunnel: tunnel,
+    })
 }
 
 #[cfg(test)]
@@ -340,7 +444,7 @@ mod tests {
             entry("ipv4", "8.8.8.8", "7810", "180", "1"),
             entry("global-v6", "2001:4860:4860::8888", "7810", "200", "1"),
         ];
-        let list = valid_candidates(&raw);
+        let list = valid_candidates(&raw, false);
         let summary: Vec<_> = list
             .iter()
             .map(|c| (c.scope.as_str(), c.address.as_str(), c.port.as_str()))
@@ -353,7 +457,7 @@ mod tests {
                 ("near-local", "192.168.1.20", "7810"),
             ]
         );
-        let addresses = socket_addresses(&list).unwrap();
+        let addresses = socket_addresses(&list, false).unwrap();
         assert_eq!(addresses[0].to_string(), "[2001:4860:4860::8888]:7810");
         assert_eq!(addresses[1].to_string(), "8.8.8.8:7810");
     }
@@ -388,11 +492,12 @@ mod tests {
             Duration::from_millis(500),
             &[],
             false,
+            false,
         )
         .unwrap();
         handle.join().unwrap();
         assert_eq!(candidates.len(), 1);
-        let addresses = socket_addresses(&candidates).unwrap();
+        let addresses = socket_addresses(&candidates, false).unwrap();
         assert_eq!(
             addresses,
             vec!["192.168.1.20:19300".parse::<SocketAddr>().unwrap()]
@@ -426,7 +531,7 @@ mod tests {
         // Rendezvous endpoint is no longer serving; invite path must still resolve.
         let resolved = resolve(&invite_config).unwrap();
         assert_eq!(
-            resolved,
+            resolved.addresses,
             vec!["192.168.1.21:19301".parse::<SocketAddr>().unwrap()]
         );
         let mismatch_config = dir.join("mismatch.json");
@@ -493,21 +598,30 @@ mod tests {
             "advertisement": ad,
             "candidates": ad["candidates"],
         });
-        assert!(candidates_from_record(&record, &[], false).is_none());
-        assert_eq!(candidates_from_record(&record, &[], true).unwrap().len(), 1);
+        assert!(candidates_from_record(&record, &[], false, false).is_none());
         assert_eq!(
-            candidates_from_record(&record, std::slice::from_ref(&signing_key), false)
+            candidates_from_record(&record, &[], true, false)
                 .unwrap()
                 .len(),
             1
         );
-        assert!(candidates_from_record(&record, &["ab".repeat(32)], false).is_none());
+        assert_eq!(
+            candidates_from_record(&record, std::slice::from_ref(&signing_key), false, false)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(candidates_from_record(&record, &["ab".repeat(32)], false, false).is_none());
 
         let mut tampered = record.clone();
         tampered["advertisement"]["candidates"][0]["priority"] = serde_json::json!("251");
-        assert!(
-            candidates_from_record(&tampered, std::slice::from_ref(&signing_key), false).is_none()
-        );
+        assert!(candidates_from_record(
+            &tampered,
+            std::slice::from_ref(&signing_key),
+            false,
+            false
+        )
+        .is_none());
 
         let dir = std::env::temp_dir().join(format!("wrp-discovery-signed-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
@@ -532,7 +646,7 @@ mod tests {
             ),
         )
         .unwrap();
-        assert_eq!(resolve(&good_config).unwrap().len(), 1);
+        assert_eq!(resolve(&good_config).unwrap().addresses.len(), 1);
         let bad_config = dir.join("bad.json");
         fs::write(
             &bad_config,
@@ -578,7 +692,7 @@ mod tests {
         let mut mismatched = record.clone();
         mismatched["node_id"] =
             serde_json::json!("2222222222222222222222222222222222222222222222222222222222222222");
-        assert!(candidates_from_record(&mismatched, &[signing_key], false).is_none());
+        assert!(candidates_from_record(&mismatched, &[signing_key], false, false).is_none());
         let _ = fs::remove_dir_all(&dir);
     }
 }

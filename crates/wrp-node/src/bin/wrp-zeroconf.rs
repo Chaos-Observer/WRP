@@ -6,7 +6,11 @@
 //! quotas and attached source addresses. It does not verify signed
 //! advertisements, provide TLS/QUIC, or implement TURN/MASQUE adapters; these
 //! remain production work.
-use ring::hmac;
+use ring::{
+    digest::{digest, SHA256},
+    hmac,
+    signature::{Ed25519KeyPair, KeyPair},
+};
 use serde_json::{json, Value};
 use std::{
     cmp::Reverse,
@@ -15,7 +19,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use wrp_protocol::connectivity::Advertisement;
+use wrp_protocol::connectivity::{Advertisement, Candidate};
 
 pub const PROFILE: &str = "wrp-zero-config/1";
 pub const MAX_CONTROL_BYTES: usize = 4096;
@@ -29,6 +33,7 @@ pub const MAX_ATTACHED: usize = 1024;
 pub const MAX_SESSIONS: usize = 1024;
 const MAX_RECORD_TTL_SECONDS: u64 = 7 * 86_400;
 const CLOCK_SKEW_SECONDS: u64 = 300;
+const ATTACH_LEASE_SECONDS: u64 = 30;
 const RATE_LIMIT_PER_SECOND: f64 = 100.0;
 const RATE_LIMIT_BURST: f64 = 200.0;
 const MAX_RATE_BUCKETS: usize = 1024;
@@ -95,6 +100,13 @@ struct Session {
     expires: Instant,
 }
 
+struct TunnelEntry {
+    peer: String,
+    client_port: u16,
+    peer_port: u16,
+    expires: Instant,
+}
+
 #[derive(Default)]
 struct State {
     trust_keys: Vec<String>,
@@ -102,7 +114,10 @@ struct State {
     record_sources: BTreeMap<String, SocketAddr>,
     revocations: BTreeMap<String, u64>,
     attached: BTreeMap<String, SocketAddr>,
+    attached_seen: BTreeMap<String, Instant>,
+    tunnel_listeners: BTreeMap<String, SocketAddr>,
     sessions: BTreeMap<String, Session>,
+    tunnels: BTreeMap<String, TunnelEntry>,
 }
 
 fn valid_id(value: Option<&Value>) -> Option<&str> {
@@ -175,6 +190,14 @@ fn handle(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Socke
             let Some(node) = valid_id(msg.get("node_id")) else {
                 return vec![];
             };
+            let stale = state
+                .attached_seen
+                .get(node)
+                .is_none_or(|seen| seen.elapsed() >= Duration::from_secs(ATTACH_LEASE_SECONDS));
+            if stale {
+                state.attached.remove(node);
+                state.attached_seen.remove(node);
+            }
             if state
                 .attached
                 .get(node)
@@ -182,11 +205,28 @@ fn handle(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Socke
             {
                 return vec![(error(None, "forbidden"), addr)];
             }
-            if !state.attached.contains_key(node) && state.attached.len() >= MAX_ATTACHED {
+            let is_new = !state.attached.contains_key(node);
+            if is_new && state.attached.len() >= MAX_ATTACHED {
                 return vec![(error(None, "quota"), addr)];
             }
             state.attached.insert(node.to_owned(), addr);
+            state.attached_seen.insert(node.to_owned(), Instant::now());
             vec![(json!({"type": "attached", "node_id": node}), addr)]
+        }
+        Some("tunnel_listen") => {
+            let Some(node) = valid_id(msg.get("node_id")) else {
+                return vec![(error(None, "invalid"), addr)];
+            };
+            if state.attached.get(node) != Some(&addr) {
+                return vec![(error(None, "forbidden"), addr)];
+            }
+            if !state.tunnel_listeners.contains_key(node)
+                && state.tunnel_listeners.len() >= MAX_ATTACHED
+            {
+                return vec![(error(None, "quota"), addr)];
+            }
+            state.tunnel_listeners.insert(node.to_owned(), addr);
+            vec![(json!({"type": "tunnel_listened", "node_id": node}), addr)]
         }
         Some("allocate") => allocate(state, msg, addr),
         Some("data") => data(state, msg, addr),
@@ -454,6 +494,165 @@ fn data(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, SocketA
     )]
 }
 
+fn open_tunnel(
+    state: &mut State,
+    msg: &Value,
+    addr: SocketAddr,
+    bind_ip: IpAddr,
+) -> Vec<(Value, SocketAddr)> {
+    let Some(session) = valid_session(msg.get("session")) else {
+        return vec![(error(None, "unattached"), addr)];
+    };
+    let (Some(initiator), Some(peer)) = (valid_id(msg.get("initiator")), valid_id(msg.get("peer")))
+    else {
+        return vec![(error(Some(session), "unattached"), addr)];
+    };
+    if initiator == peer {
+        return vec![(error(Some(session), "invalid"), addr)];
+    }
+    if state.attached.get(initiator) != Some(&addr) || !state.attached.contains_key(peer) {
+        return vec![(error(Some(session), "unattached"), addr)];
+    }
+    let quota = msg
+        .get("quota_bytes")
+        .and_then(Value::as_u64)
+        .map(|q| q.min(MAX_SESSION_QUOTA))
+        .unwrap_or(MAX_SESSION_QUOTA);
+    if quota == 0 {
+        return vec![(error(Some(session), "quota"), addr)];
+    }
+    let now = Instant::now();
+    state.tunnels.retain(|_, tunnel| now < tunnel.expires);
+    if state.tunnels.contains_key(session) || state.sessions.contains_key(session) {
+        return vec![(error(Some(session), "session"), addr)];
+    }
+    if state.tunnels.len() + state.sessions.len() >= MAX_SESSIONS {
+        return vec![(error(Some(session), "quota"), addr)];
+    }
+    let client_socket = match UdpSocket::bind(SocketAddr::new(bind_ip, 0)) {
+        Ok(socket) => socket,
+        Err(_) => return vec![(error(Some(session), "quota"), addr)],
+    };
+    let peer_socket = match UdpSocket::bind(SocketAddr::new(bind_ip, 0)) {
+        Ok(socket) => socket,
+        Err(_) => return vec![(error(Some(session), "quota"), addr)],
+    };
+    if client_socket
+        .set_read_timeout(Some(Duration::from_millis(20)))
+        .is_err()
+        || peer_socket
+            .set_read_timeout(Some(Duration::from_millis(20)))
+            .is_err()
+    {
+        return vec![(error(Some(session), "quota"), addr)];
+    }
+    let (Ok(client_addr), Ok(peer_addr)) = (client_socket.local_addr(), peer_socket.local_addr())
+    else {
+        return vec![(error(Some(session), "quota"), addr)];
+    };
+    let expires = now + Duration::from_secs(MAX_SESSION_TTL_SECONDS);
+    state.tunnels.insert(
+        session.to_owned(),
+        TunnelEntry {
+            peer: peer.to_owned(),
+            client_port: client_addr.port(),
+            peer_port: peer_addr.port(),
+            expires,
+        },
+    );
+    std::thread::spawn(move || run_tunnel(client_socket, peer_socket, quota, expires));
+    let mut replies = vec![(
+        json!({
+            "type": "tunnel_opened",
+            "session": session,
+            "client_port": client_addr.port(),
+            "peer_port": peer_addr.port(),
+            "ttl_seconds": MAX_SESSION_TTL_SECONDS,
+        }),
+        addr,
+    )];
+    if let Some(listener) = state.tunnel_listeners.get(peer) {
+        replies.push((
+            json!({
+                "type": "tunnel_offer",
+                "session": session,
+                "client_port": client_addr.port(),
+                "peer_port": peer_addr.port(),
+                "ttl_seconds": MAX_SESSION_TTL_SECONDS,
+            }),
+            *listener,
+        ));
+    }
+    replies
+}
+
+fn join_tunnel(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, SocketAddr)> {
+    let Some(session) = valid_session(msg.get("session")) else {
+        return vec![(error(None, "session"), addr)];
+    };
+    let Some(node) = valid_id(msg.get("node_id")) else {
+        return vec![(error(Some(session), "forbidden"), addr)];
+    };
+    if state.attached.get(node) != Some(&addr) {
+        return vec![(error(Some(session), "forbidden"), addr)];
+    }
+    if state
+        .tunnels
+        .get(session)
+        .is_some_and(|tunnel| Instant::now() >= tunnel.expires)
+    {
+        state.tunnels.remove(session);
+        return vec![(error(Some(session), "expired"), addr)];
+    }
+    let Some(tunnel) = state.tunnels.get(session) else {
+        return vec![(error(Some(session), "session"), addr)];
+    };
+    if tunnel.peer != node {
+        return vec![(error(Some(session), "forbidden"), addr)];
+    }
+    vec![(
+        json!({
+            "type": "tunnel_joined",
+            "session": session,
+            "client_port": tunnel.client_port,
+            "peer_port": tunnel.peer_port,
+            "ttl_seconds": MAX_SESSION_TTL_SECONDS,
+        }),
+        addr,
+    )]
+}
+
+fn run_tunnel(client_socket: UdpSocket, peer_socket: UdpSocket, quota: u64, expires: Instant) {
+    let mut client_addr: Option<SocketAddr> = None;
+    let mut peer_addr: Option<SocketAddr> = None;
+    let mut bytes: u64 = 0;
+    let mut buffer = [0u8; 4096];
+    while Instant::now() < expires && bytes < quota {
+        if let Ok((size, from)) = client_socket.recv_from(&mut buffer) {
+            if client_addr.is_none() {
+                client_addr = Some(from);
+            }
+            if client_addr == Some(from) && size > 1 && size <= buffer.len() {
+                if let Some(target) = peer_addr {
+                    bytes = bytes.saturating_add(size as u64);
+                    let _ = peer_socket.send_to(&buffer[..size], target);
+                }
+            }
+        }
+        if let Ok((size, from)) = peer_socket.recv_from(&mut buffer) {
+            if peer_addr.is_none() {
+                peer_addr = Some(from);
+            }
+            if peer_addr == Some(from) && size > 1 && size <= buffer.len() {
+                if let Some(target) = client_addr {
+                    bytes = bytes.saturating_add(size as u64);
+                    let _ = client_socket.send_to(&buffer[..size], target);
+                }
+            }
+        }
+    }
+}
+
 const DEFAULT_SECRET: &str = "wrp-zeroconf-demo-secret";
 
 struct NodeArgs {
@@ -469,12 +668,23 @@ struct NodeArgs {
     no_direct: bool,
     revoke: bool,
     revoke_seq: String,
+    signing_key: Option<String>,
+    refresh_seconds: u64,
+}
+
+struct TunnelHostArgs {
+    id: String,
+    relay: String,
+    session: Option<String>,
+    target: String,
+    listen: String,
 }
 
 enum Command {
     Help,
     Serve(String, Vec<String>),
     Node(Box<NodeArgs>),
+    TunnelHost(Box<TunnelHostArgs>),
 }
 
 fn resolve_socket(text: &str) -> Result<SocketAddr, String> {
@@ -513,11 +723,16 @@ fn hex_decode(text: &str) -> Option<Vec<u8>> {
 }
 
 fn valid_id_str(text: &str) -> bool {
-    !text.is_empty()
+    let simple = !text.is_empty()
         && text.len() <= 32
         && text
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b));
+    let signed = text.len() == 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    simple || signed
 }
 
 fn is_public_v4(ip: Ipv4Addr) -> bool {
@@ -701,6 +916,123 @@ fn parse_advertise_entry(entry: &str, default_port: u16) -> Result<(String, u16)
     Ok((entry.to_string(), default_port))
 }
 
+struct Signer {
+    seed: [u8; 32],
+    public_bytes: [u8; 32],
+    public: String,
+    advertisement_id: String,
+}
+
+fn load_signer(seed_hex: &str) -> Result<Signer, String> {
+    let bytes = hex_decode(seed_hex.trim()).ok_or("signing key must be 64 hex characters")?;
+    let seed: [u8; 32] = bytes
+        .try_into()
+        .map_err(|_| "signing key must be 64 hex characters")?;
+    let pair =
+        Ed25519KeyPair::from_seed_unchecked(&seed).map_err(|_| "invalid Ed25519 signing key")?;
+    let public_bytes: [u8; 32] = pair
+        .public_key()
+        .as_ref()
+        .try_into()
+        .map_err(|_| "invalid Ed25519 public key")?;
+    let public = hex_encode(&public_bytes);
+    let hash = digest(
+        &SHA256,
+        format!("wrp-zero-config/1 advertisement-id|{public}").as_bytes(),
+    );
+    Ok(Signer {
+        seed,
+        public_bytes,
+        public,
+        advertisement_id: hex_encode(hash.as_ref()),
+    })
+}
+
+fn signed_candidates(candidates: &[Value]) -> Result<Vec<Candidate>, String> {
+    let mut list: Vec<Candidate> = Vec::new();
+    for value in candidates {
+        let Ok(candidate) = serde_json::from_value::<Candidate>(value.clone()) else {
+            continue;
+        };
+        if candidate.validate().is_err() {
+            continue;
+        }
+        if list.contains(&candidate) {
+            continue;
+        }
+        list.push(candidate);
+    }
+    list.sort_by(|left, right| {
+        (
+            left.scope.rank(),
+            left.address.as_str(),
+            left.port_value(),
+            left.priority_value(),
+            left.generation_value(),
+        )
+            .cmp(&(
+                right.scope.rank(),
+                right.address.as_str(),
+                right.port_value(),
+                right.priority_value(),
+                right.generation_value(),
+            ))
+    });
+    if list.is_empty() {
+        return Err(
+            "signed registration needs at least one public or private non-loopback candidate"
+                .into(),
+        );
+    }
+    Ok(list)
+}
+
+fn build_advertisement(
+    signer: &Signer,
+    seq: u32,
+    candidates: &[Value],
+    now: u64,
+) -> Result<Advertisement, String> {
+    let mut advertisement = Advertisement {
+        profile: PROFILE.into(),
+        node_id: signer.public.clone(),
+        service_profiles: vec!["wrp-world/1".into()],
+        advertisement_id: signer.advertisement_id.clone(),
+        seq: seq.to_string(),
+        issued_at: now.to_string(),
+        expires_at: (now + DEFAULT_TTL_SECONDS).to_string(),
+        signing_key: "00".repeat(32),
+        signature: "00".repeat(64),
+        candidates: signed_candidates(candidates)?,
+    };
+    advertisement
+        .sign(&signer.seed, &signer.public_bytes)
+        .map_err(|error| format!("signing failed: {error}"))?;
+    Ok(advertisement)
+}
+
+fn registration_message(
+    signer: Option<&Signer>,
+    node_id: &str,
+    seq: u32,
+    candidates: &[Value],
+) -> Result<Value, String> {
+    let now = epoch_seconds();
+    if let Some(signer) = signer {
+        let advertisement = build_advertisement(signer, seq, candidates, now)?;
+        let value = serde_json::to_value(&advertisement).map_err(|error| error.to_string())?;
+        return Ok(json!({"type": "register", "advertisement": value}));
+    }
+    Ok(json!({
+        "type": "register",
+        "node_id": node_id,
+        "seq": seq.to_string(),
+        "issued_at": now.to_string(),
+        "expires_at": (now + DEFAULT_TTL_SECONDS).to_string(),
+        "candidates": candidates,
+    }))
+}
+
 struct NodeCli {
     id: String,
     secret: Vec<u8>,
@@ -849,24 +1181,14 @@ impl NodeCli {
         .is_some()
     }
 
-    fn register(&mut self, server: SocketAddr, candidates: &[Value], seq: u32) -> Option<Value> {
-        let now = epoch_seconds();
-        self.send(
-            &json!({
-                "type": "register",
-                "node_id": self.id,
-                "seq": seq.to_string(),
-                "issued_at": now.to_string(),
-                "expires_at": (now + DEFAULT_TTL_SECONDS).to_string(),
-                "candidates": candidates,
-            }),
-            server,
-        );
+    fn send_registration(&mut self, server: SocketAddr, message: &Value) -> Option<Value> {
+        self.send(message, server);
         self.wait_for(
-            |reply, _| reply["type"] == "registered",
+            |reply, _| reply["type"] == "registered" || reply["type"] == "error",
             Duration::from_secs(1),
         )
         .map(|(msg, _)| msg)
+        .filter(|reply| reply["type"] == "registered")
     }
 
     fn perform(&mut self, record: &Value, peer_id: &str, text: &str) -> Value {
@@ -1060,6 +1382,8 @@ fn parse_node_args(args: &[String]) -> Result<NodeArgs, String> {
         no_direct: false,
         revoke: false,
         revoke_seq: "1".into(),
+        signing_key: std::env::var("WRP_ZEROCONF_SIGNING_KEY").ok(),
+        refresh_seconds: 300,
     };
     let take = |index: &mut usize, name: &str| -> Result<String, String> {
         *index += 1;
@@ -1080,14 +1404,21 @@ fn parse_node_args(args: &[String]) -> Result<NodeArgs, String> {
             "--peer-invite" => parsed.peer_invite = Some(take(&mut index, "--peer-invite")?),
             "--secret" => parsed.secret = take(&mut index, "--secret")?,
             "--revoke-seq" => parsed.revoke_seq = take(&mut index, "--revoke-seq")?,
+            "--signing-key" => parsed.signing_key = Some(take(&mut index, "--signing-key")?),
+            "--refresh-seconds" => {
+                let value = take(&mut index, "--refresh-seconds")?;
+                parsed.refresh_seconds = value
+                    .parse::<u64>()
+                    .map_err(|_| "--refresh-seconds must be a non-negative integer".to_string())?;
+            }
             "--no-direct" => parsed.no_direct = true,
             "--revoke" => parsed.revoke = true,
             other => return Err(format!("unexpected argument: {other}")),
         }
         index += 1;
     }
-    if parsed.id.is_empty() {
-        return Err("node requires --id".into());
+    if parsed.id.is_empty() && parsed.signing_key.is_none() {
+        return Err("node requires --id (or --signing-key)".into());
     }
     Ok(parsed)
 }
@@ -1125,6 +1456,41 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
             Ok(Command::Serve(listen, trust_keys))
         }
         "node" => Ok(Command::Node(Box::new(parse_node_args(&args[1..])?))),
+        "tunnel-host" => {
+            let mut id = String::new();
+            let mut relay = None;
+            let mut session = None;
+            let mut target = None;
+            let mut listen = "127.0.0.1:0".to_string();
+            let mut index = 1;
+            while index < args.len() {
+                let value = |index: &mut usize, name: &str| -> Result<String, String> {
+                    *index += 1;
+                    args.get(*index)
+                        .cloned()
+                        .ok_or_else(|| format!("{name} requires a value"))
+                };
+                match args[index].as_str() {
+                    "--id" => id = value(&mut index, "--id")?,
+                    "--relay" => relay = Some(value(&mut index, "--relay")?),
+                    "--session" => session = Some(value(&mut index, "--session")?),
+                    "--target" => target = Some(value(&mut index, "--target")?),
+                    "--listen" => listen = value(&mut index, "--listen")?,
+                    other => return Err(format!("unexpected argument: {other}")),
+                }
+                index += 1;
+            }
+            if id.is_empty() || relay.is_none() || target.is_none() {
+                return Err("tunnel-host requires --id, --relay and --target".into());
+            }
+            Ok(Command::TunnelHost(Box::new(TunnelHostArgs {
+                id,
+                relay: relay.unwrap_or_default(),
+                session,
+                target: target.unwrap_or_default(),
+                listen,
+            })))
+        }
         other => Err(format!("unknown command: {other}")),
     }
 }
@@ -1164,6 +1530,7 @@ fn run_serve(listen: &str, trust_keys: &[String]) {
         })
     );
     let _ = std::io::stdout().flush();
+    let bind_ip = local.ip();
     let mut buffer = [0u8; MAX_CONTROL_BYTES + 1];
     let mut limiter = RateLimiter::new();
     let mut state = State {
@@ -1182,7 +1549,12 @@ fn run_serve(listen: &str, trust_keys: &[String]) {
                 if !msg.is_object() {
                     continue;
                 }
-                for (reply, target) in handle(&mut state, &msg, addr) {
+                let replies = match msg.get("type").and_then(Value::as_str) {
+                    Some("tunnel_open") => open_tunnel(&mut state, &msg, addr, bind_ip),
+                    Some("tunnel_join") => join_tunnel(&mut state, &msg, addr),
+                    _ => handle(&mut state, &msg, addr),
+                };
+                for (reply, target) in replies {
                     if let Ok(bytes) = serde_json::to_vec(&reply) {
                         let _ = socket.send_to(&bytes, target);
                     }
@@ -1204,14 +1576,27 @@ fn run_serve(listen: &str, trust_keys: &[String]) {
 }
 
 fn run_node(args: &NodeArgs) -> Result<i32, String> {
-    if !valid_id_str(&args.id) {
+    let signer = match &args.signing_key {
+        Some(seed) => Some(load_signer(seed)?),
+        None => None,
+    };
+    let node_id = match &signer {
+        Some(signer) => {
+            if !args.id.is_empty() && args.id != signer.public {
+                return Err("--id must equal the signing key public key in signed mode".into());
+            }
+            signer.public.clone()
+        }
+        None => args.id.clone(),
+    };
+    if !valid_id_str(&node_id) {
         return Err("invalid --id".into());
     }
     let bind = resolve_socket(&args.listen)?;
     let socket = UdpSocket::bind(bind).map_err(|error| format!("bind failed: {error}"))?;
     let local = socket.local_addr().map_err(|error| error.to_string())?;
     let mut node = NodeCli {
-        id: args.id.clone(),
+        id: node_id.clone(),
         secret: args.secret.clone().into_bytes(),
         socket,
         port: local.port(),
@@ -1256,7 +1641,7 @@ fn run_node(args: &NodeArgs) -> Result<i32, String> {
         let mut outcome = node.perform(&invite, &target, &args.text);
         if let Value::Object(map) = &mut outcome {
             map.insert("event".into(), json!("result"));
-            map.insert("from".into(), json!(args.id));
+            map.insert("from".into(), json!(node_id));
             map.insert("to".into(), json!(target));
             map.insert("text".into(), json!(args.text));
             map.insert("mode".into(), json!("invite"));
@@ -1325,10 +1710,12 @@ fn run_node(args: &NodeArgs) -> Result<i32, String> {
         }
     }
 
+    let mut sequence: u32 = 1;
     let mut registered_once = false;
     let mut observed_reply: Option<Value> = None;
     for server in &servers {
-        if let Some(reply) = node.register(*server, &candidates, 1) {
+        let message = registration_message(signer.as_ref(), &node_id, sequence, &candidates)?;
+        if let Some(reply) = node.send_registration(*server, &message) {
             registered_once = true;
             if observed_reply.is_none() {
                 observed_reply = reply.get("observed").cloned();
@@ -1355,8 +1742,16 @@ fn run_node(args: &NodeArgs) -> Result<i32, String> {
                         if let Some(scope) = candidate_scope(&text) {
                             if let Some(candidate) = make_candidate(scope, &text, port, 240, 1) {
                                 candidates.push(candidate);
-                                for server in &servers {
-                                    let _ = node.register(*server, &candidates, 2);
+                                sequence = sequence.saturating_add(1);
+                                if let Ok(message) = registration_message(
+                                    signer.as_ref(),
+                                    &node_id,
+                                    sequence,
+                                    &candidates,
+                                ) {
+                                    for server in &servers {
+                                        let _ = node.send_registration(*server, &message);
+                                    }
                                 }
                             }
                         }
@@ -1369,7 +1764,7 @@ fn run_node(args: &NodeArgs) -> Result<i32, String> {
     let now = epoch_seconds();
     let invite = json!({
         "profile": PROFILE,
-        "node_id": args.id,
+        "node_id": node_id,
         "issued_at": now.to_string(),
         "expires_at": (now + DEFAULT_TTL_SECONDS).to_string(),
         "candidates": candidates,
@@ -1379,7 +1774,8 @@ fn run_node(args: &NodeArgs) -> Result<i32, String> {
         json!({
             "event": "ready",
             "profile": PROFILE,
-            "node_id": args.id,
+            "node_id": node_id,
+            "signed": signer.is_some(),
             "listen_port": node.port,
             "candidates": candidates,
             "invite": invite,
@@ -1389,10 +1785,21 @@ fn run_node(args: &NodeArgs) -> Result<i32, String> {
     let _ = std::io::stdout().flush();
 
     if args.revoke {
-        node.send(
-            &json!({"type": "revoke", "node_id": args.id, "seq": args.revoke_seq}),
-            servers[0],
-        );
+        let message = if let Some(signer) = &signer {
+            let seq: u32 = args
+                .revoke_seq
+                .parse()
+                .map_err(|_| "invalid --revoke-seq".to_string())?;
+            let advertisement = build_advertisement(signer, seq, &candidates, epoch_seconds())?;
+            json!({
+                "type": "revoke",
+                "advertisement": serde_json::to_value(&advertisement)
+                    .map_err(|error| error.to_string())?,
+            })
+        } else {
+            json!({"type": "revoke", "node_id": node_id, "seq": args.revoke_seq})
+        };
+        node.send(&message, servers[0]);
         let reply = node
             .wait_for(
                 |msg, _| msg["type"] == "revoked" || msg["type"] == "error",
@@ -1403,12 +1810,33 @@ fn run_node(args: &NodeArgs) -> Result<i32, String> {
         let ok = reply["type"] == "revoked";
         println!(
             "{}",
-            json!({"event": "revoke", "node_id": args.id, "reply": reply})
+            json!({"event": "revoke", "node_id": node_id, "reply": reply})
         );
         return Ok(if ok { 0 } else { 1 });
     }
     if args.peer.is_none() {
-        node.serve_forever();
+        if args.refresh_seconds == 0 {
+            node.serve_forever();
+        } else {
+            let refresh = Duration::from_secs(args.refresh_seconds);
+            let mut last = Instant::now();
+            loop {
+                if let Some((msg, addr)) = node.recv(Duration::from_millis(200)) {
+                    node.handle_local(&msg, addr);
+                }
+                if last.elapsed() >= refresh {
+                    sequence = sequence.saturating_add(1);
+                    if let Ok(message) =
+                        registration_message(signer.as_ref(), &node_id, sequence, &candidates)
+                    {
+                        for server in &servers {
+                            let _ = node.send_registration(*server, &message);
+                        }
+                    }
+                    last = Instant::now();
+                }
+            }
+        }
         return Ok(0);
     }
     let peer = args.peer.clone().unwrap_or_default();
@@ -1433,12 +1861,38 @@ fn run_node(args: &NodeArgs) -> Result<i32, String> {
     let mut outcome = node.perform(&record, &peer, &args.text);
     if let Value::Object(map) = &mut outcome {
         map.insert("event".into(), json!("result"));
-        map.insert("from".into(), json!(args.id));
+        map.insert("from".into(), json!(node_id));
         map.insert("to".into(), json!(peer));
         map.insert("text".into(), json!(args.text));
     }
     println!("{outcome}");
     Ok(if outcome["status"] == "ok" { 0 } else { 1 })
+}
+
+fn run_tunnel_host(args: &TunnelHostArgs) -> Result<(), String> {
+    let forwarder = wrp_node::tunnel::start_host_forwarder(
+        &args.relay,
+        &args.id,
+        args.session.as_deref(),
+        &args.target,
+        &args.listen,
+    )
+    .map_err(|error| error.to_string())?;
+    println!(
+        "{}",
+        json!({
+            "event": "tunnel-host-ready",
+            "profile": PROFILE,
+            "node_id": args.id,
+            "session": args.session,
+            "target": args.target,
+            "listen": forwarder.listen.map(|address| address.to_string()),
+        })
+    );
+    let _ = std::io::stdout().flush();
+    loop {
+        std::thread::sleep(Duration::from_secs(3600));
+    }
 }
 
 fn main() {
@@ -1452,7 +1906,7 @@ fn main() {
     };
     match command {
         Command::Help => {
-            println!("wrp-zeroconf serve --listen HOST:PORT [--trust-key HEX] | node --id ID [--listen HOST:PORT] --rendezvous HOST:PORT[,..] [--relay HOST:PORT[,..]] [--peer ID] [--text TEXT] [--advertise ADDR[:PORT],..] [--peer-invite JSON|@FILE] [--secret S] [--no-direct] [--revoke [--revoke-seq N]]\nRendezvous + relay and node CLI for wrp-zero-config/1 §6.1 over UDP. Prototype: no signed advertisements, TLS/QUIC or TURN/MASQUE adapters.");
+            println!("wrp-zeroconf serve --listen HOST:PORT [--trust-key HEX] | node --id ID [--listen HOST:PORT] --rendezvous HOST:PORT[,..] [--relay HOST:PORT[,..]] [--peer ID] [--text TEXT] [--advertise ADDR[:PORT],..] [--peer-invite JSON|@FILE] [--secret S] [--signing-key HEX64] [--refresh-seconds N] [--no-direct] [--revoke [--revoke-seq N]] | tunnel-host --id ID --relay HOST:PORT [--session ID] --target HOST:PORT [--listen HOST:PORT]\nRendezvous + relay, node and QUIC tunnel forwarder CLI for wrp-zero-config/1 §6.1 over UDP. Prototype: plain UDP tunnel, no TURN/MASQUE adapters.");
         }
         Command::Serve(listen, trust_keys) => run_serve(&listen, &trust_keys),
         Command::Node(node_args) => match run_node(&node_args) {
@@ -1466,6 +1920,12 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        Command::TunnelHost(tunnel) => {
+            if let Err(error) = run_tunnel_host(&tunnel) {
+                eprintln!("{}", json!({"event": "error", "error": error}));
+                std::process::exit(1);
+            }
+        }
     }
 }
 

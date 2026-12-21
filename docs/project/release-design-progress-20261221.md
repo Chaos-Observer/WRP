@@ -99,3 +99,12 @@ WRP 与 WRP-Platform 均尚不能据此认定公开首版发布条件全部具�
 设计状态更新为 `specified`（2026-12-21 冻结）：§6.1 冻结控制消息、§12 五项已定决策（默认入口可替换、TURN 优先 MASQUE 适配、STUN 同源、浏览器走 companion、最小遥测与降级明示）。
 
 证据范围：Rust 单元测试与 Node 独立校验只证明记录结构与互操作向量；Python 实验室是 `127.0.0.1` UDP 回环原型，不提供 TLS/QUIC、真实 NAT 打洞或公网 IPv4/IPv6 证据，不改变 N2/N4 未完成结论。
+
+## 预发布多机互联增量（2026-12-21）
+
+- `wrp-node::tunnel`：新增基于 `wrp-zero-config/1` 的 UDP 隧道转发模块（客户端 `start_client`，主机侧 `start_host_forwarder` 支持指定会话重试加入与监听模式自动接受 `tunnel_offer`）；QUIC 证书 pin 与业务语义不变。
+- `wrp-zeroconf serve`：新增 `tunnel_open` / `tunnel_join` / `tunnel_listen` / `tunnel_offer` 与双向临时端口、TTL/配额、`attach` 30 秒租约；`node` 支持 `--signing-key` 签名发布（node_id=公钥、确定性 advertisement_id）、`--refresh-seconds` 定时重签刷新、签名撤销；新增 `tunnel-host` 子命令。
+- `wrp-node::discovery`：新增 `tunnel` 配置（直连候选之后追加本地隧道监听地址）、`allow_loopback`（仅本地测试显式允许）；`wrp-world-client`/`wrp-social-client` 按新结果保持隧道监听生命周期。
+- 测试：`crates/wrp-node/tests/zero_config_e2e.rs` 4 项端到端（直连发现、显式会话 relay 隧道、监听模式 auto 会话、签名发布+刷新+错信任锚拒绝）全部通过；`wrp-node` 全量（lib 25、bin 8、集成 zeroconf_cli 2 + zero_config_e2e 4 + 既有 27 项）、`wrp-protocol` 27 项与 Clippy `-D warnings` 通过。
+- `tools/verify_zero_config_multihost.py`：`serve`/`host`/`client`/`local`/`preflight` 多机验证脚本；本机 `local` 实测 `passed: true`（LAN 地址 rendezvous 直连 + relay 隧道），证据 `artifacts/zero-config-multihost-local-20261221/verification.json`。
+- 边界：本机无公网 IPv6、无第二台真实物理主机；隧道为明文 UDP 转发原型，无 TURN/MASQUE 适配；“真实两台机器验收”仍待按 §17.2 执行。

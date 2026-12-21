@@ -12,6 +12,7 @@ pub mod replicated_social;
 pub mod replicated_world;
 pub mod social_client;
 pub mod social_service;
+pub mod tunnel;
 pub mod world_client;
 
 use quinn::Connection;

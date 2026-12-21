@@ -1,0 +1,429 @@
+//! End-to-end zero-config connectivity checks with real WRP QUIC world
+//! processes: discovery-direct and relay-tunnel paths, plus signed node
+//! publication and refresh.
+//!
+//! Loopback is used for local sockets; `allow_loopback` is enabled only in the
+//! direct-path discovery config. This is loopback/single-machine evidence, not
+//! public multi-host acceptance.
+use serde_json::{json, Value};
+use std::{
+    io::{BufRead, BufReader, Write},
+    net::UdpSocket,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{Duration, Instant},
+};
+use wrp_node::discovery;
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+struct Directory(PathBuf);
+impl Directory {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "wrp-zero-config-e2e-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+impl Drop for Directory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Process(Child);
+impl Drop for Process {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn free_port() -> u16 {
+    UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+fn read_json_line(child: &mut Child) -> Value {
+    let stdout = child.stdout.take().unwrap();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let result = BufReader::new(stdout).read_line(&mut line);
+        let _ = sender.send((result, line));
+    });
+    let (result, line) = receiver
+        .recv_timeout(Duration::from_secs(15))
+        .expect("process output deadline");
+    result.unwrap();
+    serde_json::from_str(&line).unwrap_or_else(|_| panic!("not JSON: {line:?}"))
+}
+
+fn spawn_reader(binary: &str, args: &[&str]) -> (Process, Value) {
+    let mut child = Command::new(binary)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let line = read_json_line(&mut child);
+    (Process(child), line)
+}
+
+fn credentials(base: &Path, name: &str) {
+    let rcgen::CertifiedKey { cert, key_pair } =
+        rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    std::fs::write(base.join(format!("{name}.cert.der")), cert.der()).unwrap();
+    std::fs::write(
+        base.join(format!("{name}.key.der")),
+        key_pair.serialize_der(),
+    )
+    .unwrap();
+}
+
+fn start_host(base: &Path) -> (Process, String) {
+    let config = json!({
+        "bind": "127.0.0.1:0",
+        "world": vec![5; 32],
+        "database": "world.sqlite",
+        "certificate": "host.cert.der",
+        "private_key": "host.key.der",
+        "peers": [{"certificate": "client.cert.der", "actor": vec![1; 32]}],
+    });
+    std::fs::write(base.join("host.json"), config.to_string()).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_wrp-world-host"))
+        .arg(base.join("host.json"))
+        .current_dir(std::env::temp_dir())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ready = read_json_line(&mut child);
+    assert_eq!(ready["ready"], true, "{ready}");
+    (
+        Process(child),
+        ready["address"].as_str().unwrap().to_string(),
+    )
+}
+
+fn write_client_config(base: &Path, server_address: &str) {
+    let config = json!({
+        "actor": vec![1; 32],
+        "bind": "127.0.0.1:0",
+        "server_address": server_address,
+        "server_name": "localhost",
+        "world": vec![5; 32],
+        "certificate": "client.cert.der",
+        "private_key": "client.key.der",
+        "server_certificate": "host.cert.der",
+    });
+    std::fs::write(base.join("client.json"), config.to_string()).unwrap();
+}
+
+fn run_world_client(base: &Path, discovery: Option<&str>) -> Value {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_wrp-world-client"));
+    command
+        .arg(base.join("client.json"))
+        .current_dir(std::env::temp_dir())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(path) = discovery {
+        command.arg(path);
+    }
+    let mut child = command.spawn().unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(br#"{"operation":[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9],"request":"Describe"}"#)
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "stderr={} stdout={}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn raw_lookup(server: &str, peer: &str) -> Value {
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let request = json!({"type": "lookup", "peer": peer}).to_string();
+    socket.send_to(request.as_bytes(), server).unwrap();
+    let mut buffer = [0u8; 8192];
+    let (size, _) = socket.recv_from(&mut buffer).unwrap();
+    serde_json::from_slice(&buffer[..size]).unwrap()
+}
+
+#[test]
+fn world_client_discovers_direct_candidate_and_describes_host() {
+    let directory = Directory::new();
+    let base = &directory.0;
+    credentials(base, "host");
+    credentials(base, "client");
+    let (_host, host_address) = start_host(base);
+    let host_port = host_address.rsplit(':').next().unwrap();
+
+    let server_port = free_port();
+    let server_address = format!("127.0.0.1:{server_port}");
+    let (_server, listen) = spawn_reader(
+        env!("CARGO_BIN_EXE_wrp-zeroconf"),
+        &["serve", "--listen", &server_address],
+    );
+    assert_eq!(listen["event"], "listening");
+
+    let advertise = format!("127.0.0.1:{host_port}");
+    let (_alice, ready) = spawn_reader(
+        env!("CARGO_BIN_EXE_wrp-zeroconf"),
+        &[
+            "node",
+            "--id",
+            "alice",
+            "--listen",
+            "127.0.0.1:0",
+            "--rendezvous",
+            &server_address,
+            "--advertise",
+            &advertise,
+        ],
+    );
+    assert_eq!(ready["event"], "ready", "{ready}");
+
+    write_client_config(base, &host_address);
+    let discovery_path = base.join("discovery-direct.json");
+    std::fs::write(
+        &discovery_path,
+        json!({
+            "rendezvous": [server_address],
+            "peer": "alice",
+            "timeout_ms": 800,
+            "allow_loopback": true,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let reply = run_world_client(base, Some(discovery_path.to_str().unwrap()));
+    assert!(reply.get("Description").is_some(), "{reply}");
+}
+
+#[test]
+fn world_client_reaches_host_through_relay_tunnel_when_direct_is_unreachable() {
+    let directory = Directory::new();
+    let base = &directory.0;
+    credentials(base, "host");
+    credentials(base, "client");
+    let (_host, host_address) = start_host(base);
+
+    let server_port = free_port();
+    let server_address = format!("127.0.0.1:{server_port}");
+    let (_server, listen) = spawn_reader(
+        env!("CARGO_BIN_EXE_wrp-zeroconf"),
+        &["serve", "--listen", &server_address],
+    );
+    assert_eq!(listen["event"], "listening");
+
+    let session = "e2e-tunnel-session";
+    let (_tunnel_host, tunnel_ready) = spawn_reader(
+        env!("CARGO_BIN_EXE_wrp-zeroconf"),
+        &[
+            "tunnel-host",
+            "--id",
+            "alice",
+            "--relay",
+            &server_address,
+            "--session",
+            session,
+            "--target",
+            &host_address,
+            "--listen",
+            "127.0.0.1:0",
+        ],
+    );
+    assert_eq!(tunnel_ready["event"], "tunnel-host-ready", "{tunnel_ready}");
+
+    // An unreachable private candidate forces the tunnel fallback path.
+    std::fs::write(
+        base.join("invite.json"),
+        json!({
+            "profile": "wrp-zero-config/1",
+            "node_id": "alice",
+            "candidates": [{
+                "scope": "near-local",
+                "address": "192.168.254.254",
+                "port": "7810",
+                "priority": "250",
+                "generation": "1",
+            }],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    write_client_config(base, &host_address);
+    let discovery_path = base.join("discovery-tunnel.json");
+    std::fs::write(
+        &discovery_path,
+        json!({
+            "invite_file": "invite.json",
+            "peer": "alice",
+            "tunnel": {
+                "relay": server_address,
+                "node_id": "bob",
+                "session": session,
+            },
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    // The unreachable direct candidate must be tried first; the success below
+    // can only come through the relay tunnel listener.
+    let started = Instant::now();
+    let reply = run_world_client(base, Some(discovery_path.to_str().unwrap()));
+    assert!(reply.get("Description").is_some(), "{reply}");
+    assert!(
+        started.elapsed() < Duration::from_secs(12),
+        "tunnel fallback took {:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn signed_node_publishes_trusted_record_and_refreshes_sequence() {
+    let directory = Directory::new();
+    let base = &directory.0;
+    let seed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+    let public = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+
+    let server_port = free_port();
+    let server_address = format!("127.0.0.1:{server_port}");
+    let (_server, listen) = spawn_reader(
+        env!("CARGO_BIN_EXE_wrp-zeroconf"),
+        &["serve", "--listen", &server_address, "--trust-key", public],
+    );
+    assert_eq!(listen["event"], "listening");
+
+    let (_node, ready) = spawn_reader(
+        env!("CARGO_BIN_EXE_wrp-zeroconf"),
+        &[
+            "node",
+            "--signing-key",
+            seed,
+            "--listen",
+            "127.0.0.1:0",
+            "--rendezvous",
+            &server_address,
+            "--advertise",
+            "192.168.1.50:7810",
+            "--refresh-seconds",
+            "1",
+        ],
+    );
+    assert_eq!(ready["event"], "ready", "{ready}");
+    assert_eq!(ready["signed"], true);
+    assert_eq!(ready["node_id"], public);
+
+    let discovery_path = base.join("discovery-signed.json");
+    std::fs::write(
+        &discovery_path,
+        json!({
+            "rendezvous": [server_address],
+            "peer": public,
+            "trusted_keys": [public],
+            "timeout_ms": 800,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let resolved = discovery::resolve(&discovery_path).unwrap();
+    assert_eq!(
+        resolved.addresses,
+        vec!["192.168.1.50:7810".parse::<std::net::SocketAddr>().unwrap()]
+    );
+
+    let wrong_key_path = base.join("discovery-wrong-key.json");
+    std::fs::write(
+        &wrong_key_path,
+        json!({
+            "rendezvous": [server_address],
+            "peer": public,
+            "trusted_keys": ["ab".repeat(32)],
+            "timeout_ms": 800,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert!(discovery::resolve(&wrong_key_path).is_err());
+
+    let first = raw_lookup(&server_address, public);
+    assert_eq!(first["type"], "record", "{first}");
+    assert_eq!(first["seq"], "1");
+    std::thread::sleep(Duration::from_millis(1500));
+    let refreshed = raw_lookup(&server_address, public);
+    assert_eq!(refreshed["type"], "record", "{refreshed}");
+    let seq = refreshed["seq"].as_str().unwrap().parse::<u64>().unwrap();
+    assert!(seq >= 2, "record sequence was not refreshed: {refreshed}");
+}
+
+#[test]
+fn world_client_uses_tunnel_listener_with_auto_session_without_rendezvous() {
+    let directory = Directory::new();
+    let base = &directory.0;
+    credentials(base, "host");
+    credentials(base, "client");
+    let (_host, host_address) = start_host(base);
+
+    let server_port = free_port();
+    let server_address = format!("127.0.0.1:{server_port}");
+    let (_server, listen) = spawn_reader(
+        env!("CARGO_BIN_EXE_wrp-zeroconf"),
+        &["serve", "--listen", &server_address],
+    );
+    assert_eq!(listen["event"], "listening");
+
+    let (_listener, ready) = spawn_reader(
+        env!("CARGO_BIN_EXE_wrp-zeroconf"),
+        &[
+            "tunnel-host",
+            "--id",
+            "alice-tunnel",
+            "--relay",
+            &server_address,
+            "--target",
+            &host_address,
+        ],
+    );
+    assert_eq!(ready["event"], "tunnel-host-ready", "{ready}");
+    assert!(ready["listen"].is_null());
+
+    write_client_config(base, &host_address);
+    let discovery_path = base.join("discovery-listener.json");
+    std::fs::write(
+        &discovery_path,
+        json!({
+            "peer": "alice",
+            "tunnel": {
+                "relay": server_address,
+                "node_id": "bob",
+                "session": "auto",
+                "peer": "alice-tunnel",
+            },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let reply = run_world_client(base, Some(discovery_path.to_str().unwrap()));
+    assert!(reply.get("Description").is_some(), "{reply}");
+}
