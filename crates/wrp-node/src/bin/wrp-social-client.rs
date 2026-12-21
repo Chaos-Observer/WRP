@@ -26,11 +26,13 @@ async fn main() {
 async fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && args[0] == "--help" {
-        println!("wrp-social-client CONFIG.json < request.json\nInput contains operation and request. Reads one response without automatic resubmission.");
+        println!("wrp-social-client CONFIG.json [DISCOVERY.json] < request.json\nInput contains operation and request. Reads one response without automatic resubmission. Optional DISCOVERY.json resolves ordered direct candidate addresses via rendezvous lookup or offline invite; TLS pinning and enrollment still come from CONFIG.json.");
         return Ok(());
     }
-    if args.len() != 1 {
-        return Err("expected a private client configuration path".into());
+    if args.len() != 1 && args.len() != 2 {
+        return Err(
+            "expected a private client configuration path and optional discovery path".into(),
+        );
     }
     let mut bytes = Vec::new();
     std::io::stdin()
@@ -46,7 +48,11 @@ async fn run() -> Result<()> {
         SOCIAL_PROFILE
     };
     let client = open_social_client(Path::new(&args[0]))?;
+    let discovery = args.get(1).map(Path::new);
     if client.replicas.is_some() {
+        if discovery.is_some() {
+            return Err("discovery is not supported with replica_group".into());
+        }
         let reply =
             wrp_node::social_client::execute(&client, input.operation, &input.request).await?;
         println!(
@@ -72,13 +78,31 @@ async fn run() -> Result<()> {
         },
         serde_json::to_vec(&input.request)?,
     )?;
-    let connection = connect(
-        &client.endpoint,
-        client.config.server_address,
-        &client.config.server_name,
-        &client.pins,
-    )
-    .await?;
+    let addresses = match discovery {
+        Some(path) => wrp_node::discovery::resolve(path)?,
+        None => vec![client.config.server_address],
+    };
+    let mut connection = None;
+    let mut last_error = None;
+    for address in addresses {
+        let endpoint = match client.endpoint_for(address) {
+            Ok(endpoint) => endpoint,
+            Err(error) => {
+                last_error = Some(error);
+                continue;
+            }
+        };
+        match connect(endpoint, address, &client.config.server_name, &client.pins).await {
+            Ok(opened) => {
+                connection = Some(opened);
+                break;
+            }
+            Err(error) => last_error = Some(error),
+        }
+    }
+    let Some(connection) = connection else {
+        return Err(last_error.unwrap_or_else(|| "no discovered candidate address".into()));
+    };
     let response = request(&connection, &client.pins, &frame).await?;
     let reply: SocialResponse = serde_json::from_slice(&response.payload)?;
     if reply.profile != expected_profile {

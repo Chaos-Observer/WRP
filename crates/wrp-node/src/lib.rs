@@ -7,6 +7,7 @@ pub mod alpine;
 pub mod asset_service;
 pub mod companion;
 pub mod config;
+pub mod discovery;
 pub mod replicated_social;
 pub mod replicated_world;
 pub mod social_client;
@@ -220,10 +221,8 @@ fn validate_world_request(
                 return Err(Rejection::OperationMismatch);
             }
         }
-        WorldRequest::Admit { operation, .. } => {
-            if *operation != frame.header.request {
-                return Err(Rejection::OperationMismatch);
-            }
+        WorldRequest::Admit { operation, .. } if *operation != frame.header.request => {
+            return Err(Rejection::OperationMismatch);
         }
         _ => {}
     }

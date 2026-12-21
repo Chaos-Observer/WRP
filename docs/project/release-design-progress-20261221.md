@@ -90,6 +90,7 @@ WRP 与 WRP-Platform 均尚不能据此认定公开首版发布条件全部具�
 - 回环实验室 `tools/zero_config_lab.py` 7 项场景通过（直连、自动中继回退、地址投毒拒绝、中继故障后原键恢复、配额隔离、引导离线缓存、伪造回执拒绝）。
 - 两机连接原型 `tools/wrp_zeroconf.py`：按 §6.1 控制消息实现单端口引导+中继+节点，含 observed 映射候选、多引导/中继列表、离线邀请、撤销、IPv6/双栈监听；`tools/verify_zero_config_net.py` 7 项子进程场景通过（IPv4 直连、IPv6 回环、双栈、离线邀请、中继回退、撤销、多引导回退）。设计新增 §15 记录 12 类连接方式的完成矩阵与缺口。
 - 公告签名与撤销：`wrp-protocol::connectivity` 增加 Ed25519 `sign`/`verify_signature`（签名输入 = 域分隔符 + signature 置零的规范 CBOR），向量包含固定 RFC 8032 测试密钥签名，Node 独立验签（2 向量、31 项负向：27 结构 + 4 签名）；原型支持 `revoke` 消息与单调撤销阈值。
+- 初版客户端接入：新增 `wrp-node::discovery`（读 `DISCOVERY.json` 的 rendezvous 列表或 `invite_file`，校验/排序 `wrp-zero-config/1` 候选，过滤 relay 与非直连项），`wrp-world-client` / `wrp-social-client` 接受可选第二参数 `DISCOVERY.json`，按序以现有 QUIC+TLS pin 尝试 `connect`，首个成功连接发送唯一一次业务请求；`wrp_zeroconf.py --advertise HOST:PORT` 可把真实 `wrp-world-host`/`wrp-social-host` 端口登记进记录。库测试 24 项（含 discovery 2 项）、Clippy `-D warnings` 通过；QUIC 中继、其余客户端与真实跨机 e2e 未做。
 
 设计状态更新为 `specified`（2026-12-21 冻结）：§6.1 冻结控制消息、§12 五项已定决策（默认入口可替换、TURN 优先 MASQUE 适配、STUN 同源、浏览器走 companion、最小遥测与降级明示）。
 

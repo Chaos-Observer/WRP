@@ -621,10 +621,16 @@ def build_candidates(host, port, no_direct, extra):
             item = classify_candidate(address, port, 250, 1)
             if item and item not in candidates:
                 candidates.append(item)
-    for address in extra:
-        item = classify_candidate(address, port, 230, 1)
+    for entry in extra:
+        advertise_port = port
+        advertise_address = entry
+        if entry.startswith("["):
+            advertise_address, advertise_port = parse_host_port(entry, allow_zero=False)
+        elif entry.count(":") == 1 and entry.rsplit(":", 1)[1].isdigit():
+            advertise_address, advertise_port = parse_host_port(entry, allow_zero=False)
+        item = classify_candidate(advertise_address, advertise_port, 230, 1)
         if item is None:
-            raise ValueError(f"cannot advertise address {address!r}")
+            raise ValueError(f"cannot advertise address {entry!r}")
         if item not in candidates:
             candidates.append(item)
     return candidates

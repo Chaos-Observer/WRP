@@ -202,7 +202,7 @@ python tools/wrp_zeroconf.py node --id bob --rendezvous <A的局域网IP>:9000 -
 - 验证回退路径：被叫节点加 `--no-direct`，只广播 `relay` 候选，发送方输出 `path: relay`。
 - 默认回执 secret 为演示用共享值，可用 `--secret` 或环境变量 `WRP_ZEROCONF_SECRET` 更换；HMAC 仅作原型回执校验，不是正式身份认证，也不替代域 admission。
 - 2026-12-21 子进程实测：同一 `serve` 下 `direct/near-local` 与 `relay` 两条路径均返回 `status: ok`。
-- 其他可用选项：`--rendezvous a:9000,b:9000` 多引导/中继回退；`--peer-invite '@invite.json'` 或邀请 JSON 走离线发现；`--advertise ADDR,...` 追加上报地址；`--listen [::]:7810` 双栈节点；`--listen [::1]:7810` IPv6 回环。
+- 其他可用选项：`--rendezvous a:9000,b:9000` 多引导/中继回退；`--peer-invite '@invite.json'` 或邀请 JSON 走离线发现；`--advertise ADDR[:PORT],...` 追加上报地址（带端口时可指向外部 QUIC 服务的真实监听端口）；`--listen [::]:7810` 双栈节点；`--listen [::1]:7810` IPv6 回环；`--revoke` 撤销本节点记录。
 
 ## 15. 全连接方式完成矩阵
 
@@ -222,6 +222,7 @@ python tools/wrp_zeroconf.py node --id bob --rendezvous <A的局域网IP>:9000 -
 | 12 | 故障恢复（unknown/原键、离线缓存、伪造拒绝） | §2 不变量 Z-1..Z-8 | 实验室 7 场景 + 原型 7 场景 | 已测（回环原型） |
 | 13 | 公告签名与信任 | §6；Ed25519 over canonical bytes with signature zeroed | Rust `sign/verify_signature` + Node 独立验签，签名绑定候选/预算/排序，篡改、错钥、零签名均拒绝 | 结构/签名层已测；enrollment 信任锚、密钥轮换未实现 |
 | 14 | 撤销 | §6.1 `revoke` + 单调撤销阈值 | 原型 `--revoke` 实测撤销后查询返回 `peer not found`，同端点与 seq 校验 | 已测（原型）；签名撤销记录与跨节点/多中继传播未实现 |
+| 15 | Rust 初版客户端发现接入 | §16；`wrp-world-client`/`wrp-social-client` 可选 `DISCOVERY.json` | `wrp-node::discovery` 解析 rendezvous 记录或邀请、校验/排序候选、按序尝试 QUIC `connect`（保留证书 pin 与只发一次） | 已接入 world/social 单权威路径；资产/Alpine/账户客户端与 QUIC 中继未接入 |
 
 验证命令（2026-12-21 全部通过）：
 
@@ -232,4 +233,35 @@ python tools/zero_config_lab.py                    # 7/7 scenarios
 python tools/verify_zero_config_net.py             # 7/7 subprocess paths
 ```
 
-仍属实现缺口的项：生产级 rendezvous/relay（TURN/MASQUE 适配器与认证/配额治理）、enrollment 信任锚与签名撤销传播、真实 NAT/公网双运营商验收、`wrp-node` 的 `auto` 接入。
+仍属实现缺口的项：生产级 rendezvous/relay（TURN/MASQUE 适配器与认证/配额治理）、enrollment 信任锚与签名撤销传播、真实 NAT/公网双运营商验收、`wrp-node` 的 `auto` 接入（初版发现已接入 world/social 单权威客户端，见 §16）、QUIC 数据报经中继、其余客户端与已签名广告的端到端接线。
+
+## 16. Rust 初版客户端发现接入（wrp-world-client / wrp-social-client）
+
+`wrp-world-client CONFIG.json [DISCOVERY.json]` 与 `wrp-social-client CONFIG.json [DISCOVERY.json]` 已接入 §6.1 发现；TLS 证书 pinning、`server_name`、`world`/`actor` 与 profile 校验仍全部来自原 `ClientConfig`，发现只解析候选地址，不改变信任或业务原键语义。
+
+`DISCOVERY.json`：
+
+```json
+{"rendezvous": ["<host>:9000"], "peer": "alice", "timeout_ms": 600}
+```
+
+离线邀请：`{"invite_file": "invite.json", "peer": "alice"}`（路径相对该配置）。
+
+行为：
+
+1. 按 `rendezvous` 顺序发 `lookup`，取首个含有效候选的 `record`；或读取邀请文件的 `candidates`。
+2. 用 `wrp-protocol::connectivity::Candidate` 校验候选（拒绝私网/回环/文档地址等非法项），丢弃 `relay` 候选（QUIC 经中继未接入），按 `scope rank → priority↓ → generation↓ → address → port` 排序。
+3. 依次以现有 QUIC + TLS 1.3 + 证书 pin 尝试 `connect`；首个成功连接发送唯一一次业务请求。连接尝试是只读的，发送业务后的失败不换地址重发（保留“只发一次、未知保留原键”）。
+4. 候选地址族与 `bind` 不同时需在 `ClientConfig` 配置 `alternate_bind`（沿用既有双地址族机制）；`replica_group` 与发现互斥。
+5. 公开记录的候选不含回环地址：本机/局域网联调时请使用真实局域网 IPv4 地址，不要依赖 `127.0.0.1` 候选。
+
+注册真实 QUIC 服务的记录示例（发现节点自身不必监听 QUIC 端口，用 `--advertise HOST:PORT` 指向 `wrp-world-host`/`wrp-social-host` 的监听地址）：
+
+```powershell
+python tools/wrp_zeroconf.py serve --listen 0.0.0.0:9000
+python tools/wrp_zeroconf.py node --id alice --listen 0.0.0.0:7811 `
+    --rendezvous <引导IP>:9000 --advertise <A的局域网IP>:7810
+wrp-world-client config.json discovery.json < request.json
+```
+
+当前范围：仅 `wrp-world-client`/`wrp-social-client` 的非副本组路径；资产、Alpine、账户客户端未接入；QUIC 数据报经中继未实现（中继仍只覆盖 JSON 原型）；`wrp_zeroconf.py` 记录为 §6.1 简化控制面，未携签名广告（签名类型与验签在 `wrp-protocol` 已实现，端到端接线待做）。
