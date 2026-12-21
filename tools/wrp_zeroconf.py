@@ -49,6 +49,11 @@ MAX_SESSION_QUOTA = 1024 * 1024
 MAX_RECORDS = 1024
 MAX_ATTACHED = 1024
 MAX_SESSIONS = 1024
+MAX_RECORD_TTL = 7 * 86400
+CLOCK_SKEW = 300
+RATE_PER_SECOND = 100.0
+RATE_BURST = 200.0
+MAX_RATE_BUCKETS = 1024
 DEFAULT_SECRET = "wrp-zeroconf-demo-secret"
 SCOPE_RANK = {"global-v6": 0, "ipv4": 1, "near-local": 2, "relay": 3}
 PROBE_TIMEOUT = 0.25
@@ -253,7 +258,21 @@ class ZeroConfigServer:
         self.revocations = {}
         self.attached = {}
         self.sessions = {}
+        self.rates = {}
         self.stopped = False
+
+    def _allow(self, addr):
+        now = time.monotonic()
+        ip = addr[0]
+        if ip not in self.rates and len(self.rates) >= MAX_RATE_BUCKETS:
+            return False
+        tokens, last = self.rates.get(ip, (RATE_BURST, now))
+        tokens = min(RATE_BURST, tokens + (now - last) * RATE_PER_SECOND)
+        if tokens < 1.0:
+            self.rates[ip] = (tokens, now)
+            return False
+        self.rates[ip] = (tokens - 1.0, now)
+        return True
 
     def run(self):
         while not self.stopped:
@@ -264,6 +283,8 @@ class ZeroConfigServer:
             self.handle(msg, addr)
 
     def handle(self, msg, addr):
+        if not self._allow(addr):
+            return
         kind = msg.get("type")
         if kind == "register":
             nid = msg.get("node_id")
@@ -272,8 +293,27 @@ class ZeroConfigServer:
                 not valid_id(nid)
                 or not isinstance(candidates, list)
                 or not (1 <= len(candidates) <= MAX_CANDIDATES)
+                or not all(control_candidate_ok(c) for c in candidates)
             ):
                 self.sock.send({"type": "error", "reason": "invalid"}, addr)
+                return
+            now = int(time.time())
+            try:
+                issued = int(msg.get("issued_at", "0"))
+                expires = int(msg.get("expires_at", "0"))
+            except (TypeError, ValueError):
+                self.sock.send({"type": "error", "reason": "invalid"}, addr)
+                return
+            if (
+                issued <= 0
+                or expires <= issued
+                or expires - issued > MAX_RECORD_TTL
+                or issued > now + CLOCK_SKEW
+            ):
+                self.sock.send({"type": "error", "reason": "invalid"}, addr)
+                return
+            if expires <= now:
+                self.sock.send({"type": "error", "reason": "expired"}, addr)
                 return
             try:
                 seq_value = int(msg.get("seq", "1"))
@@ -292,8 +332,8 @@ class ZeroConfigServer:
                 "type": "record",
                 "node_id": nid,
                 "seq": str(seq_value),
-                "issued_at": str(msg.get("issued_at", "0")),
-                "expires_at": str(msg.get("expires_at", "0")),
+                "issued_at": str(issued),
+                "expires_at": str(expires),
                 "candidates": candidates,
             }
             self.record_sources[nid] = addr
@@ -306,7 +346,17 @@ class ZeroConfigServer:
                 addr,
             )
         elif kind == "lookup":
-            record = self.records.get(msg.get("peer"))
+            peer = msg.get("peer")
+            record = self.records.get(peer)
+            if record is not None:
+                try:
+                    expires = int(record.get("expires_at", "0"))
+                except (TypeError, ValueError):
+                    expires = 0
+                if expires <= int(time.time()):
+                    self.records.pop(peer, None)
+                    self.record_sources.pop(peer, None)
+                    record = None
             if record is None:
                 self.sock.send({"type": "not_found"}, addr)
             else:

@@ -97,6 +97,7 @@
 - `registered.observed` 是引导服务观察到的来源地址/端口（STUN 类映射候选）。节点若发现其与本地候选不同且属于允许类别，以 priority 240 追加上报并递增 `seq` 重注册。离线邀请记录即 `{ profile, node_id, issued_at, expires_at, candidates }`，可由 `--peer-invite` 直接导入而无需引导查询。
 - `revoke` 只接受来自登记该 `node_id` 的同一端点且 `seq` 等于当前记录；服务端写入按 `node_id` 单调递增的撤销阈值并移除记录。之后 `seq ≤ 阈值` 的 `register` 返回 `error { reason: revoked }`。生产实现须用已验签的公告/撤销记录与 enrollment 取代原型中的端点校验。
 - 可选签名路径：`register` 可携带 `advertisement`（`wrp-protocol::connectivity::Advertisement` 的已签名 JSON）替代简化的 `node_id/seq/candidates`；Rust 服务端校验结构、Ed25519 签名与（若配置）`--trust-key HEX` 信任锚后存储 `record { node_id, seq, advertisement, candidates }`。`revoke` 亦可携带同一 `advertisement`（须与已存记录的 `advertisement_id/seq` 一致且来自原端点）。简化格式继续保留给未实现 Ed25519 的 Python 原型。
+- 服务端校验与限流：简化 `register` 要求 `issued_at/expires_at` 合法（TTL ≤ 7 天、未过期、未来签发容差 300 秒）且候选通过地址类别校验；`lookup` 清理过期记录。`serve` 对每来源 IP 使用 100 次/秒、突发 200 的令牌桶；records/attached/sessions 各上限 1024。
 
 ## 7. 打洞与中继规则
 
@@ -231,7 +232,7 @@ python tools/wrp_zeroconf.py node --id bob --rendezvous <A的局域网IP>:9000 -
 | 10 | 跨网部署（VPS 承载 `serve`） | §7；把 `serve` 放在可达 UDP 主机 | `node --rendezvous/--relay` 指向 VPS 即可 | 可部署；多运营者/配额治理未做 |
 | 11 | 隧道/VPN（6in4、WireGuard） | 非 WRP 协议路径，仅运行环境选项 | 不在客户端实现 | 不计入原生 IPv6 证据 |
 | 12 | 故障恢复（unknown/原键、离线缓存、伪造拒绝） | §2 不变量 Z-1..Z-8 | 实验室 7 场景 + 原型 7 场景 | 已测（回环原型） |
-| 13 | 公告签名与信任 | §6；Ed25519 over canonical bytes with signature zeroed | Rust `sign/verify_signature` + Node 独立验签；Rust 服务 `--trust-key` 与发现 `trusted_keys` 信任锚已接入，单测覆盖篡改/错锚/未授信拒绝 | 已测结构/签名/信任锚；完整 enrollment 链与密钥轮换未实现 |
+| 13 | 公告签名与信任 | §6；Ed25519 over canonical bytes with signature zeroed | Rust `sign/verify_signature` + Node 独立验签；Rust 服务 `--trust-key` 与发现 `trusted_keys`（默认 fail-closed，`allow_self_signed` 显式放开）已接入，单测覆盖篡改/错锚/未授信/自签拒绝 | 已测结构/签名/信任锚；完整 enrollment 链与密钥轮换未实现 |
 | 14 | 撤销 | §6.1 `revoke` + 单调撤销阈值 | 简化撤销实测（原型 + Rust 服务）；Rust 服务支持携带 `advertisement` 的签名撤销（与已存记录比对且需原端点），单测覆盖 | 已测；跨节点/多中继撤销传播与持久撤销存储未实现 |
 | 15 | Rust 初版客户端发现接入 | §16；`wrp-world-client`/`wrp-social-client` 可选 `DISCOVERY.json` | `wrp-node::discovery` 解析 rendezvous 记录或邀请、校验/排序候选、按序尝试 QUIC `connect`（保留证书 pin 与只发一次） | 已接入 world/social 单权威路径；资产/Alpine/账户客户端与 QUIC 中继未接入 |
 
@@ -266,7 +267,7 @@ cargo test -p wrp-node --locked --test zeroconf_cli # 2 tests (Rust serve/node p
 2. 用 `wrp-protocol::connectivity::Candidate` 校验候选（拒绝私网/回环/文档地址等非法项），丢弃 `relay` 候选（QUIC 经中继未接入），按 `scope rank → priority↓ → generation↓ → address → port` 排序。
 3. 依次以现有 QUIC + TLS 1.3 + 证书 pin 尝试 `connect`；首个成功连接发送唯一一次业务请求。连接尝试是只读的，发送业务后的失败不换地址重发（保留“只发一次、未知保留原键”）。
 4. 候选地址族与 `bind` 不同时需在 `ClientConfig` 配置 `alternate_bind`（沿用既有双地址族机制）；`replica_group` 与发现互斥。
-4b. 可选 `trusted_keys: ["<64位小写hex公钥>", ...]`：记录携带 `advertisement` 时发现层校验 Ed25519 签名并要求 `signing_key` 在信任锚列表中；未配置时仍要求签名有效但接受任意自签密钥。
+4b. 可选 `trusted_keys: ["<64位小写hex公钥>", ...]`：记录携带 `advertisement` 时发现层校验 Ed25519 签名并要求 `signing_key` 在信任锚列表中；未配置时默认拒绝签名广告，只有显式 `allow_self_signed: true` 才接受未锚定自签广告。
 5. 公开记录的候选不含回环地址：本机/局域网联调时请使用真实局域网 IPv4 地址，不要依赖 `127.0.0.1` 候选。
 
 注册真实 QUIC 服务的记录示例（发现节点自身不必监听 QUIC 端口，用 `--advertise HOST:PORT` 指向 `wrp-world-host`/`wrp-social-host` 的监听地址）：

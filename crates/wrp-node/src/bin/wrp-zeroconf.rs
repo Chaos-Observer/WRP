@@ -27,6 +27,65 @@ pub const MAX_SESSION_QUOTA: u64 = 1024 * 1024;
 pub const MAX_RECORDS: usize = 1024;
 pub const MAX_ATTACHED: usize = 1024;
 pub const MAX_SESSIONS: usize = 1024;
+const MAX_RECORD_TTL_SECONDS: u64 = 7 * 86_400;
+const CLOCK_SKEW_SECONDS: u64 = 300;
+const RATE_LIMIT_PER_SECOND: f64 = 100.0;
+const RATE_LIMIT_BURST: f64 = 200.0;
+const MAX_RATE_BUCKETS: usize = 1024;
+
+fn valid_window(
+    issued: Option<&Value>,
+    expires: Option<&Value>,
+) -> Result<(u64, u64), &'static str> {
+    let issued = issued
+        .and_then(Value::as_str)
+        .and_then(|text| text.parse::<u64>().ok())
+        .filter(|value| *value > 0)
+        .ok_or("invalid")?;
+    let expires = expires
+        .and_then(Value::as_str)
+        .and_then(|text| text.parse::<u64>().ok())
+        .ok_or("invalid")?;
+    if expires <= issued || expires - issued > MAX_RECORD_TTL_SECONDS {
+        return Err("invalid");
+    }
+    let now = epoch_seconds();
+    if issued > now + CLOCK_SKEW_SECONDS {
+        return Err("invalid");
+    }
+    if expires <= now {
+        return Err("expired");
+    }
+    Ok((issued, expires))
+}
+
+struct RateLimiter {
+    buckets: BTreeMap<std::net::IpAddr, (Instant, f64)>,
+}
+
+impl RateLimiter {
+    fn new() -> Self {
+        Self {
+            buckets: BTreeMap::new(),
+        }
+    }
+    fn allow(&mut self, ip: std::net::IpAddr) -> bool {
+        let now = Instant::now();
+        if !self.buckets.contains_key(&ip) && self.buckets.len() >= MAX_RATE_BUCKETS {
+            return false;
+        }
+        let bucket = self.buckets.entry(ip).or_insert((now, RATE_LIMIT_BURST));
+        let elapsed = now.duration_since(bucket.0).as_secs_f64();
+        bucket.1 = (bucket.1 + elapsed * RATE_LIMIT_PER_SECOND).min(RATE_LIMIT_BURST);
+        bucket.0 = now;
+        if bucket.1 < 1.0 {
+            false
+        } else {
+            bucket.1 -= 1.0;
+            true
+        }
+    }
+}
 
 struct Session {
     a: String,
@@ -90,9 +149,23 @@ fn handle(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Socke
     match msg.get("type").and_then(Value::as_str) {
         Some("register") => register(state, msg, addr),
         Some("lookup") => {
-            let reply = msg
-                .get("peer")
-                .and_then(Value::as_str)
+            let peer = msg.get("peer").and_then(Value::as_str);
+            let expired = peer
+                .and_then(|peer| state.records.get(peer))
+                .is_some_and(|record| {
+                    record
+                        .get("expires_at")
+                        .and_then(Value::as_str)
+                        .and_then(|text| text.parse::<u64>().ok())
+                        .is_some_and(|expires| expires <= epoch_seconds())
+                });
+            if let Some(peer) = peer {
+                if expired {
+                    state.records.remove(peer);
+                    state.record_sources.remove(peer);
+                }
+            }
+            let reply = peer
                 .and_then(|peer| state.records.get(peer).cloned())
                 .unwrap_or_else(|| json!({"type": "not_found"}));
             vec![(reply, addr)]
@@ -131,6 +204,11 @@ fn register(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Soc
         }
         if !state.trust_keys.is_empty() && !state.trust_keys.contains(&ad.signing_key) {
             return vec![(error(None, "forbidden"), addr)];
+        }
+        let issued_value = Value::String(ad.issued_at.clone());
+        let expires_value = Value::String(ad.expires_at.clone());
+        if let Err(reason) = valid_window(Some(&issued_value), Some(&expires_value)) {
+            return vec![(error(None, reason), addr)];
         }
         let Some(seq) = ad.seq.parse::<u64>().ok().filter(|seq| *seq > 0) else {
             return vec![(error(None, "invalid"), addr)];
@@ -174,9 +252,16 @@ fn register(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Soc
     let Some(candidates) = msg.get("candidates").and_then(Value::as_array) else {
         return vec![(error(None, "invalid"), addr)];
     };
-    if candidates.is_empty() || candidates.len() > MAX_CANDIDATES {
+    if candidates.is_empty()
+        || candidates.len() > MAX_CANDIDATES
+        || !candidates.iter().all(candidate_ok)
+    {
         return vec![(error(None, "invalid"), addr)];
     }
+    let (issued_at, expires_at) = match valid_window(msg.get("issued_at"), msg.get("expires_at")) {
+        Ok(window) => window,
+        Err(reason) => return vec![(error(None, reason), addr)],
+    };
     let Some(seq) = msg
         .get("seq")
         .and_then(Value::as_str)
@@ -199,8 +284,8 @@ fn register(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Soc
         "type": "record",
         "node_id": node,
         "seq": seq.to_string(),
-        "issued_at": msg.get("issued_at").and_then(Value::as_str).unwrap_or("0"),
-        "expires_at": msg.get("expires_at").and_then(Value::as_str).unwrap_or("0"),
+        "issued_at": issued_at.to_string(),
+        "expires_at": expires_at.to_string(),
         "candidates": candidates,
     });
     state.records.insert(node.to_owned(), record);
@@ -1080,6 +1165,7 @@ fn run_serve(listen: &str, trust_keys: &[String]) {
     );
     let _ = std::io::stdout().flush();
     let mut buffer = [0u8; MAX_CONTROL_BYTES + 1];
+    let mut limiter = RateLimiter::new();
     let mut state = State {
         trust_keys: trust_keys.to_vec(),
         ..State::default()
@@ -1087,7 +1173,7 @@ fn run_serve(listen: &str, trust_keys: &[String]) {
     loop {
         match socket.recv_from(&mut buffer) {
             Ok((size, addr)) => {
-                if size == 0 || size > MAX_CONTROL_BYTES {
+                if size == 0 || size > MAX_CONTROL_BYTES || !limiter.allow(addr.ip()) {
                     continue;
                 }
                 let Ok(msg) = serde_json::from_slice::<Value>(&buffer[..size]) else {
@@ -1401,15 +1487,24 @@ mod tests {
         }])
     }
 
+    fn register_message(node: &str, seq: &str, candidates: Value) -> Value {
+        let now = epoch_seconds();
+        json!({
+            "type": "register",
+            "node_id": node,
+            "seq": seq,
+            "issued_at": now.saturating_sub(10).to_string(),
+            "expires_at": (now + 600).to_string(),
+            "candidates": candidates,
+        })
+    }
+
     #[test]
     fn register_lookup_and_revocation_threshold() {
         let mut state = State::default();
         let node_addr = address(40000);
         let other_addr = address(40001);
-        let register = json!({
-            "type": "register", "node_id": "alice", "seq": "1",
-            "issued_at": "100", "expires_at": "700", "candidates": candidates("7810"),
-        });
+        let register = register_message("alice", "1", candidates("7810"));
         let replies = handle(&mut state, &register, node_addr);
         assert_eq!(replies[0].0["type"], "registered");
         assert_eq!(replies[0].0["observed"]["port"], 40000);
@@ -1503,21 +1598,18 @@ mod tests {
     fn bounds_and_unknown_messages_are_rejected() {
         let mut state = State::default();
         let addr = address(40020);
-        let too_many = json!({
-            "type": "register", "node_id": "alice", "seq": "1",
-            "candidates": vec![candidates("1")[0].clone(); MAX_CANDIDATES + 1],
-        });
+        let too_many = register_message(
+            "alice",
+            "1",
+            Value::Array(vec![candidates("1")[0].clone(); MAX_CANDIDATES + 1]),
+        );
         assert_eq!(
             handle(&mut state, &too_many, addr)[0].0["reason"],
             "invalid"
         );
-        let bad_id = json!({
-            "type": "register", "node_id": "Bad Id!", "seq": "1", "candidates": candidates("1"),
-        });
+        let bad_id = register_message("Bad Id!", "1", candidates("1"));
         assert_eq!(handle(&mut state, &bad_id, addr)[0].0["reason"], "invalid");
-        let zero_seq = json!({
-            "type": "register", "node_id": "alice", "seq": "0", "candidates": candidates("1"),
-        });
+        let zero_seq = register_message("alice", "0", candidates("1"));
         assert_eq!(
             handle(&mut state, &zero_seq, addr)[0].0["reason"],
             "invalid"
@@ -1590,14 +1682,15 @@ mod tests {
             decode_hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
                 .try_into()
                 .unwrap();
+        let now = epoch_seconds();
         let mut ad = Advertisement {
             profile: wrp_protocol::connectivity::PROFILE.into(),
             node_id: "11".repeat(32),
             service_profiles: vec!["wrp-world/1".into()],
             advertisement_id: "22".repeat(32),
             seq: "1".into(),
-            issued_at: "100".into(),
-            expires_at: "700".into(),
+            issued_at: (now - 60).to_string(),
+            expires_at: (now + 600).to_string(),
             signing_key: "00".repeat(32),
             signature: "00".repeat(64),
             candidates: vec![Candidate {
@@ -1717,5 +1810,35 @@ mod tests {
         );
         assert_eq!(expired[0].0["reason"], "expired");
         assert!(!state.sessions.contains_key("bob.s1.relay"));
+    }
+
+    #[test]
+    fn invalid_candidates_expired_records_and_rate_limits_are_enforced() {
+        let mut state = State::default();
+        let addr = address(40300);
+        let bad = register_message(
+            "alice",
+            "1",
+            json!([{
+                "scope": "ipv4", "address": "10.0.0.5", "port": "7810",
+                "priority": "100", "generation": "1"
+            }]),
+        );
+        assert_eq!(handle(&mut state, &bad, addr)[0].0["reason"], "invalid");
+        let expired_register = register_message("old", "1", candidates("7810"));
+        handle(&mut state, &expired_register, addr);
+        if let Some(record) = state.records.get_mut("old") {
+            record["expires_at"] = json!("1");
+        }
+        let lookup = handle(&mut state, &json!({"type": "lookup", "peer": "old"}), addr);
+        assert_eq!(lookup[0].0["type"], "not_found");
+        assert!(!state.records.contains_key("old"));
+
+        let mut limiter = RateLimiter::new();
+        let ip = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+        for _ in 0..(RATE_LIMIT_BURST as usize) {
+            assert!(limiter.allow(ip));
+        }
+        assert!(!limiter.allow(ip));
     }
 }

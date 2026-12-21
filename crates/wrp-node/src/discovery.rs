@@ -37,6 +37,9 @@ pub struct DiscoveryConfig {
     /// Optional allowed signing keys (64 lowercase hex) for signed advertisements.
     #[serde(default)]
     pub trusted_keys: Vec<String>,
+    /// Accept signed advertisements with no configured trusted_keys (default false).
+    #[serde(default)]
+    pub allow_self_signed: bool,
 }
 
 fn sort_candidates(mut list: Vec<Candidate>) -> Vec<Candidate> {
@@ -112,6 +115,7 @@ fn is_hex64(text: &str) -> bool {
 fn candidates_from_record(
     record: &serde_json::Value,
     trusted_keys: &[String],
+    allow_self_signed: bool,
 ) -> Option<Vec<Candidate>> {
     let raw: Vec<serde_json::Value> = if let Some(ad_value) = record.get("advertisement") {
         let ad: Advertisement = serde_json::from_value(ad_value.clone()).ok()?;
@@ -123,7 +127,11 @@ fn candidates_from_record(
         if ad.verify_signature().is_err() {
             return None;
         }
-        if !trusted_keys.is_empty() && !trusted_keys.contains(&ad.signing_key) {
+        if trusted_keys.is_empty() {
+            if !allow_self_signed {
+                return None;
+            }
+        } else if !trusted_keys.contains(&ad.signing_key) {
             return None;
         }
         ad.candidates
@@ -142,6 +150,7 @@ fn lookup_one(
     peer: &str,
     timeout: Duration,
     trusted_keys: &[String],
+    allow_self_signed: bool,
 ) -> Result<Vec<Candidate>> {
     let remote = server
         .to_socket_addrs()?
@@ -171,7 +180,7 @@ fn lookup_one(
                 if value["type"] != "record" || value["node_id"] != peer {
                     continue;
                 }
-                return candidates_from_record(&value, trusted_keys)
+                return candidates_from_record(&value, trusted_keys, allow_self_signed)
                     .ok_or_else(|| "record failed signature or trust-anchor checks".into());
             }
             Err(error)
@@ -197,10 +206,11 @@ pub fn lookup(
     peer: &str,
     timeout: Duration,
     trusted_keys: &[String],
+    allow_self_signed: bool,
 ) -> Result<Vec<Candidate>> {
     let mut last = String::from("no rendezvous configured");
     for server in rendezvous {
-        match lookup_one(server, peer, timeout, trusted_keys) {
+        match lookup_one(server, peer, timeout, trusted_keys, allow_self_signed) {
             Ok(candidates) if !candidates.is_empty() => return Ok(candidates),
             Ok(_) => last = format!("{server}: no valid direct candidates"),
             Err(error) => last = format!("{server}: {error}"),
@@ -226,6 +236,7 @@ fn invite_candidates(
     path: &Path,
     expected_peer: Option<&str>,
     trusted_keys: &[String],
+    allow_self_signed: bool,
 ) -> Result<Vec<Candidate>> {
     let bytes = crate::config::read_bounded(path, MAX_DISCOVERY_BYTES)?;
     let value: serde_json::Value = serde_json::from_slice(&bytes)?;
@@ -251,7 +262,7 @@ fn invite_candidates(
             return Err("invite has expired".into());
         }
     }
-    candidates_from_record(&value, trusted_keys)
+    candidates_from_record(&value, trusted_keys, allow_self_signed)
         .ok_or("invite has no valid direct candidates".into())
 }
 
@@ -271,8 +282,12 @@ pub fn resolve(path: &Path) -> Result<Vec<SocketAddr>> {
                 .unwrap_or_else(|| Path::new("."))
                 .join(candidate_path)
         };
-        let candidates =
-            invite_candidates(&invite_path, config.peer.as_deref(), &config.trusted_keys)?;
+        let candidates = invite_candidates(
+            &invite_path,
+            config.peer.as_deref(),
+            &config.trusted_keys,
+            config.allow_self_signed,
+        )?;
         return socket_addresses(&candidates);
     }
     let peer = config
@@ -285,7 +300,13 @@ pub fn resolve(path: &Path) -> Result<Vec<SocketAddr>> {
             .unwrap_or(DEFAULT_LOOKUP_TIMEOUT_MS)
             .clamp(1, MAX_LOOKUP_TIMEOUT_MS),
     );
-    let candidates = lookup(&config.rendezvous, peer, timeout, &config.trusted_keys)?;
+    let candidates = lookup(
+        &config.rendezvous,
+        peer,
+        timeout,
+        &config.trusted_keys,
+        config.allow_self_signed,
+    )?;
     socket_addresses(&candidates)
 }
 
@@ -366,6 +387,7 @@ mod tests {
             "alice",
             Duration::from_millis(500),
             &[],
+            false,
         )
         .unwrap();
         handle.join().unwrap();
@@ -471,18 +493,21 @@ mod tests {
             "advertisement": ad,
             "candidates": ad["candidates"],
         });
-        assert_eq!(candidates_from_record(&record, &[]).unwrap().len(), 1);
+        assert!(candidates_from_record(&record, &[], false).is_none());
+        assert_eq!(candidates_from_record(&record, &[], true).unwrap().len(), 1);
         assert_eq!(
-            candidates_from_record(&record, std::slice::from_ref(&signing_key))
+            candidates_from_record(&record, std::slice::from_ref(&signing_key), false)
                 .unwrap()
                 .len(),
             1
         );
-        assert!(candidates_from_record(&record, &["ab".repeat(32)]).is_none());
+        assert!(candidates_from_record(&record, &["ab".repeat(32)], false).is_none());
 
         let mut tampered = record.clone();
         tampered["advertisement"]["candidates"][0]["priority"] = serde_json::json!("251");
-        assert!(candidates_from_record(&tampered, std::slice::from_ref(&signing_key)).is_none());
+        assert!(
+            candidates_from_record(&tampered, std::slice::from_ref(&signing_key), false).is_none()
+        );
 
         let dir = std::env::temp_dir().join(format!("wrp-discovery-signed-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
@@ -519,6 +544,16 @@ mod tests {
         )
         .unwrap();
         assert!(resolve(&bad_config).is_err());
+        let no_anchor_config = dir.join("no-anchor.json");
+        fs::write(
+            &no_anchor_config,
+            format!(
+                r#"{{"invite_file":"signed-invite.json","peer":"{}"}}"#,
+                record["node_id"].as_str().unwrap()
+            ),
+        )
+        .unwrap();
+        assert!(resolve(&no_anchor_config).is_err());
 
         let expired_path = dir.join("expired-invite.json");
         fs::write(
@@ -543,7 +578,7 @@ mod tests {
         let mut mismatched = record.clone();
         mismatched["node_id"] =
             serde_json::json!("2222222222222222222222222222222222222222222222222222222222222222");
-        assert!(candidates_from_record(&mismatched, &[signing_key]).is_none());
+        assert!(candidates_from_record(&mismatched, &[signing_key], false).is_none());
         let _ = fs::remove_dir_all(&dir);
     }
 }
