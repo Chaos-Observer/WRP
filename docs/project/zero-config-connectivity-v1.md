@@ -1,6 +1,6 @@
 # WRP 零配置全球互联设计 v1
 
-状态：`candidate`。结构记录与回环实验室原型已落地（见第 13 节），生产级引导/中继服务、TLS/QUIC 接入与公网零配置验收尚未完成。本文细化 [全球 P2P 网络 v1 草案](global-p2p-network-v1.md) 的 N3/N4 阶段以及 [全球网络与部署设计](release-design/global-deployment.md) §1、§6，回答一个产品问题：**普通用户不做任何网络配置（不碰路由器、不开端口、不配 IPv6、不买 VPS）时，WRP 节点和客户端如何接入全球网络。**
+状态：`specified`（设计基线已冻结，2026-12-21 修订）。冻结范围：不变量、自动选路、§6.1 控制消息与记录范围、§7 中继规则、§9 验收矩阵与 §12 已定决策。结构记录与回环实验室原型已落地（见第 13 节），生产级引导/中继服务、TLS/QUIC 接入与公网零配置验收尚未完成。本文细化 [全球 P2P 网络 v1 草案](global-p2p-network-v1.md) 的 N3/N4 阶段以及 [全球网络与部署设计](release-design/global-deployment.md) §1、§6，回答一个产品问题：**普通用户不做任何网络配置（不碰路由器、不开端口、不配 IPv6、不买 VPS）时，WRP 节点和客户端如何接入全球网络。**
 
 本文不修改 N1/N2/N5/N6 的定义，不替代公网 IPv6 直连验收证据，也不把候选设计升级为已发布标准。
 
@@ -76,6 +76,24 @@
 
 约束：固定字段上限、候选条数上限、TTL 与重放窗口；签名在解析前或解析预算内验证；公网公告不得包含私网、回环、链路本地、ULA 或云元数据地址；近端路径需显式授权范围。信令消息由引导服务转发或中继控制面承载，但其中每个候选仍需客户端探测验证，不能因来源可信就直接发送业务。
 
+### 6.1 冻结的控制消息（`wrp-zero-config/1`）
+
+引导与中继控制消息共享单一 JSON 信封，单条不超过 4096 字节；未知 `type` 拒绝，所有接收方按来源限速：
+
+| 消息 | 方向 | 字段 | 回复 |
+| --- | --- | --- | --- |
+| `register` | 节点 → 引导 | `node_id`、`seq`、`issued_at`、`expires_at`、`candidates[]` | `registered { ttl_seconds }` |
+| `lookup` | 客户端 → 引导 | `peer` | `record { node_id, seq, issued_at, expires_at, candidates[] }` 或 `not_found` |
+| `attach` | 节点 → 中继 | `node_id` | `attached { node_id }` |
+| `allocate` | 发起方 → 中继 | `session`、`initiator`、`peer`、`quota_bytes` | `allocated { session, expires_at }` 或 `error { session, reason }` |
+| `data` | 节点 ↔ 中继 | `session`、`from`、`payload`（不透明、序列化后 ≤ 2048 字节） | 转发给对端，或 `error { session, reason }` |
+| `error` | 中继 → 节点 | `session`、`reason` | `reason ∈ unattached / session / quota / expired / forbidden` |
+
+- 默认上限：候选 16 条、公告 TTL ≤ 7 天、单会话时长 ≤ 600 秒、单会话配额 ≤ 1 MiB、单 `data` 负载 ≤ 2048 字节；配额按会话累计，超额只拒绝新数据，不影响已接受业务。
+- 节点标识为 32 字节标识的小写十六进制文本；过渡原型可使用受限可打印标识（≤ 32 字符），但不得进入已签名公告的最终线格式。
+- 中继只按会话转发 `data`，不解析 `payload` 的业务语义；业务层仍必须端到端认证。
+- 信令交换（offer/answer/候选）作为不透明负载经 `data` 控制面承载；其字段冻结属于 ZC-P1，且信令来源不能作为可达性证明。
+
 ## 7. 打洞与中继规则
 
 - 打洞：以 STUN（RFC 8489）类映射探测取得候选；信令与打洞过程需认证与有界重试；打洞失败是正常结果，不是错误堆栈。
@@ -137,13 +155,15 @@
 
 本文是候选规范；通过后续实现与独立审查前，所有能力仍标记为 `candidate` 或 `specified`。
 
-## 12. 待决问题
+## 12. 已定决策（2026-12-21 冻结）
 
-1. 默认引导服务与公共中继由谁运营、配额与隐私声明如何呈现；是否需要多个默认入口以避免单点。
-2. 中继协议优先 TURN 兼容还是 MASQUE/CONNECT-UDP，或两者都作为可替换适配器。
-3. STUN 映射探测是否默认启用第三方 STUN，或仅使用自建/引导服务同源的探测点。
-4. 浏览器路径：默认经用户自己的 companion 出站，还是提供受限 WebTransport 直连引导服务。
-5. 零配置默认值下的遥测与诊断数据边界；用户关闭引导服务后哪些能力不可用须在界面明示。
+| 编号 | 决策 | 实现要求与理由 |
+| --- | --- | --- |
+| D-1 默认入口 | 协议不绑定单一运营者；客户端内置 ≥2 个可替换默认引导入口（构建/配置可改，可关闭或改为自建），引导与中继可同一或不同主体 | 避免单点与锁定；界面明示当前入口、回退顺序，以及“关闭后仅显式端点/离线邀请可用” |
+| D-2 中继协议 | 适配层语义冻结为 §6.1；适配器顺序 TURN（RFC 8656）兼容优先，MASQUE/CONNECT-UDP（RFC 9298）作为第二适配器 | 两者共用同一会话/配额/元数据验收向量；不得形成互斥终局 |
+| D-3 映射探测 | 默认只使用引导服务同源或用户配置的 STUN 类探测点；不默认向第三方 STUN 发探测，第三方需显式开启 | 隐私默认最小化；探测结果仅作为候选 |
+| D-4 浏览器路径 | 默认经用户自己的 companion 出站（本机受限通道），不以门户 origin 直连公网；WebTransport 直连仅作后续可选 profile | 保持门户非权威与密钥保管边界；浏览器可读存储不放长期凭据 |
+| D-5 遥测与降级 | 默认仅本地计数与最近 N 条脱敏事件，不上传；关闭引导/中继后保留缓存记录与离线邀请，界面明示发现与打洞不可用 | 诊断可审查；禁止静默降级认证或伪造成功 |
 
 ## 13. 已落地的原型与验证（2026-12-21）
 
@@ -155,5 +175,27 @@
 | 跨语言向量 | `specs/connectivity/zero-config-v1-vectors.json`、`crates/wrp-protocol/examples/zero_config_vector.rs` | `cargo run -p wrp-protocol --example zero_config_vector` | 2 组正向量冻结 CBOR 字节、摘要与选择顺序 |
 | 独立 Node 校验 | `tools/verify_zero_config_v1.mjs` | `node tools/verify_zero_config_v1.mjs` | 不依赖 Rust 重实现校验；2 向量 + 27 项负向变异拒绝 |
 | 回环零配置实验室 | `tools/zero_config_lab.py` | `python tools/zero_config_lab.py` | 真实 UDP 回环模拟引导、探测、自动中继回退、中继故障切换与原键恢复、配额拒绝、引导离线缓存、伪造回执拒绝、私网候选过滤；7/7 场景通过。仅回环原型：无 TLS/QUIC、无真实 NAT 打洞、无签名验证，不构成 N2/N4 证据 |
+| 两机连接原型 | `tools/wrp_zeroconf.py` | 见第 14 节 | 按 §6.1 在单 UDP 端口实现引导 + 中继 + 节点；支持 LAN 直连与经中继两条路径，子进程实测均 `status: ok` |
 
 阶段对应：ZC-P0 的记录范围与跨语言向量、ZC-P3 的部分验收场景已在回环原型落地；ZC-P1 的生产级引导/中继服务、ZC-P2 的 `wrp-node` `auto` 接入、ZC-P4 多运营者运维仍未开始。
+
+## 14. 两机连接原型用法（`tools/wrp_zeroconf.py`）
+
+冻结设计对应的可运行原型，用 §6.1 的控制消息在单一 UDP 端口实现引导与中继。适用于 LAN 内多机，或经一台有可达 UDP 端口的服务器（如 VPS）跨网互联；不是 Rust `wrp-node` 的生产接入，不含 TLS/QUIC、记录签名或 enrollment 验证。
+
+同一局域网（A 机兼作服务器与节点，B 机连接）：
+
+```powershell
+# A 机（新开两个终端）
+python tools/wrp_zeroconf.py serve --listen 0.0.0.0:9000
+python tools/wrp_zeroconf.py node --id alice --listen 0.0.0.0:7810 --rendezvous <A的局域网IP>:9000
+
+# B 机
+python tools/wrp_zeroconf.py node --id bob --rendezvous <A的局域网IP>:9000 --peer alice --text hello
+```
+
+- `serve` 同时提供服务发现记录与中继；节点自动把本机局域网地址作为 `near-local` 候选并附加 `relay` 候选。发送方按选择顺序探测直连，全部失败才经中继转发；结果以 JSON 输出 `status` / `path` / `result`。
+- 无公网 IPv6 的跨网测试：把 `serve` 部署在任一有可达 UDP 端口的主机（如 VPS），两端 `node` 指向该地址即可；仍保持“业务只发一次、未知保留原操作键”的语义。
+- 验证回退路径：被叫节点加 `--no-direct`，只广播 `relay` 候选，发送方输出 `path: relay`。
+- 默认回执 secret 为演示用共享值，可用 `--secret` 或环境变量 `WRP_ZEROCONF_SECRET` 更换；HMAC 仅作原型回执校验，不是正式身份认证，也不替代域 admission。
+- 2026-12-21 子进程实测：同一 `serve` 下 `direct/near-local` 与 `relay` 两条路径均返回 `status: ok`。

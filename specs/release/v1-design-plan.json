@@ -274,7 +274,8 @@
       "evidence": [
         "docs/project/global-p2p-network-v1.md",
         "docs/project/zero-config-connectivity-v1.md",
-        "tools/zero_config_lab.py"
+        "tools/zero_config_lab.py",
+        "tools/wrp_zeroconf.py"
       ],
       "blocking_reason": "No production relay policy, implementation or multi-network evidence.",
       "acceptance_scenarios": [

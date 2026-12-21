@@ -88,5 +88,8 @@ WRP 与 WRP-Platform 均尚不能据此认定公开首版发布条件全部具�
 
 - `wrp-protocol::connectivity`（`wrp-zero-config/1` 记录结构校验、确定性 CBOR 摘要、选择顺序）与跨语言向量 `specs/connectivity/zero-config-v1-vectors.json`、`crates/wrp-protocol/examples/zero_config_vector.rs`、`tools/verify_zero_config_v1.mjs`（2 向量、27 项负向检查）。
 - 回环实验室 `tools/zero_config_lab.py` 7 项场景通过（直连、自动中继回退、地址投毒拒绝、中继故障后原键恢复、配额隔离、引导离线缓存、伪造回执拒绝）。
+- 两机连接原型 `tools/wrp_zeroconf.py`：按 §6.1 控制消息实现单端口引导+中继+节点，子进程实测 LAN 直连与中继两条路径均 `ok`。
+
+设计状态更新为 `specified`（2026-12-21 冻结）：§6.1 冻结控制消息、§12 五项已定决策（默认入口可替换、TURN 优先 MASQUE 适配、STUN 同源、浏览器走 companion、最小遥测与降级明示）。
 
 证据范围：Rust 单元测试与 Node 独立校验只证明记录结构与互操作向量；Python 实验室是 `127.0.0.1` UDP 回环原型，不提供 TLS/QUIC、真实 NAT 打洞或公网 IPv4/IPv6 证据，不改变 N2/N4 未完成结论。
