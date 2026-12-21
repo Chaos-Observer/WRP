@@ -84,6 +84,7 @@
 | --- | --- | --- | --- |
 | `register` | 节点 → 引导 | `node_id`、`seq`、`issued_at`、`expires_at`、`candidates[]` | `registered { ttl_seconds, observed { address, port } }` |
 | `lookup` | 客户端 → 引导 | `peer` | `record { node_id, seq, issued_at, expires_at, candidates[] }` 或 `not_found` |
+| `revoke` | 节点 → 引导 | `node_id`、`seq`（匹配当前记录） | `revoked { node_id, seq }` 或 `error { reason }` |
 | `attach` | 节点 → 中继 | `node_id` | `attached { node_id }` |
 | `allocate` | 发起方 → 中继 | `session`、`initiator`、`peer`、`quota_bytes` | `allocated { session, expires_at }` 或 `error { session, reason }` |
 | `data` | 节点 ↔ 中继 | `session`、`from`、`payload`（不透明、序列化后 ≤ 2048 字节） | 转发给对端，或 `error { session, reason }` |
@@ -94,6 +95,7 @@
 - 中继只按会话转发 `data`，不解析 `payload` 的业务语义；业务层仍必须端到端认证。
 - 信令交换（offer/answer/候选）作为不透明负载经 `data` 控制面承载；其字段冻结属于 ZC-P1，且信令来源不能作为可达性证明。
 - `registered.observed` 是引导服务观察到的来源地址/端口（STUN 类映射候选）。节点若发现其与本地候选不同且属于允许类别，以 priority 240 追加上报并递增 `seq` 重注册。离线邀请记录即 `{ profile, node_id, issued_at, expires_at, candidates }`，可由 `--peer-invite` 直接导入而无需引导查询。
+- `revoke` 只接受来自登记该 `node_id` 的同一端点且 `seq` 等于当前记录；服务端写入按 `node_id` 单调递增的撤销阈值并移除记录。之后 `seq ≤ 阈值` 的 `register` 返回 `error { reason: revoked }`。生产实现须用已验签的公告/撤销记录与 enrollment 取代原型中的端点校验。
 
 ## 7. 打洞与中继规则
 
@@ -172,11 +174,11 @@
 
 | 产出 | 路径 | 验证命令 | 覆盖与边界 |
 | --- | --- | --- | --- |
-| 路由记录结构与摘要 | `crates/wrp-protocol/src/connectivity.rs` | `cargo test -p wrp-protocol --locked connectivity` | 校验 `wrp-zero-config/1` 广告字段、地址类别（公网 IPv4/IPv6、近端、中继）、预算、严格排序、选择顺序与确定性 CBOR/SHA-256；5 项单元测试。不做签名校验、enrollment 或可达性证明 |
-| 跨语言向量 | `specs/connectivity/zero-config-v1-vectors.json`、`crates/wrp-protocol/examples/zero_config_vector.rs` | `cargo run -p wrp-protocol --example zero_config_vector` | 2 组正向量冻结 CBOR 字节、摘要与选择顺序 |
-| 独立 Node 校验 | `tools/verify_zero_config_v1.mjs` | `node tools/verify_zero_config_v1.mjs` | 不依赖 Rust 重实现校验；2 向量 + 27 项负向变异拒绝 |
+| 路由记录结构与摘要 | `crates/wrp-protocol/src/connectivity.rs` | `cargo test -p wrp-protocol --locked connectivity` | 校验 `wrp-zero-config/1` 广告字段、地址类别（公网 IPv4/IPv6、近端、中继）、预算、严格排序、选择顺序、确定性 CBOR/SHA-256 与 Ed25519 签名/验签；6 项单元测试。不做 enrollment 信任锚或可达性证明 |
+| 跨语言向量 | `specs/connectivity/zero-config-v1-vectors.json`、`crates/wrp-protocol/examples/zero_config_vector.rs` | `cargo run -p wrp-protocol --example zero_config_vector` | 2 组正向量冻结 CBOR 字节、摘要、选择顺序与 Ed25519 签名 |
+| 独立 Node 校验 | `tools/verify_zero_config_v1.mjs` | `node tools/verify_zero_config_v1.mjs` | 不依赖 Rust 重实现校验；2 向量 + 31 项负向变异拒绝（27 结构 + 4 签名）、独立 Ed25519 验签 |
 | 回环零配置实验室 | `tools/zero_config_lab.py` | `python tools/zero_config_lab.py` | 真实 UDP 回环模拟引导、探测、自动中继回退、中继故障切换与原键恢复、配额拒绝、引导离线缓存、伪造回执拒绝、私网候选过滤；7/7 场景通过。仅回环原型：无 TLS/QUIC、无真实 NAT 打洞、无签名验证，不构成 N2/N4 证据 |
-| 两机连接原型 | `tools/wrp_zeroconf.py` | `python tools/verify_zero_config_net.py` | 按 §6.1 在单 UDP 端口实现引导 + 中继 + 节点；6 项子进程场景通过（IPv4 直连、IPv6 回环直连、双栈节点、离线邀请、中继回退、多引导回退） |
+| 两机连接原型 | `tools/wrp_zeroconf.py` | `python tools/verify_zero_config_net.py` | 按 §6.1 在单 UDP 端口实现引导 + 中继 + 节点；7 项子进程场景通过（IPv4 直连、IPv6 回环直连、双栈节点、离线邀请、中继回退、撤销流程、多引导回退） |
 
 阶段对应：ZC-P0 的记录范围与跨语言向量、ZC-P3 的部分验收场景已在回环原型落地；ZC-P1 的生产级引导/中继服务、ZC-P2 的 `wrp-node` `auto` 接入、ZC-P4 多运营者运维仍未开始。
 
@@ -217,15 +219,17 @@ python tools/wrp_zeroconf.py node --id bob --rendezvous <A的局域网IP>:9000 -
 | 9 | 浏览器与 companion | D-4；门户现有 companion 接入 | 门户 `src/protocol` 现有连接 | companion 路径可用；WebTransport 直连未做 |
 | 10 | 跨网部署（VPS 承载 `serve`） | §7；把 `serve` 放在可达 UDP 主机 | `node --rendezvous/--relay` 指向 VPS 即可 | 可部署；多运营者/配额治理未做 |
 | 11 | 隧道/VPN（6in4、WireGuard） | 非 WRP 协议路径，仅运行环境选项 | 不在客户端实现 | 不计入原生 IPv6 证据 |
-| 12 | 故障恢复（unknown/原键、离线缓存、伪造拒绝） | §2 不变量 Z-1..Z-8 | 实验室 7 场景 + 原型 6 场景 | 已测（回环原型） |
+| 12 | 故障恢复（unknown/原键、离线缓存、伪造拒绝） | §2 不变量 Z-1..Z-8 | 实验室 7 场景 + 原型 7 场景 | 已测（回环原型） |
+| 13 | 公告签名与信任 | §6；Ed25519 over canonical bytes with signature zeroed | Rust `sign/verify_signature` + Node 独立验签，签名绑定候选/预算/排序，篡改、错钥、零签名均拒绝 | 结构/签名层已测；enrollment 信任锚、密钥轮换未实现 |
+| 14 | 撤销 | §6.1 `revoke` + 单调撤销阈值 | 原型 `--revoke` 实测撤销后查询返回 `peer not found`，同端点与 seq 校验 | 已测（原型）；签名撤销记录与跨节点/多中继传播未实现 |
 
 验证命令（2026-12-21 全部通过）：
 
 ```powershell
-cargo test -p wrp-protocol --locked connectivity   # 5 tests
-node tools/verify_zero_config_v1.mjs               # 2 vectors, 27 negative checks
+cargo test -p wrp-protocol --locked connectivity   # 6 tests
+node tools/verify_zero_config_v1.mjs               # 2 vectors, 31 negative checks (27 structural + 4 signature)
 python tools/zero_config_lab.py                    # 7/7 scenarios
-python tools/verify_zero_config_net.py             # 6/6 subprocess paths
+python tools/verify_zero_config_net.py             # 7/7 subprocess paths
 ```
 
-仍属实现缺口的项：生产级 rendezvous/relay（TURN/MASQUE 适配器与认证/配额治理）、签名广告与撤销、真实 NAT/公网双运营商验收、`wrp-node` 的 `auto` 接入。
+仍属实现缺口的项：生产级 rendezvous/relay（TURN/MASQUE 适配器与认证/配额治理）、enrollment 信任锚与签名撤销传播、真实 NAT/公网双运营商验收、`wrp-node` 的 `auto` 接入。

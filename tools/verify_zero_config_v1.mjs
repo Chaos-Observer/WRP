@@ -2,7 +2,7 @@
 // No dependency on the Rust implementation. Structural/digest checks only:
 // signature verification, enrollment and reachability are outside this script.
 import { readFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
+import { createHash, createPublicKey, verify as cryptoVerify } from 'node:crypto'
 import { isIPv4 } from 'node:net'
 import assert from 'node:assert/strict'
 
@@ -196,6 +196,26 @@ const canonical = ad => {
   return arrayOf(fields)
 }
 
+const SIGNING_DOMAIN = Buffer.from('wrp-zero-config/1 advertisement signature', 'utf8')
+const signingInput = ad => {
+  const zeroed = structuredClone(ad)
+  zeroed.signature = '00'.repeat(64)
+  return Buffer.concat([SIGNING_DOMAIN, canonical(zeroed)])
+}
+const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex')
+const verifySignature = ad => {
+  try {
+    const key = createPublicKey({
+      key: Buffer.concat([ED25519_SPKI_PREFIX, Buffer.from(ad.signing_key, 'hex')]),
+      format: 'der',
+      type: 'spki',
+    })
+    return cryptoVerify(null, signingInput(ad), key, Buffer.from(ad.signature, 'hex'))
+  } catch {
+    return false
+  }
+}
+
 const selectionOrder = ad => {
   const parsed = validate(ad)
   return ad.candidates
@@ -209,12 +229,23 @@ const selectionOrder = ad => {
 }
 
 let rejected = 0
+let signatureRejected = 0
 let vectors = 0
 for (const row of fixture.vectors) {
   const encoded = canonical(row.advertisement)
   assert.equal(hex(encoded), row.canonical_bytes_hex)
   assert.equal(hex(sha256(encoded)), row.digest_hex)
   assert.deepEqual(selectionOrder(row.advertisement), row.selection_order)
+  assert.equal(verifySignature(row.advertisement), true, 'vector signature')
+  for (const mutate of [
+    m => { m.signature = '00'.repeat(64) },
+    m => { m.candidates[0].priority = String(Number(m.candidates[0].priority) + 1) },
+  ]) {
+    const changed = structuredClone(row.advertisement)
+    mutate(changed)
+    assert.equal(verifySignature(changed), false, 'tampered signature')
+    signatureRejected++
+  }
   vectors++
 }
 const base = fixture.vectors[0].advertisement
@@ -257,6 +288,9 @@ process.stdout.write(JSON.stringify({
   profile,
   passed: true,
   vectors,
-  negative_checks: rejected,
-  scope: 'independent route-record CBOR/digest/selection-order vectors; no signature verification, enrollment, reachability or relay-session evidence',
+  negative_checks: rejected + signatureRejected,
+  structural_negative_checks: rejected,
+  signature_negative_checks: signatureRejected,
+  signature_verified: true,
+  scope: 'independent route-record CBOR/digest/selection-order/Ed25519-signature vectors; no enrollment, revocation, reachability or relay-session evidence',
 }) + '\n')

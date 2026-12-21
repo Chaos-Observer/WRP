@@ -9,6 +9,7 @@
 //! relay sessions are outside this module. Structural validation here only
 //! rejects malformed or policy-violating records; it grants no business
 //! authority and proves no reachability.
+use ring::signature::{Ed25519KeyPair, UnparsedPublicKey, ED25519};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -27,6 +28,8 @@ pub const MAX_TTL_SECONDS: u64 = 7 * 86_400;
 pub const IPV6_PROBE_DELAY_MS: u64 = 250;
 pub const DEFAULT_PROBE_TIMEOUT_MS: u64 = 2_000;
 pub const DEFAULT_TOTAL_BUDGET_MS: u64 = 5_000;
+/// Domain separator for Ed25519 signatures over the canonical route record.
+pub const SIGNING_DOMAIN: &[u8] = b"wrp-zero-config/1 advertisement signature";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Scope {
@@ -140,6 +143,7 @@ pub enum Error {
     Order,
     ServiceProfile,
     Candidate,
+    Signature,
 }
 
 impl std::fmt::Display for Error {
@@ -369,6 +373,43 @@ impl Advertisement {
     pub fn digest(&self) -> Result<[u8; 32], Error> {
         Ok(Sha256::digest(self.canonical_bytes()?).into())
     }
+
+    /// Signing input: domain bytes followed by canonical CBOR with the
+    /// `signature` field set to 64 zero bytes (hex `00` repeated 64 times).
+    pub fn signing_input(&self) -> Result<Vec<u8>, Error> {
+        let mut zeroed = self.clone();
+        zeroed.signature = "00".repeat(64);
+        let mut input = SIGNING_DOMAIN.to_vec();
+        input.extend_from_slice(&zeroed.canonical_bytes()?);
+        Ok(input)
+    }
+
+    /// Fill `signing_key` and `signature` from an Ed25519 seed and its public key.
+    pub fn sign(&mut self, seed: &[u8; 32], public_key: &[u8; 32]) -> Result<(), Error> {
+        let pair = Ed25519KeyPair::from_seed_and_public_key(seed, public_key)
+            .map_err(|_| Error::Identity)?;
+        self.signing_key = public_key.iter().map(|b| format!("{b:02x}")).collect();
+        let input = self.signing_input()?;
+        self.signature = pair
+            .sign(&input)
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        Ok(())
+    }
+
+    /// Verify the Ed25519 signature over `signing_input()` with `signing_key`.
+    /// This proves only that the holder of the key signed these bytes; it does
+    /// not establish enrollment, revocation status or reachability.
+    pub fn verify_signature(&self) -> Result<(), Error> {
+        self.validate()?;
+        let key = fixed_hex(&self.signing_key, 32).ok_or(Error::Identity)?;
+        let signature = fixed_hex(&self.signature, 64).ok_or(Error::Identity)?;
+        UnparsedPublicKey::new(&ED25519, key)
+            .verify(&self.signing_input()?, &signature)
+            .map_err(|_| Error::Signature)
+    }
 }
 
 #[cfg(test)]
@@ -560,6 +601,39 @@ mod tests {
     }
 
     #[test]
+    fn signatures_bind_candidates_and_reject_tampering() {
+        let seed: [u8; 32] = fixed_hex(
+            "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+            32,
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        let public: [u8; 32] = fixed_hex(
+            "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+            32,
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        let mut ad = advertisement();
+        ad.sign(&seed, &public).unwrap();
+        ad.verify_signature().unwrap();
+        let mut tampered = ad.clone();
+        tampered.candidates[0].priority = "201".into();
+        assert_eq!(tampered.verify_signature(), Err(Error::Signature));
+        let mut wrong_key = ad.clone();
+        wrong_key.signing_key = "ab".repeat(32);
+        assert_eq!(wrong_key.verify_signature(), Err(Error::Signature));
+        let mut unsigned = ad.clone();
+        unsigned.signature = "00".repeat(64);
+        assert_eq!(unsigned.verify_signature(), Err(Error::Signature));
+        let mut invalid_shape = ad.clone();
+        invalid_shape.signature = "zz".repeat(64);
+        assert_eq!(invalid_shape.verify_signature(), Err(Error::Identity));
+    }
+
+    #[test]
     fn published_zero_config_vectors_freeze_cbor_digest_and_order() {
         let vectors: serde_json::Value = serde_json::from_str(include_str!(
             "../../../specs/connectivity/zero-config-v1-vectors.json"
@@ -572,6 +646,7 @@ mod tests {
             let ad =
                 Advertisement::decode_json(&serde_json::to_vec(&vector["advertisement"]).unwrap())
                     .unwrap();
+            ad.verify_signature().unwrap();
             assert_eq!(
                 hex(&ad.canonical_bytes().unwrap()),
                 vector["canonical_bytes_hex"]

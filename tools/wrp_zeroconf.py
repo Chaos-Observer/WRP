@@ -240,6 +240,8 @@ class ZeroConfigServer:
         self.sock = Sock(bind)
         self.addr = self.sock.addr
         self.records = {}
+        self.record_sources = {}
+        self.revocations = {}
         self.attached = {}
         self.sessions = {}
         self.stopped = False
@@ -264,14 +266,25 @@ class ZeroConfigServer:
             ):
                 self.sock.send({"type": "error", "reason": "invalid"}, addr)
                 return
+            try:
+                seq_value = int(msg.get("seq", "1"))
+            except (TypeError, ValueError):
+                seq_value = 0
+            if seq_value < 1:
+                self.sock.send({"type": "error", "reason": "invalid"}, addr)
+                return
+            if nid in self.revocations and seq_value <= self.revocations[nid]:
+                self.sock.send({"type": "error", "reason": "revoked"}, addr)
+                return
             self.records[nid] = {
                 "type": "record",
                 "node_id": nid,
-                "seq": str(msg.get("seq", "1")),
+                "seq": str(seq_value),
                 "issued_at": str(msg.get("issued_at", "0")),
                 "expires_at": str(msg.get("expires_at", "0")),
                 "candidates": candidates,
             }
+            self.record_sources[nid] = addr
             self.sock.send(
                 {
                     "type": "registered",
@@ -286,6 +299,25 @@ class ZeroConfigServer:
                 self.sock.send({"type": "not_found"}, addr)
             else:
                 self.sock.send(record, addr)
+        elif kind == "revoke":
+            nid = msg.get("node_id")
+            record = self.records.get(nid)
+            try:
+                seq_value = int(msg.get("seq"))
+            except (TypeError, ValueError):
+                seq_value = None
+            if (
+                record is None
+                or seq_value is None
+                or self.record_sources.get(nid) != addr
+                or seq_value != int(record.get("seq", "0"))
+            ):
+                self.sock.send({"type": "error", "reason": "forbidden"}, addr)
+                return
+            self.revocations[nid] = max(self.revocations.get(nid, 0), seq_value)
+            self.records.pop(nid, None)
+            self.record_sources.pop(nid, None)
+            self.sock.send({"type": "revoked", "node_id": nid, "seq": str(seq_value)}, addr)
         elif kind == "attach":
             nid = msg.get("node_id")
             if not valid_id(nid):
@@ -720,6 +752,14 @@ def cmd_node(args):
             ),
             flush=True,
         )
+        if args.revoke:
+            node.sock.send(
+                {"type": "revoke", "node_id": args.id, "seq": args.revoke_seq},
+                server_addrs[0],
+            )
+            reply = node.wait(lambda msg, _: msg.get("type") in ("revoked", "error"), 1.0)
+            print(json.dumps({"event": "revoke", "node_id": args.id, "reply": reply}), flush=True)
+            return 0 if reply and reply.get("type") == "revoked" else 1
         if not args.peer:
             try:
                 node.serve_forever()
@@ -761,6 +801,8 @@ def build_parser():
     node.add_argument("--text", default="hello", help="text for --peer")
     node.add_argument("--secret", default=os.environ.get("WRP_ZEROCONF_SECRET", DEFAULT_SECRET))
     node.add_argument("--no-direct", action="store_true", help="advertise only relay candidates")
+    node.add_argument("--revoke", action="store_true", help="revoke this node's record and exit")
+    node.add_argument("--revoke-seq", default="1", help="seq of the record being revoked")
     node.set_defaults(func=cmd_node)
     return parser
 

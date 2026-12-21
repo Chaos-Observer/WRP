@@ -5,6 +5,13 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+fn hex_bytes(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+        .collect()
+}
+
 fn candidate(
     scope: Scope,
     address: &str,
@@ -45,6 +52,14 @@ fn advertisement(
 }
 
 fn main() {
+    let seed: [u8; 32] =
+        hex_bytes("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+            .try_into()
+            .unwrap();
+    let public: [u8; 32] =
+        hex_bytes("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+            .try_into()
+            .unwrap();
     let vectors = [
         (
             "dual-stack-lan-relay",
@@ -81,8 +96,10 @@ fn main() {
         ),
     ];
     let rows: Vec<_> = vectors
-        .iter()
-        .map(|(name, ad)| {
+        .into_iter()
+        .map(|(name, mut ad)| {
+            ad.sign(&seed, &public).unwrap();
+            ad.verify_signature().unwrap();
             let canonical = ad.canonical_bytes().unwrap();
             let digest = Sha256::digest(&canonical);
             let order: Vec<_> = ad

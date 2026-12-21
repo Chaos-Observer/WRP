@@ -149,6 +149,31 @@ def run_scenarios():
             {"status": result.get("status"), "path": result.get("path")},
         )
 
+        # 5b. Revocation removes the record; later lookup fails
+        revoke_port = free_port()
+        revoked = subprocess.run(
+            [
+                sys.executable, TOOL, "node", "--id", "revokable",
+                "--listen", f"127.0.0.1:{revoke_port}",
+                "--rendezvous", f"127.0.0.1:{port}", "--revoke",
+            ],
+            capture_output=True, text=True, timeout=20,
+        )
+        revoke_lines = [json.loads(line) for line in revoked.stdout.splitlines() if line.strip()]
+        revoke_reply = revoke_lines[-1] if revoke_lines else {}
+        rc, result = send(
+            ["--id", "bob", "--rendezvous", f"127.0.0.1:{port}", "--peer", "revokable", "--text", "x"]
+        )
+        record(
+            "revocation-removes-record",
+            revoked.returncode == 0
+            and revoke_reply.get("event") == "revoke"
+            and revoke_reply.get("reply", {}).get("type") == "revoked"
+            and rc != 0
+            and result.get("error") == "peer not found",
+            {"revoke": revoke_reply.get("reply", {}).get("type"), "lookup_rc": rc},
+        )
+
         # 6. Multi-rendezvous fallback after first server stops
         second_port = free_port()
         second_server, _ = spawn(["serve", "--listen", f"127.0.0.1:{second_port}"])
@@ -185,7 +210,7 @@ def main():
         "profile": "wrp-zero-config/1",
         "passed": all(row["passed"] for row in results),
         "scenarios": len(results),
-        "scope": "loopback subprocess checks for tools/wrp_zeroconf.py (IPv4/IPv6 direct, dual-stack, relay fallback, offline invite, multi-rendezvous); no public-network, TLS/QUIC or production relay evidence",
+        "scope": "loopback subprocess checks for tools/wrp_zeroconf.py (IPv4/IPv6 direct, dual-stack, relay fallback, offline invite, revocation, multi-rendezvous); no public-network, TLS/QUIC or production relay evidence",
         "results": results,
     }
     print(json.dumps(report, indent=2))
