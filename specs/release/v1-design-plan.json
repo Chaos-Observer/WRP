@@ -246,7 +246,11 @@
       "test_status": "candidate",
       "evidence": [
         "docs/project/global-p2p-network-v1.md",
-        "specs/p2p/"
+        "docs/project/zero-config-connectivity-v1.md",
+        "specs/p2p/",
+        "specs/connectivity/zero-config-v1-vectors.json",
+        "crates/wrp-protocol/src/connectivity.rs",
+        "tools/verify_zero_config_v1.mjs"
       ],
       "blocking_reason": "Revocation propagation, Sybil resistance and transport-bound enrollment are not public-ready.",
       "acceptance_scenarios": [
@@ -268,7 +272,9 @@
       "implementation_status": "candidate",
       "test_status": "candidate",
       "evidence": [
-        "docs/project/global-p2p-network-v1.md"
+        "docs/project/global-p2p-network-v1.md",
+        "docs/project/zero-config-connectivity-v1.md",
+        "tools/zero_config_lab.py"
       ],
       "blocking_reason": "No production relay policy, implementation or multi-network evidence.",
       "acceptance_scenarios": [

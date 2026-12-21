@@ -79,3 +79,14 @@ WRP 与 WRP-Platform 均尚不能据此认定公开首版发布条件全部具�
 `tools/verify_account_region.py` 已完成可重复的本机进程验收。它启动三个 Rust 副本和两个账户，竞争写入、主节点退出、恢复提案、设备撤销、失去多数派、篡改 genesis、进程重启与离线重放均已检查。最近结果为 `passed: true`，范围是单机 IPv6 loopback，不能替代独立物理主机和公网 IPv6 证据。
 
 最新账户进程证据位于 `artifacts/account-region-process-20261221-v1/verification.json`。账户区域的最新门户证据位于 `../WRP-Platform/artifacts/nonpublic-web-1797847131636-1vK3yi/verification.json`。
+
+## 零配置全球互联设计与回环原型增量
+
+新增 [零配置全球互联设计 v1](zero-config-connectivity-v1.md)（候选），覆盖零配置用户旅程、自动选路状态机、路由记录、打洞/中继规则、ZC-01 至 ZC-10 验收矩阵与实施阶段，并接入 `global-p2p-network-v1.md` 与 `release-design/global-deployment.md`。
+
+同时落地初始实现切片：
+
+- `wrp-protocol::connectivity`（`wrp-zero-config/1` 记录结构校验、确定性 CBOR 摘要、选择顺序）与跨语言向量 `specs/connectivity/zero-config-v1-vectors.json`、`crates/wrp-protocol/examples/zero_config_vector.rs`、`tools/verify_zero_config_v1.mjs`（2 向量、27 项负向检查）。
+- 回环实验室 `tools/zero_config_lab.py` 7 项场景通过（直连、自动中继回退、地址投毒拒绝、中继故障后原键恢复、配额隔离、引导离线缓存、伪造回执拒绝）。
+
+证据范围：Rust 单元测试与 Node 独立校验只证明记录结构与互操作向量；Python 实验室是 `127.0.0.1` UDP 回环原型，不提供 TLS/QUIC、真实 NAT 打洞或公网 IPv4/IPv6 证据，不改变 N2/N4 未完成结论。

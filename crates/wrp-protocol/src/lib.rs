@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fmt, net::IpAddr, str::FromStr};
 use wrp_core::{Intent, OperationId};
 
+pub mod connectivity;
 pub mod content;
 pub mod transfer_proof;
 

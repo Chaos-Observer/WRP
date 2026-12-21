@@ -1,0 +1,134 @@
+{
+  "profile": "wrp-zero-config/1",
+  "vectors": [
+    {
+      "advertisement": {
+        "advertisement_id": "2222222222222222222222222222222222222222222222222222222222222222",
+        "candidates": [
+          {
+            "address": "2001:4860:4860::8888",
+            "generation": "3",
+            "port": "7810",
+            "priority": "200",
+            "scope": "global-v6"
+          },
+          {
+            "address": "1.1.1.1",
+            "generation": "3",
+            "port": "7810",
+            "priority": "100",
+            "scope": "ipv4"
+          },
+          {
+            "address": "8.8.8.8",
+            "generation": "3",
+            "port": "7810",
+            "priority": "180",
+            "scope": "ipv4"
+          },
+          {
+            "address": "192.168.1.20",
+            "generation": "3",
+            "port": "7810",
+            "priority": "250",
+            "scope": "near-local"
+          },
+          {
+            "address": "2001:4860:4860::8844",
+            "generation": "3",
+            "port": "3478",
+            "priority": "50",
+            "scope": "relay"
+          }
+        ],
+        "expires_at": "1767229200",
+        "issued_at": "1767225600",
+        "node_id": "1111111111111111111111111111111111111111111111111111111111111111",
+        "profile": "wrp-zero-config/1",
+        "seq": "7",
+        "service_profiles": [
+          "helios-single-host/1",
+          "wrp-world/1"
+        ],
+        "signature": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "signing_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "canonical_bytes_hex": "8a717772702d7a65726f2d636f6e6669672f3158201111111111111111111111111111111111111111111111111111111111111111827468656c696f732d73696e676c652d686f73742f316b7772702d776f726c642f3158202222222222222222222222222222222222222222222222222222222222222222071a6955b9001a6955c7105820aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa5840bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb858569676c6f62616c2d763674323030313a343836303a343836303a3a38383838191e8218c80385646970763467312e312e312e31191e8218640385646970763467382e382e382e38191e8218b403856a6e6561722d6c6f63616c6c3139322e3136382e312e3230191e8218fa03856572656c617974323030313a343836303a343836303a3a38383434190d96183203",
+      "digest_hex": "dc063b5518a4c704665be6b2d9986f242de9ee07eef25cf09d1f3abd6608bc57",
+      "name": "dual-stack-lan-relay",
+      "selection_order": [
+        [
+          "global-v6",
+          "2001:4860:4860::8888",
+          "7810"
+        ],
+        [
+          "ipv4",
+          "8.8.8.8",
+          "7810"
+        ],
+        [
+          "ipv4",
+          "1.1.1.1",
+          "7810"
+        ],
+        [
+          "near-local",
+          "192.168.1.20",
+          "7810"
+        ],
+        [
+          "relay",
+          "2001:4860:4860::8844",
+          "3478"
+        ]
+      ]
+    },
+    {
+      "advertisement": {
+        "advertisement_id": "4444444444444444444444444444444444444444444444444444444444444444",
+        "candidates": [
+          {
+            "address": "192.168.1.20",
+            "generation": "2",
+            "port": "7810",
+            "priority": "250",
+            "scope": "near-local"
+          },
+          {
+            "address": "2606:4700:4700::1111",
+            "generation": "2",
+            "port": "3478",
+            "priority": "50",
+            "scope": "relay"
+          }
+        ],
+        "expires_at": "1767229600",
+        "issued_at": "1767226000",
+        "node_id": "3333333333333333333333333333333333333333333333333333333333333333",
+        "profile": "wrp-zero-config/1",
+        "seq": "12",
+        "service_profiles": [
+          "helios-single-host/1"
+        ],
+        "signature": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "signing_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "canonical_bytes_hex": "8a717772702d7a65726f2d636f6e6669672f3158203333333333333333333333333333333333333333333333333333333333333333817468656c696f732d73696e676c652d686f73742f31582044444444444444444444444444444444444444444444444444444444444444440c1a6955ba901a6955c8a05820aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa5840bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb82856a6e6561722d6c6f63616c6c3139322e3136382e312e3230191e8218fa02856572656c617974323630363a343730303a343730303a3a31313131190d96183202",
+      "digest_hex": "f17e766c3846d7f6ce539b89336543cb7282615c0867a546d3127cc0624fbb17",
+      "name": "home-nat-relay",
+      "selection_order": [
+        [
+          "near-local",
+          "192.168.1.20",
+          "7810"
+        ],
+        [
+          "relay",
+          "2606:4700:4700::1111",
+          "3478"
+        ]
+      ]
+    }
+  ]
+}
