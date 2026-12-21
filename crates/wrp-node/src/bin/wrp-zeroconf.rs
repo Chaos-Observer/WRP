@@ -15,6 +15,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use wrp_protocol::connectivity::Advertisement;
 
 pub const PROFILE: &str = "wrp-zero-config/1";
 pub const MAX_CONTROL_BYTES: usize = 4096;
@@ -33,6 +34,7 @@ struct Session {
 
 #[derive(Default)]
 struct State {
+    trust_keys: Vec<String>,
     records: BTreeMap<String, Value>,
     record_sources: BTreeMap<String, SocketAddr>,
     revocations: BTreeMap<String, u64>,
@@ -42,12 +44,16 @@ struct State {
 
 fn valid_id(value: Option<&Value>) -> Option<&str> {
     let text = value?.as_str()?;
-    (!text.is_empty()
+    let simple = !text.is_empty()
         && text.len() <= 32
         && text
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b)))
-    .then_some(text)
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b));
+    let signed = text.len() == 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    (simple || signed).then_some(text)
 }
 
 fn valid_session(value: Option<&Value>) -> Option<&str> {
@@ -102,6 +108,39 @@ fn handle(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Socke
 }
 
 fn register(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, SocketAddr)> {
+    if let Some(ad_value) = msg.get("advertisement") {
+        let Ok(ad) = serde_json::from_value::<Advertisement>(ad_value.clone()) else {
+            return vec![(error(None, "invalid"), addr)];
+        };
+        if ad.validate().is_err() || ad.verify_signature().is_err() {
+            return vec![(error(None, "invalid"), addr)];
+        }
+        if !state.trust_keys.is_empty() && !state.trust_keys.contains(&ad.signing_key) {
+            return vec![(error(None, "forbidden"), addr)];
+        }
+        let Ok(candidates) = serde_json::to_value(&ad.candidates) else {
+            return vec![(error(None, "invalid"), addr)];
+        };
+        let record = json!({
+            "type": "record",
+            "node_id": ad.node_id.clone(),
+            "seq": ad.seq.clone(),
+            "issued_at": ad.issued_at.clone(),
+            "expires_at": ad.expires_at.clone(),
+            "advertisement": ad_value,
+            "candidates": candidates,
+        });
+        state.records.insert(ad.node_id.clone(), record);
+        state.record_sources.insert(ad.node_id, addr);
+        return vec![(
+            json!({
+                "type": "registered",
+                "ttl_seconds": DEFAULT_TTL_SECONDS,
+                "observed": {"address": addr.ip().to_string(), "port": addr.port()},
+            }),
+            addr,
+        )];
+    }
     let Some(node) = valid_id(msg.get("node_id")) else {
         return vec![(error(None, "invalid"), addr)];
     };
@@ -147,6 +186,35 @@ fn register(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Soc
 }
 
 fn revoke(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, SocketAddr)> {
+    if let Some(ad_value) = msg.get("advertisement") {
+        let Ok(ad) = serde_json::from_value::<Advertisement>(ad_value.clone()) else {
+            return vec![(error(None, "forbidden"), addr)];
+        };
+        if ad.validate().is_err() || ad.verify_signature().is_err() {
+            return vec![(error(None, "forbidden"), addr)];
+        }
+        let Some(record) = state.records.get(&ad.node_id) else {
+            return vec![(error(None, "forbidden"), addr)];
+        };
+        if record["advertisement"]["advertisement_id"] != json!(ad.advertisement_id)
+            || record["advertisement"]["seq"] != json!(ad.seq)
+            || state.record_sources.get(&ad.node_id) != Some(&addr)
+        {
+            return vec![(error(None, "forbidden"), addr)];
+        }
+        let Some(seq) = ad.seq.parse::<u64>().ok() else {
+            return vec![(error(None, "forbidden"), addr)];
+        };
+        let node = ad.node_id.clone();
+        let threshold = state.revocations.entry(node.clone()).or_insert(0);
+        *threshold = (*threshold).max(seq);
+        state.records.remove(&node);
+        state.record_sources.remove(&node);
+        return vec![(
+            json!({"type": "revoked", "node_id": node, "seq": seq.to_string()}),
+            addr,
+        )];
+    }
     let Some(node) = valid_id(msg.get("node_id")) else {
         return vec![(error(None, "forbidden"), addr)];
     };
@@ -275,7 +343,7 @@ struct NodeArgs {
 
 enum Command {
     Help,
-    Serve(String),
+    Serve(String, Vec<String>),
     Node(Box<NodeArgs>),
 }
 
@@ -902,6 +970,7 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
         "--help" | "-h" | "help" => Ok(Command::Help),
         "serve" => {
             let mut listen = "0.0.0.0:9000".to_string();
+            let mut trust_keys = Vec::new();
             let mut index = 1;
             while index < args.len() {
                 match args[index].as_str() {
@@ -912,18 +981,34 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
                         listen = value.clone();
                         index += 1;
                     }
+                    "--trust-key" => {
+                        let Some(value) = args.get(index + 1) else {
+                            return Err("--trust-key requires a value".into());
+                        };
+                        trust_keys.push(value.clone());
+                        index += 1;
+                    }
                     other => return Err(format!("unexpected argument: {other}")),
                 }
                 index += 1;
             }
-            Ok(Command::Serve(listen))
+            Ok(Command::Serve(listen, trust_keys))
         }
         "node" => Ok(Command::Node(Box::new(parse_node_args(&args[1..])?))),
         other => Err(format!("unknown command: {other}")),
     }
 }
 
-fn run_serve(listen: &str) {
+fn run_serve(listen: &str, trust_keys: &[String]) {
+    if trust_keys.iter().any(|key| {
+        key.len() != 64
+            || !key
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }) {
+        eprintln!("invalid --trust-key (expected 64 lowercase hex chars)");
+        std::process::exit(2);
+    }
     let bind = match resolve_socket(listen) {
         Ok(bind) => bind,
         Err(error) => {
@@ -950,7 +1035,10 @@ fn run_serve(listen: &str) {
     );
     let _ = std::io::stdout().flush();
     let mut buffer = [0u8; MAX_CONTROL_BYTES + 1];
-    let mut state = State::default();
+    let mut state = State {
+        trust_keys: trust_keys.to_vec(),
+        ..State::default()
+    };
     loop {
         match socket.recv_from(&mut buffer) {
             Ok((size, addr)) => {
@@ -1233,9 +1321,9 @@ fn main() {
     };
     match command {
         Command::Help => {
-            println!("wrp-zeroconf serve --listen HOST:PORT | node --id ID [--listen HOST:PORT] --rendezvous HOST:PORT[,..] [--relay HOST:PORT[,..]] [--peer ID] [--text TEXT] [--advertise ADDR[:PORT],..] [--peer-invite JSON|@FILE] [--secret S] [--no-direct] [--revoke [--revoke-seq N]]\nRendezvous + relay and node CLI for wrp-zero-config/1 §6.1 over UDP. Prototype: no signed advertisements, TLS/QUIC or TURN/MASQUE adapters.");
+            println!("wrp-zeroconf serve --listen HOST:PORT [--trust-key HEX] | node --id ID [--listen HOST:PORT] --rendezvous HOST:PORT[,..] [--relay HOST:PORT[,..]] [--peer ID] [--text TEXT] [--advertise ADDR[:PORT],..] [--peer-invite JSON|@FILE] [--secret S] [--no-direct] [--revoke [--revoke-seq N]]\nRendezvous + relay and node CLI for wrp-zero-config/1 §6.1 over UDP. Prototype: no signed advertisements, TLS/QUIC or TURN/MASQUE adapters.");
         }
-        Command::Serve(listen) => run_serve(&listen),
+        Command::Serve(listen, trust_keys) => run_serve(&listen, &trust_keys),
         Command::Node(node_args) => match run_node(&node_args) {
             Ok(code) => {
                 if code != 0 {
@@ -1436,5 +1524,97 @@ mod tests {
         tampered["value"] = json!("alice:hacked");
         assert!(!proof_ok(b"secret", "alice", "op1", &tampered));
         assert!(!proof_ok(b"secret", "alice", "op2", &reply));
+    }
+
+    #[test]
+    fn signed_advertisement_register_and_revoke() {
+        use wrp_protocol::connectivity::{Advertisement, Candidate, Scope};
+
+        fn decode_hex(text: &str) -> Vec<u8> {
+            (0..text.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+                .collect()
+        }
+
+        let seed: [u8; 32] =
+            decode_hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+                .try_into()
+                .unwrap();
+        let public: [u8; 32] =
+            decode_hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+                .try_into()
+                .unwrap();
+        let mut ad = Advertisement {
+            profile: wrp_protocol::connectivity::PROFILE.into(),
+            node_id: "11".repeat(32),
+            service_profiles: vec!["wrp-world/1".into()],
+            advertisement_id: "22".repeat(32),
+            seq: "1".into(),
+            issued_at: "100".into(),
+            expires_at: "700".into(),
+            signing_key: "00".repeat(32),
+            signature: "00".repeat(64),
+            candidates: vec![Candidate {
+                scope: Scope::NearLocal,
+                address: "192.168.1.20".into(),
+                port: "7810".into(),
+                priority: "250".into(),
+                generation: "1".into(),
+            }],
+        };
+        ad.sign(&seed, &public).unwrap();
+        let node_id = ad.node_id.clone();
+        let signing_key = ad.signing_key.clone();
+        let advertisement_id = ad.advertisement_id.clone();
+        let ad_value = serde_json::to_value(&ad).unwrap();
+        let node_addr = address(40100);
+        let other = address(40101);
+        let mut state = State {
+            trust_keys: vec![signing_key],
+            ..State::default()
+        };
+        let register = json!({"type": "register", "advertisement": ad_value.clone()});
+        let replies = handle(&mut state, &register, node_addr);
+        assert_eq!(replies[0].0["type"], "registered");
+        let lookup = handle(
+            &mut state,
+            &json!({"type": "lookup", "peer": node_id}),
+            other,
+        );
+        assert_eq!(lookup[0].0["type"], "record");
+        assert_eq!(
+            lookup[0].0["advertisement"]["advertisement_id"],
+            advertisement_id
+        );
+        assert_eq!(lookup[0].0["candidates"][0]["address"], "192.168.1.20");
+
+        let mut untrusted = State {
+            trust_keys: vec!["ab".repeat(32)],
+            ..State::default()
+        };
+        let rejected = handle(&mut untrusted, &register, node_addr);
+        assert_eq!(rejected[0].0["reason"], "forbidden");
+
+        let mut tampered = ad_value.clone();
+        tampered["candidates"][0]["priority"] = json!("251");
+        let bad = handle(
+            &mut state,
+            &json!({"type": "register", "advertisement": tampered}),
+            node_addr,
+        );
+        assert_eq!(bad[0].0["reason"], "invalid");
+
+        let revoke = json!({"type": "revoke", "advertisement": ad_value});
+        let wrong_source = handle(&mut state, &revoke, other);
+        assert_eq!(wrong_source[0].0["reason"], "forbidden");
+        let revoked = handle(&mut state, &revoke, node_addr);
+        assert_eq!(revoked[0].0["type"], "revoked");
+        let gone = handle(
+            &mut state,
+            &json!({"type": "lookup", "peer": node_id}),
+            other,
+        );
+        assert_eq!(gone[0].0["type"], "not_found");
     }
 }

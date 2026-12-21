@@ -13,7 +13,7 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
-use wrp_protocol::connectivity::{Candidate, Scope};
+use wrp_protocol::connectivity::{Advertisement, Candidate, Scope};
 
 pub const MAX_DISCOVERY_BYTES: u64 = 16 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 4_096;
@@ -34,6 +34,9 @@ pub struct DiscoveryConfig {
     pub invite_file: Option<String>,
     #[serde(default)]
     pub timeout_ms: Option<u64>,
+    /// Optional allowed signing keys (64 lowercase hex) for signed advertisements.
+    #[serde(default)]
+    pub trusted_keys: Vec<String>,
 }
 
 fn sort_candidates(mut list: Vec<Candidate>) -> Vec<Candidate> {
@@ -99,7 +102,42 @@ fn socket_addresses(candidates: &[Candidate]) -> Result<Vec<SocketAddr>> {
     Ok(out)
 }
 
-fn lookup_one(server: &str, peer: &str, timeout: Duration) -> Result<Vec<Candidate>> {
+fn is_hex64(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn candidates_from_record(
+    record: &serde_json::Value,
+    trusted_keys: &[String],
+) -> Option<Vec<Candidate>> {
+    let raw: Vec<serde_json::Value> = if let Some(ad_value) = record.get("advertisement") {
+        let ad: Advertisement = serde_json::from_value(ad_value.clone()).ok()?;
+        if ad.verify_signature().is_err() {
+            return None;
+        }
+        if !trusted_keys.is_empty() && !trusted_keys.contains(&ad.signing_key) {
+            return None;
+        }
+        ad.candidates
+            .iter()
+            .filter_map(|candidate| serde_json::to_value(candidate).ok())
+            .collect()
+    } else {
+        record.get("candidates")?.as_array()?.clone()
+    };
+    let candidates = valid_candidates(&raw);
+    (!candidates.is_empty()).then_some(candidates)
+}
+
+fn lookup_one(
+    server: &str,
+    peer: &str,
+    timeout: Duration,
+    trusted_keys: &[String],
+) -> Result<Vec<Candidate>> {
     let remote = server
         .to_socket_addrs()?
         .next()
@@ -125,8 +163,8 @@ fn lookup_one(server: &str, peer: &str, timeout: Duration) -> Result<Vec<Candida
                 if value["type"] != "record" || value["node_id"] != peer {
                     continue;
                 }
-                let raw = value["candidates"].as_array().cloned().unwrap_or_default();
-                return Ok(valid_candidates(&raw));
+                return candidates_from_record(&value, trusted_keys)
+                    .ok_or_else(|| "record failed signature or trust-anchor checks".into());
             }
             Err(error)
                 if matches!(
@@ -146,10 +184,15 @@ fn lookup_one(server: &str, peer: &str, timeout: Duration) -> Result<Vec<Candida
 }
 
 /// Query rendezvous endpoints in order until one returns usable candidates.
-pub fn lookup(rendezvous: &[String], peer: &str, timeout: Duration) -> Result<Vec<Candidate>> {
+pub fn lookup(
+    rendezvous: &[String],
+    peer: &str,
+    timeout: Duration,
+    trusted_keys: &[String],
+) -> Result<Vec<Candidate>> {
     let mut last = String::from("no rendezvous configured");
     for server in rendezvous {
-        match lookup_one(server, peer, timeout) {
+        match lookup_one(server, peer, timeout, trusted_keys) {
             Ok(candidates) if !candidates.is_empty() => return Ok(candidates),
             Ok(_) => last = format!("{server}: no valid direct candidates"),
             Err(error) => last = format!("{server}: {error}"),
@@ -158,7 +201,11 @@ pub fn lookup(rendezvous: &[String], peer: &str, timeout: Duration) -> Result<Ve
     Err(last.into())
 }
 
-fn invite_candidates(path: &Path, expected_peer: Option<&str>) -> Result<Vec<Candidate>> {
+fn invite_candidates(
+    path: &Path,
+    expected_peer: Option<&str>,
+    trusted_keys: &[String],
+) -> Result<Vec<Candidate>> {
     let bytes = crate::config::read_bounded(path, MAX_DISCOVERY_BYTES)?;
     let value: serde_json::Value = serde_json::from_slice(&bytes)?;
     if let Some(profile) = value["profile"].as_str() {
@@ -174,20 +221,17 @@ fn invite_candidates(path: &Path, expected_peer: Option<&str>) -> Result<Vec<Can
             return Err("invite node_id does not match discovery peer".into());
         }
     }
-    let raw = value["candidates"]
-        .as_array()
-        .ok_or("invite is missing candidates")?;
-    let candidates = valid_candidates(raw);
-    if candidates.is_empty() {
-        return Err("invite has no valid direct candidates".into());
-    }
-    Ok(candidates)
+    candidates_from_record(&value, trusted_keys)
+        .ok_or("invite has no valid direct candidates".into())
 }
 
 /// Resolve a discovery config file to ordered direct QUIC candidate addresses.
 pub fn resolve(path: &Path) -> Result<Vec<SocketAddr>> {
     let bytes = crate::config::read_bounded(path, MAX_DISCOVERY_BYTES)?;
     let config: DiscoveryConfig = serde_json::from_slice(&bytes)?;
+    if config.trusted_keys.iter().any(|key| !is_hex64(key)) {
+        return Err("trusted_keys entries must be 64 lowercase hex characters".into());
+    }
     if let Some(invite_file) = &config.invite_file {
         let candidate_path = Path::new(invite_file);
         let invite_path = if candidate_path.is_absolute() {
@@ -197,7 +241,8 @@ pub fn resolve(path: &Path) -> Result<Vec<SocketAddr>> {
                 .unwrap_or_else(|| Path::new("."))
                 .join(candidate_path)
         };
-        let candidates = invite_candidates(&invite_path, config.peer.as_deref())?;
+        let candidates =
+            invite_candidates(&invite_path, config.peer.as_deref(), &config.trusted_keys)?;
         return socket_addresses(&candidates);
     }
     let peer = config
@@ -210,7 +255,7 @@ pub fn resolve(path: &Path) -> Result<Vec<SocketAddr>> {
             .unwrap_or(DEFAULT_LOOKUP_TIMEOUT_MS)
             .clamp(1, MAX_LOOKUP_TIMEOUT_MS),
     );
-    let candidates = lookup(&config.rendezvous, peer, timeout)?;
+    let candidates = lookup(&config.rendezvous, peer, timeout, &config.trusted_keys)?;
     socket_addresses(&candidates)
 }
 
@@ -290,6 +335,7 @@ mod tests {
             std::slice::from_ref(&server_addr),
             "alice",
             Duration::from_millis(500),
+            &[],
         )
         .unwrap();
         handle.join().unwrap();
@@ -340,5 +386,105 @@ mod tests {
         assert!(resolve(&mismatch_config).is_err());
         let _ = fs::remove_dir_all(&dir);
         let _ = rendezvous_path;
+    }
+
+    fn decode_hex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    fn signed_advertisement() -> serde_json::Value {
+        let seed: [u8; 32] =
+            decode_hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+                .try_into()
+                .unwrap();
+        let public: [u8; 32] =
+            decode_hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+                .try_into()
+                .unwrap();
+        let mut ad = Advertisement {
+            profile: wrp_protocol::connectivity::PROFILE.into(),
+            node_id: "11".repeat(32),
+            service_profiles: vec!["wrp-world/1".into()],
+            advertisement_id: "22".repeat(32),
+            seq: "1".into(),
+            issued_at: "100".into(),
+            expires_at: "700".into(),
+            signing_key: "00".repeat(32),
+            signature: "00".repeat(64),
+            candidates: vec![Candidate {
+                scope: Scope::NearLocal,
+                address: "192.168.1.20".into(),
+                port: "7810".into(),
+                priority: "250".into(),
+                generation: "1".into(),
+            }],
+        };
+        ad.sign(&seed, &public).unwrap();
+        serde_json::to_value(&ad).unwrap()
+    }
+
+    #[test]
+    fn signed_advertisements_require_valid_signature_and_trust_anchor() {
+        let ad = signed_advertisement();
+        let signing_key = ad["signing_key"].as_str().unwrap().to_string();
+        let node_id = ad["node_id"].as_str().unwrap().to_string();
+        let record = serde_json::json!({
+            "type": "record",
+            "node_id": node_id,
+            "advertisement": ad,
+            "candidates": ad["candidates"],
+        });
+        assert_eq!(candidates_from_record(&record, &[]).unwrap().len(), 1);
+        assert_eq!(
+            candidates_from_record(&record, std::slice::from_ref(&signing_key))
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(candidates_from_record(&record, &["ab".repeat(32)]).is_none());
+
+        let mut tampered = record.clone();
+        tampered["advertisement"]["candidates"][0]["priority"] = serde_json::json!("251");
+        assert!(candidates_from_record(&tampered, std::slice::from_ref(&signing_key)).is_none());
+
+        let dir = std::env::temp_dir().join(format!("wrp-discovery-signed-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let invite_path = dir.join("signed-invite.json");
+        fs::write(
+            &invite_path,
+            serde_json::json!({
+                "profile": wrp_protocol::connectivity::PROFILE,
+                "node_id": record["node_id"],
+                "advertisement": record["advertisement"],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let good_config = dir.join("good.json");
+        fs::write(
+            &good_config,
+            format!(
+                r#"{{"invite_file":"signed-invite.json","peer":"{}","trusted_keys":["{}"]}}"#,
+                record["node_id"].as_str().unwrap(),
+                signing_key
+            ),
+        )
+        .unwrap();
+        assert_eq!(resolve(&good_config).unwrap().len(), 1);
+        let bad_config = dir.join("bad.json");
+        fs::write(
+            &bad_config,
+            format!(
+                r#"{{"invite_file":"signed-invite.json","peer":"{}","trusted_keys":["{}"]}}"#,
+                record["node_id"].as_str().unwrap(),
+                "AB".repeat(32)
+            ),
+        )
+        .unwrap();
+        assert!(resolve(&bad_config).is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 }
