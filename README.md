@@ -1,243 +1,92 @@
-# WRP · 绿洲后端架构工作区
+# WRP
 
-> **第一次接触？先读 [`docs/00-overview.md`](docs/00-overview.md)**——一页说清它解决什么问题、
-> 为什么这么设计、怎么自己验证，以及**它不保证什么**。
->
-> 目标：在没有 VR/体感的前提下，验证并实装一套「弱服务器权威、确定可重建、区域按需激活」的持久世界后端框架。
->
-> 当前状态：**Phase 0 已完成并有可外部复核的实装证据**（18 个 crate + 1 个外部示例世界 / 441 项测试全绿 / clippy 零警告）。
-> release 基准：200 实体 step 95µs、5000 实体 3.24ms（预算 5ms）；WASM 与原生差距 1.1×。
-> 已实装：确定性编解码与域分隔、Merkle 状态树与包含证明、ed25519 验签边界、链式事件日志、
-> 检查点生成/序列化/续跑/**内嵌门限证明**、WASM 规则内核（fuel 计量 + **执行单元池化**）与原生参考内核的 A/B 一致性、
-> 区域空间网格/AOI/分裂合并、region-topic 覆盖网格与带宽预算模型、**单 PC 定序器**、
-> **多区域世界运行时**（会话、分区、**两阶段迁移**、归档、**快照与崩溃恢复**）、
-> **根租约/候选集/接管/双签证据**、**BLS12-381 门限签名**、**门限根集群**（持有者必须合签）、
-> **跨进程门限签名**（份额分散在两个独立进程）、**Feldman VSS DKG**（无 dealer，无单点持有主秘密）、
-> **世界检查点与区域成员证明**（一个 32 字节世界根覆盖全部区域）、**按身份队列配额**（防单点饥饿）、
-> **检查点审计与回滚**（伪造状态根可发现、可定位、可回滚，证据自包含可离线复核）、
-> **libp2p 传输**（TCP+Noise+Yamux+Gossipsub，检查点与挑战可跨进程广播，**单节点可托管多区域**）、
-> **观察者闭环**（收到检查点即审计，抓到造假就广播证据并回滚）、
-> **数据可用性**（检查点+日志多副本，丢一份仍可重建，坏副本不冒充，份数不足拒绝服务）、
-> **入站配额**（解码前按对端与全局两级限流，单次突发只丢不断连，持续刷屏才断连）、
-> **接入 SDK**（世界定义数据化、接线收口、一致性判据可执行；外部世界只依赖 `wrp-sdk` 一行）、
-> **罚没执行**（先验签后审计、按罪行去重、双签归责；诬告与未签名一律不扣；账本原子落盘）、
-> **区域生命周期**（空区域先走 drain 窗口再归档，回流取消；分裂显式上报请求）、
-> **区域标识带 kind**（cell / child 分开，子区域永不与 cell 撞号；既有编号逐字节不变）、
-> **区域分裂执行**（事件迁移而非状态交接，两半各自可独立审计；一级分裂）、
-> **区域合并**（补偿事件折回父区域，分裂+合并是恒等；冲突不选边）、
-> **订阅预算**（区域数超预算时自动降级到大区 topic，规划结论直接进发送路径）、
-> **跨区域根委派**（世界根门限签名授权区域组根；验证只需创世+委派书+证明，离线可验）、
-> **份额刷新**（成员不变、公钥不变、份额全换；跨轮攒份额失效，但旧份额仍有效——刷新不是撤销）、
-> **可观测导出**（指标是显式注入的值；世界/审计/罚没/传输四处都实际计数，导出可逐字节 diff）、
-> **延迟直方图**（固定桶、累计 `le` 导出；审计与 tick 推进已计时，分位是桶上界而非精确值）、
-> **状态根去分配**（哈希走栈、建树双缓冲；5000 实体 root 2.41ms→1.02ms，向量逐字节不变）。
-> Topic 命名统一由 `wrp-spec` 给出，决策层与传输层共用一份（含创世，跨世界不混）。
-> 检查点的 `proof` 是带标签的联合体（未签名 / ed25519 / BLS 门限），**只凭检查点 + 创世即可验证**，
-> 创世锚定门限公钥——不再需要旁挂的证明结构。
->
-> **未实装**：DHT / relay / NAT 穿透 / peer discovery（**跨公网未验证**）、
-> 委派**撤销**（只有窗口到期）、外部链结算适配器、**多级分裂与孙区域合并**、
-> 迁移恢复的**自动判定**、**带成员变更的 resharing**（份额刷新已做，成员进出未做）、
-> 推送式导出与跨进程指标聚合；直方图无滑动窗口/指数衰减；分位数只能到桶上界。
-> SDK 的输入字母表固定（`Spawn/Move/Damage/Despawn`），新增输入类型会改动 canonical 编码，须由框架统一做；
-> 原生内核的规则身份是**声明不是证明**（改代码不改版本号，创世不变）。
-> DA 已实装，但副本在**同一台机器的不同目录**，不是异地冗余。
-> 诚实边界见 `docs/03-implementation.md` §9。
+WRP is an experimental Rust workspace for a persistent, replayable world runtime. This repository explores a specific backend foundation: deterministic state transitions, auditable event history, region lifecycle, checkpoint verification, and a peer-to-peer transport path.
 
-## 快速验证
+The current code is an early protocol/runtime research implementation. It is useful for local conformance and failure-mode experiments. It is not a production-ready global decentralized platform, and it does not yet provide a complete user account, asset, social, messaging, creator, or 3D client stack.
 
-一条命令跑完全部可外部复核的断言：
+## Current scope
 
-```bash
-./scripts/verify.sh                     # 构建 → 全部测试 → 27 条命令 → 固定向量比对
+- Deterministic state and event encoding, replay, Merkle commitments, and inclusion proofs.
+- A WASM rules kernel with fuel limits and a native comparison path.
+- Region runtime primitives for AOI, lifecycle, splitting, merging, migration, snapshots, and recovery.
+- Checkpoints, root leases, threshold-signature experiments, challenge auditing, and local settlement/DA components.
+- A Rust CLI used to exercise conformance cases and a small external settlement example.
+- A libp2p transport experiment for checkpoint and challenge messages.
+
+The transport currently demonstrates local multi-process communication. DHT discovery, relay operation, NAT traversal, robust peer management, and public-WAN interoperability are not complete or verified. Data-availability replicas and settlement state are local implementations, not global replicated services. See the implementation notes for the exact boundaries of each component.
+
+## Workspace layout
+
+| Path | Responsibility |
+| --- | --- |
+| `crates/wrp-spec` | Canonical protocol types, identifiers, topics, and encodings |
+| `crates/wrp-kernel` | Deterministic world rules and WASM execution |
+| `crates/wrp-log`, `wrp-crypto`, `wrp-seq` | Event history, cryptographic primitives, and ordering |
+| `crates/wrp-world`, `wrp-region`, `wrp-root`, `wrp-threshold` | World/region runtime, root authority, leases, and threshold-signature experiments |
+| `crates/wrp-p2p`, `wrp-net`, `wrp-da` | Message transport, topic/network planning, and data availability |
+| `crates/wrp-verify`, `wrp-observer`, `wrp-settle`, `wrp-obs` | Auditing, observation, settlement prototype, and metrics |
+| `crates/wrp-sdk` | Integration boundary for example worlds |
+| `crates/wrp-cli` | Developer and conformance commands |
+| `examples/settlement` | External-style SDK integration example |
+| `docs/` | Overview, architecture, technology choices, and implementation limits |
+| `scripts/verify.sh` | One-command verification suite |
+
+## Getting started
+
+Install the Rust toolchain required by `rust-toolchain.toml`, then from the repository root run:
+
+```sh
+cargo test --workspace --locked
+cargo run -p wrp-cli -- vector
+cargo run -p wrp-cli -- replay
+cargo run -p wrp-cli -- wasm
+cargo run -p wrp-cli -- checkpoint
+cargo run -p wrp-example-settlement
 ```
 
-判据是**两条都要过**：退出码 0，**且**输出里出现该命令的成功标记（如 `SPLIT_OK`）。
-只查退出码不够——一个忘了写断言、直接 `return SUCCESS` 的命令同样返回 0。
+For the complete scripted checks, including CLI acceptance cases and fixed-vector comparison, run:
 
-脚本还会把 `vector` 的实际输出与**本文件下方**记录的固定向量逐项比对；
-两边不一致就报红，所以文档与二进制不会互相漂移。
-
-想单独看某一条时，逐条跑：
-
-```bash
-cargo test --workspace                  # 441 项：41 验收 + 18 文档检查 + 382 单元（含外部示例世界）
-cargo run -q -p wrp-cli -- vector       # 固定向量，跨机器 diff 此输出
-cargo run -q -p wrp-cli -- replay       # 删光状态后从事件重建
-cargo run -q -p wrp-cli -- tamper       # 篡改必须报 tick=2
-cargo run -q -p wrp-cli -- wasm         # 原生 vs WASM 内核根一致（AB_CONSISTENT）
-cargo run -q -p wrp-cli -- checkpoint   # 检查点序列化 + 续跑（CHECKPOINT_OK）
-cargo run -q -p wrp-cli -- proof        # 每个实体出具包含证明（PROOF_OK）
-cargo run -q -p wrp-cli -- split        # 分裂后合并还原同一状态根（SPLIT_OK）
-cargo run -q -p wrp-cli -- net          # topic 预算降级 + 带宽模型（NET_OK）
-cargo run -q -p wrp-cli -- seq          # 双区域定序 + 检查点签名（SEQ_OK）
-cargo run -q -p wrp-cli -- world        # 分区 → 迁移 → 归档 → 已签检查点（WORLD_OK）
-cargo run -q -p wrp-cli -- recover      # 快照 → 新进程恢复 → 继续推进一致（RECOVER_OK）
-cargo run -q -p wrp-cli -- root         # 租约到期 → 接管 → 旧签名被拒 → 双签留证（ROOT_OK）
-cargo run -q -p wrp-cli -- threshold    # 2-of-3 任意两组恢复同一签名（THRESHOLD_OK）
-cargo run -q -p wrp-cli -- cluster      # 租约持有者必须合签，绕过被拒（CLUSTER_OK）
-cargo run -q -p wrp-cli -- dkg          # 三轮 DKG → 联合公钥一致 → 装配根集群出块（DKG_OK）
-cargo run -q -p wrp-cli -- worldroot    # 世界根覆盖全部区域 + 区域成员证明 + 门限合签（WORLDROOT_OK）
-cargo run -q -p wrp-cli -- thresholdcp  # 检查点内嵌 2-of-3 证明，只凭创世验证（THRESHOLDCP_OK）
-cargo run -q -p wrp-cli -- challenge    # 伪造状态根被发现 + 定位 + 回滚点（CHALLENGE_OK）
-cargo run -q -p wrp-cli -- watch        # 收到假检查点 → 审计 → 广播证据 → 对方复核（WATCH_OK）
-cargo run -q -p wrp-cli -- da           # 3 副本丢 1 仍可读 + 坏副本识别 + 重建（DA_OK）
-cargo run -q -p wrp-cli -- flood        # 刷屏被压住、持续超限断连、正常节点不被连坐（FLOOD_OK）
-cargo run -q -p wrp-cli -- slash        # 罚没：抓假扣款 + 重复提交不重扣 + 诬告不扣 + 落盘重载（SLASH_OK）
-cargo run -q -p wrp-cli -- hotregion    # 过载区域一分为二，两半各自可审计（HOTREGION_OK）
-cargo run -q -p wrp-cli -- coalesce     # 分裂后合并回到原状态根，历史仍可审计（COALESCE_OK）
-cargo run -q -p wrp-cli -- delegate     # 世界根授权区域组根，越权路径全部被拒（DELEGATE_OK）
-cargo run -q -p wrp-cli -- refresh      # 份额全换、公钥不变；新旧份额不能混用（REFRESH_OK）
-cargo run -q -p wrp-cli -- metrics      # 四子系统打点后导出，指标按名字排序（METRICS_OK）
-cargo run -q -p wrp-example-settlement  # 外部世界：确定性 + 重放 + 恢复自检（SETTLEMENT_OK）
-# 真实 libp2p 传输：两个进程，一个监听一个广播（检查点 + 挑战）
-#   wrp-cli p2p listen --port 0            # 打印 LISTEN=/ip4/.../p2p/<peer>，等消息
-#   wrp-cli p2p send --addr <上面的地址>    # 拨号并广播；Git Bash 下需 MSYS_NO_PATHCONV=1
-# 跨进程门限签名（份额分散在两个独立进程，本地 TCP）
-#   wrp-cli node leader --threshold 2 --total 3 --seed <64位hex>
-#   wrp-cli node worker --port <上一步输出> --index 2 --threshold 2 --total 3 --seed <同 seed>
-cargo run --release -p wrp-cli -- bench # 延迟基准，必须用 release
+```sh
+bash scripts/verify.sh
 ```
 
-固定向量（2026-12-03 创世编码升 v3 后重新固化；改编码必须显式重审并更新 `t03`）：
+For performance measurements, use a release build:
 
-```
-SPEC_ID    = de33875fca6f2f2db77e84345d10f74522feaea8544b5f78e7ce9abb8605ea74
-FINAL_STATE= 6a61a21e11d5174c3a65af71cd8cdeebba97e70bdfa72771f00c65fc149b8709
-EVENT_ROOT = 4957484d85b8543272c7552a8b3d93d1ca78b9f391160bd6b6cd014cc678a1ef
-RULES_HASH = 9ebefacd0ec01efe0f063a6fd0c71e6ba42d03e0e780bf12ce82e8a68fd7c21a
+```sh
+cargo run --release -p wrp-cli -- bench
 ```
 
-`GENESIS_ID` 必须等于 `SPEC_ID`——创世 ID 由 `GenesisSpec` 内容派生，这是「世界身份不可篡改」的最小证据。
+A local two-process transport smoke test can be run in two terminals. Start the listener first, then pass its printed multiaddress to the sender:
 
-## 文档地图
+```sh
+cargo run -p wrp-cli -- p2p listen --port 0
+cargo run -p wrp-cli -- p2p send --addr <listener-multiaddress>
+```
 
-| 文件 | 职责 | 状态 |
-|---|---|---|
-| `docs/00-overview.md` | **入门**：一页说清问题、主线、反直觉决定、自验方法、**不保证什么** | 当前基线 |
-| `OASIS-技术方案与框架规范-v1.md` | **冻结总纲**：可行性结论、原对话审查、证据表 | 冻结，不再修改 |
-| `docs/01-architecture.md` | **架构设计**：ADR、组件矩阵、延迟/容量模型、一致性/安全、红线 | 当前基线 |
-| `docs/02-tech-stack.md` | **技术选型**：候选矩阵、版本与 CVE 下界、退出条件、禁用清单 | 当前基线 |
-| `docs/03-implementation.md` | **实现细节**：crate 边界、数据结构、trait、算法、fail-safe、验收矩阵 | 当前基线 |
-| `scripts/verify.sh` | **可执行验收入口**：构建 → 测试 → 28 条断言 → 固定向量比对 | 当前基线 |
-| `.workbuddy/memory/YYYY-MM-DD.md` | 工作日志与决策留痕 | 追加式 |
+This is a local transport exercise, not public-Internet connectivity validation.
 
-**维护纪律**：一份决策只在一册详述，其余引用。文档中的容量数字由 `wrp-net` 的 `BandwidthModel` 测试锁定，
-两者不一致时以测试为准并修文档。
+Debug-build timings are not suitable for capacity claims. The full command catalogue and expected success markers are maintained in `scripts/verify.sh` and `docs/03-implementation.md`.
 
-文档的**结构性**断言（ADR 状态/编号/引用、组件矩阵与磁盘一致、T 编号连续、测试计数唯一、
-每个子命令都被 `verify.sh` 覆盖）由 `cargo test -p wrp-cli --test docs` 机器校验——
-改坏会红，不靠人肉 grep。它只管结构，判不了语义。
+## Documentation
 
-## 决策快照
+1. [Overview](docs/00-overview.md) — problem statement, verification approach, and non-goals.
+2. [Architecture](docs/01-architecture.md) — decisions, components, trust boundaries, and capacity assumptions.
+3. [Technology choices](docs/02-tech-stack.md) — selected dependencies, alternatives, and constraints.
+4. [Implementation notes](docs/03-implementation.md) — implementation details, tests, limitations, and measured performance.
+5. [OASIS technical proposal](OASIS-技术方案与框架规范-v1.md) — historical baseline and design record.
 
-| # | 决策 | 一句话理由 |
-|---|---|---|
-| 1 | IPv6 只用于寻址，不作全球组播依赖 | 公网跨域组播至今未广泛部署 |
-| 2 | 三平面分离：数据 / 控制 / 信任 | 弱服务器 = 职责薄，不是性能弱 |
-| 3 | 增量修改链 = 事件溯源 + **链式** Merkle 日志 | 同 tick 内也有因果，篡改会级联 |
-| 4 | 根角色 = 租约 + 门限签名的角色 | 与 L2 定序器同构，不绑定机器 |
-| 5 | 规则内核放 WASM 沙箱，定点数 + 固定 tick | 确定性重建是真假分水岭 |
-| 6 | 裁决用 fuel 计量；耗尽由**规则自检**返回 | trap 在部分平台无法安全传播 |
-| 7 | 状态用 **Merkle 树**而非整体哈希 | 否则无法出包含证明、无法验证分裂边界 |
-| 8 | 验签发生在入日志之前，签名不进状态哈希 | 类型上隔离「未验证输入」 |
-| 9 | 可验证性三级：哈希 → 挑战 → 关键 ZK | 全量 ZK 约 9 万美元/月（5000 玩家量级） |
-| 10 | 结算层插件化，默认 no-op | 实时数据面不能依赖秒级最终性 |
-| 11 | region topic 覆盖网格 + relay + 单播兜底 | 实测家庭节点 diffuse p50 4.89s、及时率 5% |
-| 12 | 活性不死有条件 | 纯客户端玩家不提供活性，需显式激励运营者 |
-| 13 | 门限签名实装前检查点用单签，多签一律拒绝 | ed25519 不能聚合，接受多签等于假装门限成立 |
-| 14 | 定序器只决定顺序，不判定合法性 | 规则判定归内核，冲突只报告不仲裁 |
-| 15 | 世界先用最小调度：有人即活跃、无人即归档 | 完整状态机需要调度器决策，两者硬凑会出半成品 |
-| 16 | 跨区迁移两阶段：先建后删，宁可双份不可丢失 | 双份可检测可修复，丢失不可恢复 |
-| 17 | 根租约到期只转只读，不自动接管 | 没人愿意接管时状态不该自己前进 |
-| 18 | 双签判定比较签名对象，不比较检查点哈希 | 哈希含签名，签名者不同会误伤正常重复广播 |
-| 19 | 门限签名用 BLS | ed25519 不能聚合；聚合能力无法后补 |
-| 20 | 门限证明独立于 Checkpoint，暂不合并 | signers 是 32 字节，装不下 48 字节 BLS 公钥；合并要改编码 |
-| 21 | 合签必须包含当前租约持有者 | 否则少数候选能绕过持有者私下出块，租约形同虚设 |
-| 22 | 密钥生成用 Feldman VSS DKG，去掉 dealer | 「分发后销毁」不可验证；dealer 留一份就能单独签名 |
-| 23 | DKG 的合格集合由链下共识决定，库只出证据 | 不同集合会算出不同联合公钥，库不能替业务选 |
-| 24 | `from_dkg` 不假设「索引 1 = 持有者」 | 候选集按公钥排序，DKG 身份是声明的；重编号等于伪造份额 |
-| 25 | 世界检查点独立于区域检查点 | 区域定序器看不到其他区域；要它算世界根就得每块全局协调 |
-| 26 | 区域检查点的 `region_directory_root` 是保留位，必须为零 | 一个字段两个语义，迟早会被塞进错的东西 |
-| 27 | 世界根覆盖归档区域 | 「睡着」不等于「不存在」，否则历史区域无法被证明 |
-| 28 | 队列准入按身份配额，不只设全局上限 | 全局上限可被单个客户端占满，正常玩家全被拒 |
-| 29 | 检查点的签名是带标签的联合体，不是一个槽位 | 「签名字段非空」不等于「门限成立」，32 字节也装不下 48 字节公钥 |
-| 30 | 门限公钥由创世锚定，不能只放检查点里 | 否则攻击者自带公钥和配套签名，验证方无从判断那是谁 |
-| 31 | 检查点与 BLS 份额统一签 `signing_subject()` | 两条路各算一次主体，聚合签名永远验不过 |
-| 32 | 审计分四类判定，欺诈只是一种 | 「日志坏了」指控提供者，「证据不成立」不指控任何人，混成一个 bool 会冤枉人 |
-| 33 | 证据在重放前先绑定 `event_root` | 否则任何人拿一份随便的日志就能诬告运营者 |
-| 34 | 传输先只做两条 topic（检查点 + 挑战），不做 DHT/relay/打洞 | 出问题时必须能区分「协议错」还是「路由错」 |
-| 35 | Topic 命名归 spec 所有，决策层与传输层共用 | 同一个概念定义两遍必然分叉；且决策层哈希漏了创世，跨世界会撞 |
-| 36 | 观察者本地日志坏了只能「判不了」，不能指控 | 用坏尺子量人，等于给了任何人诬告的能力 |
-| 37 | 健康副本少于法定份数就拒绝服务，不「尽力而为」 | 返回不完整的副本会让审计得出错误结论，比读不到更糟 |
-| 38 | 写路径先写临时文件再原子改名 | 半截文件可能恰好解得出合法内容，会让「存在」与「可用」不再等价 |
-| 39 | 配额在解码之前计数 | 解码与审计是攻击者最想让我们付的成本，先解码再限流等于替他付一次 |
-| 40 | 配额分对端与全局两级，丢弃也计入额度 | 只有全局上限时，一个人刷屏就能让所有人被拒；丢弃不计额度则判定路径被无限触发 |
-| 41 | 断连按「连续超限窗口数」而非丢弃条数 | 按条数算，一次合法突发就会断连；惩罚的是持续速率，不是瞬时总量 |
-| 42 | 规则身份进创世，不只是种子 | 否则种子相同、规则不同的两个世界算出同一 `GenesisId`，检查点与证据可以互相冒充 |
-| 43 | SDK 的 `start()` 核对内核自称的创世 | 拿错内核不会立刻报错，只会让状态根永远对不上，那时已离现场很远 |
-| 44 | 罚没先验签、再审计、后归责 | 审计不验签；只按审计罚，任何人捏一份「署名 X」的假检查点就能陷害 X |
-| 45 | 罚没按罪行（检查点哈希）去重，不按证据字节 | 同一份假检查点可用更长日志反复举证，按证据去重会重复扣款 |
-| 46 | 双签必须是「同一签名者」，交集为空不罚 | 两个人各签各的是分歧不是双签，罚任何一方都是错的 |
-| 47 | 空区域先 drain 再归档，回流取消 | 掉线一个 tick 就归档重建，等于把一次抖动放大成一次状态迁移 |
-| 48 | 账本去重表与余额同存同取 | 只存余额，重启后同一份证据会再扣一次，罚没成了可重复按钮 |
-| 49 | 发布时 topic 由消息决定，订阅是集合 | 一个节点托管多区域时，固定 topic 会把别人的检查点发错地方 |
-| 50 | 子区域用独立编号空间，不靠「概率上不会撞」 | 编号撞上真实 cell 就是静默路由错误：玩家被送进没有他的区域 |
-| 51 | 越界坐标显式报错，不夹取到边缘 | 夹取会把边界外的玩家悄悄折进边缘区域，比拒绝更难排查 |
-| 52 | 分裂用事件迁移，不做状态交接 | 子区域若只继承内存状态，它自己的诚实检查点会被审计判成造假 |
-| 53 | 分裂用不镜像切分 | 镜像会产生两个权威副本，合并必然冲突且违反归属唯一 |
-| 54 | 合并也走事件，不拼接内存状态 | 拼接出来的状态无法被父区域日志重建，它的检查点会被判造假 |
-| 55 | 合并冲突不选边 | 选边等于「谁先合并谁说了算」，与分裂时不镜像的理由正好相反 |
-| 56 | 订阅粒度是全网约定，由规划算出 | 各节点自选粒度会把网络静默切成互不相通的几块 |
-| 57 | 子区域在粗粒度下仍精确订阅 | 子区域没有空间坐标，归到 0 号大区会与真实 0 号大区的流量混在一起 |
-| 58 | 委派验证先验「谁授权」，再验签名 | 先验签名会让人把「签名有效」误当成「有权签」 |
-| 59 | 委派窗口用验证方的 tick，不用检查点自称的 height | 否则过期委派靠伪造 height 就能无限续命 |
-| 60 | 刷新的多项式常数项必须为 0 | 常数项非 0 会漂移主秘密，公钥一变，所有锚定的检查点与委派书一起失效 |
-| 61 | 刷新后从新份额重算公钥再比对 | 把旧值抄过来，「公钥没变」就只是声明，不是被验证过的事实 |
-| 62 | 刷新不宣称是撤销 | 旧份额编码的是同一个秘密，仍然能签；当成撤销会高估安全性 |
-| 63 | 指标是显式注入的值，不做全局单例 | 同进程多节点会把数加在一起；并行测试互相污染，断言只能写「大于 0」 |
-| 64 | 指标名必须是静态且有限的 | 把 peer/区域拼进名字会基数爆炸，监控先垮而不是先报警 |
-| 65 | 瞬时值与累计值都要有，且不能互相矛盾 | 活跃区域掉到 0 可能是正常归档也可能是事故，单看一个数分辨不出 |
-| 66 | 延迟用固定桶，不用动态分位 | 动态分位更准，但两个节点压缩出的结构不同，导出无法逐字节 diff |
-| 67 | 桶边界是全局常量，不按世界配置 | 各配一套边界，两台机器的导出直接对不上，看板拼不起来 |
-| 68 | 分位数标注为「桶上界」 | 从桶计数只能知道落在哪一格；当成精确 p99 会对错 SLA |
-| 69 | 先去掉哈希路径的分配，不改增量树 | 定容填充树能增量，但会改变状态根，等于重固化全部向量 |
-| 70 | 快速路径必须与 canonical 编码逐字节对拍 | 手写编码与定义分叉时，表现是状态根变了，只在跨版本比对时才暴露 |
+## Design and security boundaries
 
-## 未决问题
+- IPv6 is an addressing option, not a dependency on Internet-wide multicast.
+- Deterministic replay depends on canonical inputs and deterministic rules. Native rules identify themselves by declaration; cryptographic rule binding is available only where a module hash is used.
+- A valid signature proves control of a key, not that the signer is honest or that a checkpoint is globally unique. Auditing is limited to the evidence provided.
+- Threshold key setup and membership changes still require operational protocols. DKG experiments do not by themselves provide authenticated global coordination.
+- The current networking and storage prototypes do not establish production WAN availability, censorship resistance, or geographically independent durability.
 
-1. ~~区域 topic 粒度~~ **已裁定并实装**：超预算时按 4×4 合并为大区 topic（`wrp_net::plan_topics`，见 ADR-039 / T-39）。
-   精确控制仍在 AOI 层做过滤，不增加订阅数。
-2. **区域分裂阈值**：release 实测单 tick step 在 200 实体为 95µs、5000 实体为 2.80ms，
-   5ms 预算内。因此分裂阈值不该由「算不过来」决定，而应由「单区域玩家交互密度」决定。
-   `RegionPolicy::split_at=80` 仍是占位值，等真实负载数据。
-3. ~~门限签名聚合~~ **已实装**：BLS12-381 m-of-n，任意 m 份聚合出**逐字节相同**的签名（T-22），
-   并与租约绑定为门限根集群（T-23）；密钥生成已由 Feldman VSS DKG 取代可信分发（T-25）。
-   门限证明已内嵌进 `Checkpoint` 的带标签联合体（ADR-024），份额刷新已实装（ADR-041）。
-   仍未做的是**带成员变更**的 resharing（成员进出需要合格集合共识与份额重分配）。
-4. **激励模型**：存档节点与候选定序者靠什么付费？这是 liveness 的前提，目前只有机制没有经济设计。
-5. **迁移恢复的自动判定**：两阶段与崩溃恢复已闭环（票号进快照，T-20）。
-   剩下的判断是「恢复后补提交还是回滚」——这依赖业务语义（玩家是否真的想走），
-   代码只给 `detect_duplicates` 与 `pending_migration` 两个输入，不替业务决定。
+Read the limits in `docs/03-implementation.md` before interpreting a demo as a production guarantee. In particular, the repository's local test results do not constitute multi-machine public-Internet validation.
 
-## 工程前置
+## Contributing
 
-- Rust 工具链：`channel = "stable"`（本机 1.97.1）；MSRV 1.95（Wasmtime 27 的下界）。
-  **不要**在 `rust-toolchain.toml` 里声明 `components`/`profile`——会触发 rustup 重装并可能损坏已有工具链。
-- 目标平台：开发 Windows，部署 Linux x86_64；aarch64 作为确定性回放的对照架构。
-- 依赖策略：核心裁决路径零重依赖；`wasmtime` 仅 `wrp-kernel` 的 `wasm` feature 引入。
-- 测试纪律：每阶段退出条件都是产品级断言，不用「机制已实现」代替「任务已完成」。
+Keep protocol decisions, implementation evidence, and release claims aligned. Add a reproducible test for behavioral changes, update the relevant design note, and run the verification script before proposing a change. Avoid presenting simulations or local-process tests as evidence of global decentralization.
 
-## 变更纪律
-
-- 每次架构决策变更必须新增或修订 ADR 编号，不静默覆盖。
-- 编码/哈希/状态布局变更 ⇒ 必须重新固化 `t03` 向量，并在提交信息里写明原因。
-- 修改文档后必须 grep 复核交叉引用；工具报成功不等于内容落盘。
-- **改演示代码前先把 27 个命令的输出固化，改完逐字节 diff。**
-  「看起来更短」不是判据，「输出一模一样」才是。`flood` 与 `metrics` 按设计含时序，
-  改为比对非时序字段，其完整行为由 T-32 / T-42 / T-43 守着。
-- 文档里的**结构性**断言由 `cargo test -p wrp-cli --test docs` 机器校验：
-  ADR 状态与编号、ADR 引用是否悬空、组件矩阵与磁盘 crate 是否一致、T 编号是否连续、
-  测试计数是否只有一处且两处相等。改坏文档会红，不是靠人肉 grep。
-  它只管结构，判不了语义（比如「这条边界是否仍然准确」）——那仍然要人看。
-- 每轮收工核对「进程启动时刻 vs 脚本最后修改时刻」，避免改了未生效。
+The workspace manifests currently declare `Apache-2.0 OR MIT`. Check the repository's license files and project policy before redistributing binaries.
