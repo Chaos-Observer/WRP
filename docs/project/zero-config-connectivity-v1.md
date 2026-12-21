@@ -82,7 +82,7 @@
 
 | 消息 | 方向 | 字段 | 回复 |
 | --- | --- | --- | --- |
-| `register` | 节点 → 引导 | `node_id`、`seq`、`issued_at`、`expires_at`、`candidates[]` | `registered { ttl_seconds }` |
+| `register` | 节点 → 引导 | `node_id`、`seq`、`issued_at`、`expires_at`、`candidates[]` | `registered { ttl_seconds, observed { address, port } }` |
 | `lookup` | 客户端 → 引导 | `peer` | `record { node_id, seq, issued_at, expires_at, candidates[] }` 或 `not_found` |
 | `attach` | 节点 → 中继 | `node_id` | `attached { node_id }` |
 | `allocate` | 发起方 → 中继 | `session`、`initiator`、`peer`、`quota_bytes` | `allocated { session, expires_at }` 或 `error { session, reason }` |
@@ -93,6 +93,7 @@
 - 节点标识为 32 字节标识的小写十六进制文本；过渡原型可使用受限可打印标识（≤ 32 字符），但不得进入已签名公告的最终线格式。
 - 中继只按会话转发 `data`，不解析 `payload` 的业务语义；业务层仍必须端到端认证。
 - 信令交换（offer/answer/候选）作为不透明负载经 `data` 控制面承载；其字段冻结属于 ZC-P1，且信令来源不能作为可达性证明。
+- `registered.observed` 是引导服务观察到的来源地址/端口（STUN 类映射候选）。节点若发现其与本地候选不同且属于允许类别，以 priority 240 追加上报并递增 `seq` 重注册。离线邀请记录即 `{ profile, node_id, issued_at, expires_at, candidates }`，可由 `--peer-invite` 直接导入而无需引导查询。
 
 ## 7. 打洞与中继规则
 
@@ -175,7 +176,7 @@
 | 跨语言向量 | `specs/connectivity/zero-config-v1-vectors.json`、`crates/wrp-protocol/examples/zero_config_vector.rs` | `cargo run -p wrp-protocol --example zero_config_vector` | 2 组正向量冻结 CBOR 字节、摘要与选择顺序 |
 | 独立 Node 校验 | `tools/verify_zero_config_v1.mjs` | `node tools/verify_zero_config_v1.mjs` | 不依赖 Rust 重实现校验；2 向量 + 27 项负向变异拒绝 |
 | 回环零配置实验室 | `tools/zero_config_lab.py` | `python tools/zero_config_lab.py` | 真实 UDP 回环模拟引导、探测、自动中继回退、中继故障切换与原键恢复、配额拒绝、引导离线缓存、伪造回执拒绝、私网候选过滤；7/7 场景通过。仅回环原型：无 TLS/QUIC、无真实 NAT 打洞、无签名验证，不构成 N2/N4 证据 |
-| 两机连接原型 | `tools/wrp_zeroconf.py` | 见第 14 节 | 按 §6.1 在单 UDP 端口实现引导 + 中继 + 节点；支持 LAN 直连与经中继两条路径，子进程实测均 `status: ok` |
+| 两机连接原型 | `tools/wrp_zeroconf.py` | `python tools/verify_zero_config_net.py` | 按 §6.1 在单 UDP 端口实现引导 + 中继 + 节点；6 项子进程场景通过（IPv4 直连、IPv6 回环直连、双栈节点、离线邀请、中继回退、多引导回退） |
 
 阶段对应：ZC-P0 的记录范围与跨语言向量、ZC-P3 的部分验收场景已在回环原型落地；ZC-P1 的生产级引导/中继服务、ZC-P2 的 `wrp-node` `auto` 接入、ZC-P4 多运营者运维仍未开始。
 
@@ -199,3 +200,32 @@ python tools/wrp_zeroconf.py node --id bob --rendezvous <A的局域网IP>:9000 -
 - 验证回退路径：被叫节点加 `--no-direct`，只广播 `relay` 候选，发送方输出 `path: relay`。
 - 默认回执 secret 为演示用共享值，可用 `--secret` 或环境变量 `WRP_ZEROCONF_SECRET` 更换；HMAC 仅作原型回执校验，不是正式身份认证，也不替代域 admission。
 - 2026-12-21 子进程实测：同一 `serve` 下 `direct/near-local` 与 `relay` 两条路径均返回 `status: ok`。
+- 其他可用选项：`--rendezvous a:9000,b:9000` 多引导/中继回退；`--peer-invite '@invite.json'` 或邀请 JSON 走离线发现；`--advertise ADDR,...` 追加上报地址；`--listen [::]:7810` 双栈节点；`--listen [::1]:7810` IPv6 回环。
+
+## 15. 全连接方式完成矩阵
+
+| # | 方式 | 设计 | 当前可运行/验证 | 状态与缺口 |
+| --- | --- | --- | --- | --- |
+| 1 | 原生公网 IPv6 直连（global-v6） | §5/§6；拒绝文档前缀与非全局地址 | 记录校验（Rust+Node 向量）；原型 IPv6 套接字（`[::1]`/`[::]` 实测） | 结构/回环已测；公网三物理机证据 `blocked_external` |
+| 2 | 公网 IPv4 直连（ipv4） | §5/§6；拒绝私网/回环/CGNAT/文档地址 | 记录向量与负向检查；原型 IPv4 套接字探测（回环实测） | 逻辑/回环已测；双运营商公网实测待做 |
+| 3 | 局域网/授权近端（near-local） | §5；RFC1918/ULA/链路本地 | 原型直连实测（IPv4、IPv6 回环、双栈节点）+ 7 场景实验室 | 可用（LAN）；不是全球路径 |
+| 4 | STUN 类映射发现 | §6.1 `registered.observed` | `serve` 返回 observed；节点追加映射候选并重注册 | 消息已冻结并实现；真实 NAT 映射变化待实测 |
+| 5 | NAT 打洞 | §7；探测首包开启映射，失败回退中继 | 原型探测/回退实测；实验室覆盖直连失败→中继 | 真实对称 NAT/移动网络待实测（不承诺必成） |
+| 6 | 认证中继（原生会话数据面） | §6.1 attach/allocate/data/error、§7 配额与元数据 | `serve` 实测 relay（在线+邀请）；实验室覆盖配额隔离、故障切换、伪造拒绝 | 原型已通；TURN/MASQUE 适配器与治理未实现 |
+| 7 | 发现：在线引导/多源回退 | §4/§6；入口可替换 | 多引导子进程实测（首个停机仍连） | 已测；签名广告/撤销传播未实现 |
+| 8 | 发现：离线邀请/显式端点 | §4 最小恢复路径 | `--peer-invite` 实测（免引导，直连/中继均通） | 已测；签名与过期校验仅结构层 |
+| 9 | 浏览器与 companion | D-4；门户现有 companion 接入 | 门户 `src/protocol` 现有连接 | companion 路径可用；WebTransport 直连未做 |
+| 10 | 跨网部署（VPS 承载 `serve`） | §7；把 `serve` 放在可达 UDP 主机 | `node --rendezvous/--relay` 指向 VPS 即可 | 可部署；多运营者/配额治理未做 |
+| 11 | 隧道/VPN（6in4、WireGuard） | 非 WRP 协议路径，仅运行环境选项 | 不在客户端实现 | 不计入原生 IPv6 证据 |
+| 12 | 故障恢复（unknown/原键、离线缓存、伪造拒绝） | §2 不变量 Z-1..Z-8 | 实验室 7 场景 + 原型 6 场景 | 已测（回环原型） |
+
+验证命令（2026-12-21 全部通过）：
+
+```powershell
+cargo test -p wrp-protocol --locked connectivity   # 5 tests
+node tools/verify_zero_config_v1.mjs               # 2 vectors, 27 negative checks
+python tools/zero_config_lab.py                    # 7/7 scenarios
+python tools/verify_zero_config_net.py             # 6/6 subprocess paths
+```
+
+仍属实现缺口的项：生产级 rendezvous/relay（TURN/MASQUE 适配器与认证/配额治理）、签名广告与撤销、真实 NAT/公网双运营商验收、`wrp-node` 的 `auto` 接入。

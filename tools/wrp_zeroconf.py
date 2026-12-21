@@ -2,23 +2,29 @@
 """Zero-configuration connectivity prototype for connecting machines.
 
 Implements the frozen wrp-zero-config/1 control messages from
-docs/project/zero-config-connectivity-v1.md §6.1 over a single UDP socket:
+docs/project/zero-config-connectivity-v1.md §6.1 over UDP:
 
-  serve  rendezvous + relay on --listen HOST:PORT
-  node   register local candidates, answer probes/ops, optionally message a peer
+  serve  rendezvous + relay on --listen HOST:PORT (also answers `observe` via
+         the registration reply, providing STUN-like mapping discovery)
+  node   register local + observed candidates, answer probes/ops, optionally
+         message a peer through direct IPv4/IPv6, LAN near-local or relay
 
-Example on two machines sharing a reachable server:
+Examples:
 
   machine A: python tools/wrp_zeroconf.py serve --listen 0.0.0.0:9000
   machine A: python tools/wrp_zeroconf.py node --id alice --listen 0.0.0.0:7810 \
-                 --rendezvous <machine-A-LAN-IP>:9000
-  machine B: python tools/wrp_zeroconf.py node --id bob --rendezvous <machine-A-LAN-IP>:9000 \
+                 --rendezvous 192.168.1.50:9000
+  machine B: python tools/wrp_zeroconf.py node --id bob --rendezvous 192.168.1.50:9000 \
                  --peer alice --text hello
 
-Scope: Python loopback/LAN prototype. The proof field is a shared-secret demo
-HMAC, not record-signature/enrollment verification; there is no TLS/QUIC or
-production relay policy. For internet-wide tests run `serve` on a host with a
-reachable UDP port. Private relay endpoints are accepted only in this harness.
+  # offline invite (no rendezvous lookup): copy the `invite` object printed by
+  # the responder into a file and pass --peer-invite @invite.json
+  # multiple rendezvous/relay endpoints: --rendezvous 192.168.1.50:9000,vps:9000
+
+Scope: Python loopback/LAN/VPS-relay prototype. The proof field is a
+shared-secret demo HMAC, not record-signature/enrollment verification; there is
+no TLS/QUIC or production TURN/MASQUE adapter. For internet-wide tests run
+`serve` on a host with a reachable UDP port.
 """
 import argparse
 import hashlib
@@ -63,6 +69,31 @@ def valid_id(value):
     )
 
 
+def candidate_scope(address):
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return None
+    if ip.version == 6:
+        if (int(ip) >> 120 & 0xE0) == 0x20 and ip.is_global and not ip.is_multicast:
+            return "global-v6"
+        if ip.is_loopback or ip.is_private or ip.is_link_local:
+            return "near-local"
+        return None
+    if ip.is_global and not ip.is_multicast:
+        return "ipv4"
+    if ip.is_loopback or ip.is_private or ip.is_link_local:
+        return "near-local"
+    return None
+
+
+def classify_candidate(address, port, priority=100, generation=1):
+    scope = candidate_scope(address)
+    if scope is None:
+        return None
+    return cand(scope, str(ipaddress.ip_address(address)), port, priority, generation)
+
+
 def control_candidate_ok(c):
     try:
         scope = c["scope"]
@@ -93,13 +124,31 @@ def control_candidate_ok(c):
     return False
 
 
+def _norm_host(host):
+    return host[7:] if host.startswith("::ffff:") else host
+
+
+def same_endpoint(a, b):
+    return _norm_host(a[0]) == _norm_host(b[0]) and a[1] == b[1]
+
+
 class Sock:
     def __init__(self, bind):
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.bind(bind)
+        host, port = bind
+        family = socket.AF_INET6 if ":" in host else socket.AF_INET
+        self.family = family
+        self.sock = socket.socket(family, socket.SOCK_DGRAM)
+        if family == socket.AF_INET6:
+            try:
+                self.sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            except OSError:
+                pass
+        self.sock.bind((host, port))
         self.addr = self.sock.getsockname()
 
     def send(self, obj, addr):
+        if self.family == socket.AF_INET6 and len(addr) == 2 and ":" not in addr[0]:
+            addr = ("::ffff:" + addr[0], addr[1], 0, 0)
         try:
             self.sock.sendto(json.dumps(obj, separators=(",", ":")).encode(), addr)
         except OSError:
@@ -129,10 +178,19 @@ class Sock:
 
 
 def parse_host_port(text, allow_zero=True):
-    host, sep, port_text = text.rpartition(":")
-    if not sep or not port_text.isdigit():
-        raise argparse.ArgumentTypeError(f"expected HOST:PORT, got {text!r}")
-    host = host.strip("[]") or "0.0.0.0"
+    text = text.strip()
+    if text.startswith("["):
+        end = text.find("]")
+        if end < 0 or end + 2 > len(text) or text[end + 1] != ":":
+            raise argparse.ArgumentTypeError(f"expected [ADDR]:PORT, got {text!r}")
+        host, port_text = text[1:end], text[end + 2 :]
+    else:
+        host, sep, port_text = text.rpartition(":")
+        if not sep:
+            raise argparse.ArgumentTypeError(f"expected HOST:PORT, got {text!r}")
+    if not port_text.isdigit():
+        raise argparse.ArgumentTypeError(f"invalid port in {text!r}")
+    host = host or "0.0.0.0"
     port = int(port_text)
     if not (0 <= port <= 65535) or (port == 0 and not allow_zero):
         raise argparse.ArgumentTypeError(f"invalid port in {text!r}")
@@ -140,10 +198,19 @@ def parse_host_port(text, allow_zero=True):
 
 
 def resolve_endpoint(host, port):
-    infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_DGRAM)
+    infos = socket.getaddrinfo(host, port, socket.AF_UNSPEC, socket.SOCK_DGRAM)
     if not infos:
         raise argparse.ArgumentTypeError(f"cannot resolve {host}:{port}")
     return infos[0][4]
+
+
+def parse_endpoint_list(text):
+    addresses = []
+    for part in (text or "").split(","):
+        if not part.strip():
+            continue
+        addresses.append(resolve_endpoint(*parse_host_port(part, allow_zero=False)))
+    return addresses
 
 
 def local_ipv4_addresses():
@@ -171,7 +238,7 @@ def local_ipv4_addresses():
 class ZeroConfigServer:
     def __init__(self, bind):
         self.sock = Sock(bind)
-        self.port = self.sock.addr[1]
+        self.addr = self.sock.addr
         self.records = {}
         self.attached = {}
         self.sessions = {}
@@ -205,7 +272,14 @@ class ZeroConfigServer:
                 "expires_at": str(msg.get("expires_at", "0")),
                 "candidates": candidates,
             }
-            self.sock.send({"type": "registered", "ttl_seconds": DEFAULT_TTL}, addr)
+            self.sock.send(
+                {
+                    "type": "registered",
+                    "ttl_seconds": DEFAULT_TTL,
+                    "observed": {"address": addr[0], "port": addr[1]},
+                },
+                addr,
+            )
         elif kind == "lookup":
             record = self.records.get(msg.get("peer"))
             if record is None:
@@ -286,7 +360,9 @@ class Node:
                 self.inbox.put(got)
 
     def sign(self, op_id, value):
-        return hmac.new(self.secret, f"{self.node_id}|{op_id}|{value}".encode(), hashlib.sha256).hexdigest()
+        return hmac.new(
+            self.secret, f"{self.node_id}|{op_id}|{value}".encode(), hashlib.sha256
+        ).hexdigest()
 
     def apply(self, op_id, payload):
         if op_id not in self.results:
@@ -366,13 +442,13 @@ class Node:
             1.0,
         )
 
-    def register(self, server_addr, record_candidates):
+    def register(self, server_addr, record_candidates, seq=1):
         now = int(time.time())
         self.sock.send(
             {
                 "type": "register",
                 "node_id": self.node_id,
-                "seq": "1",
+                "seq": str(seq),
                 "issued_at": str(now),
                 "expires_at": str(now + DEFAULT_TTL),
                 "candidates": record_candidates,
@@ -407,7 +483,7 @@ class Node:
             self.wait(
                 lambda msg, from_addr: msg.get("type") == "probe_ack"
                 and msg.get("nonce") == nonce
-                and from_addr == addr,
+                and same_endpoint(from_addr, addr),
                 PROBE_TIMEOUT,
             )
         )
@@ -427,34 +503,40 @@ class Node:
         )
         op_id = secrets.token_hex(8)
 
-        def direct_attempt(addr):
+        def direct_attempt(c):
+            try:
+                addr = resolve_endpoint(c["address"], int(c["port"]))
+            except OSError:
+                return None
             if not self.probe(addr):
                 return None
             self.sock.send({"type": "op", "op_id": op_id, "payload": {"cmd": text}}, addr)
             reply = self.wait(
-                lambda msg, from_addr: from_addr == addr
+                lambda msg, from_addr: same_endpoint(from_addr, addr)
                 and msg.get("type") == "op_result"
                 and msg.get("op_id") == op_id,
                 OP_TIMEOUT,
             )
             if reply is None:
-                return {"status": "unknown", "path": "direct", "rejected": rejected}
+                return {"status": "unknown", "path": "direct", "scope": c["scope"], "rejected": rejected}
             if not self.verify(reply, op_id, peer_id):
-                return {"status": "rejected", "path": "direct", "rejected": rejected}
-            return {"status": "ok", "path": "direct", "result": reply, "rejected": rejected}
+                return {"status": "rejected", "path": "direct", "scope": c["scope"], "rejected": rejected}
+            return {"status": "ok", "path": "direct", "scope": c["scope"], "result": reply, "rejected": rejected}
 
         for c in accepted:
             if c["scope"] == "relay":
                 continue
-            outcome = direct_attempt((c["address"], int(c["port"])))
+            outcome = direct_attempt(c)
             if outcome is not None:
-                outcome["scope"] = c["scope"]
                 return outcome
 
         for c in accepted:
             if c["scope"] != "relay":
                 continue
-            relay_addr = (c["address"], int(c["port"]))
+            try:
+                relay_addr = resolve_endpoint(c["address"], int(c["port"]))
+            except OSError:
+                continue
             session = f"{self.node_id}.{op_id}.relay"
             self.sock.send(
                 {
@@ -499,14 +581,41 @@ class Node:
         return {"status": "unreachable", "path": None, "rejected": rejected}
 
 
+def build_candidates(host, port, no_direct, extra):
+    candidates = []
+    if not no_direct:
+        hosts = local_ipv4_addresses() if host in ("0.0.0.0", "::") else [host]
+        for address in hosts:
+            item = classify_candidate(address, port, 250, 1)
+            if item and item not in candidates:
+                candidates.append(item)
+    for address in extra:
+        item = classify_candidate(address, port, 230, 1)
+        if item is None:
+            raise ValueError(f"cannot advertise address {address!r}")
+        if item not in candidates:
+            candidates.append(item)
+    return candidates
+
+
+def load_invite(value):
+    if value.startswith("@"):
+        with open(value[1:], "r", encoding="utf-8") as handle:
+            value = handle.read()
+    invite = json.loads(value)
+    if not isinstance(invite, dict) or not isinstance(invite.get("candidates"), list):
+        raise ValueError("invite must be a JSON object with candidates[]")
+    return invite
+
+
 def cmd_serve(args):
     host, port = parse_host_port(args.listen)
     server = ZeroConfigServer((host, port))
     event = {
         "profile": PROFILE,
         "event": "listening",
-        "listen": f"{host}:{server.port}",
-        "port": server.port,
+        "listen": f"{host}:{server.addr[1]}",
+        "port": server.addr[1],
         "lan": local_ipv4_addresses() if host in ("0.0.0.0", "") else [host],
     }
     print(json.dumps(event), flush=True)
@@ -523,31 +632,80 @@ def cmd_node(args):
         return 2
     host, port = parse_host_port(args.listen)
     node = Node(args.id, (host, port), args.secret)
+    extra = [part.strip() for part in (args.advertise or "").split(",") if part.strip()]
     try:
-        if host in ("0.0.0.0", ""):
-            addresses = local_ipv4_addresses()
-        else:
-            addresses = [host]
-        candidates = []
-        if not args.no_direct:
-            for ip in addresses:
-                candidates.append(cand("near-local", ip, node.port, 250, 1))
-        remote = args.relay or args.rendezvous
-        if not remote:
-            print(json.dumps({"event": "error", "error": "need --rendezvous or --relay"}), flush=True)
-            return 2
-        relay_host, relay_port = parse_host_port(remote, allow_zero=False)
-        relay_addr = resolve_endpoint(relay_host, relay_port)
-        candidates.append(cand("relay", relay_addr[0], relay_addr[1], 50, 1))
-        server_host, server_port = parse_host_port(args.rendezvous or remote, allow_zero=False)
-        server_addr = resolve_endpoint(server_host, server_port)
+        if args.peer_invite:
+            try:
+                invite = load_invite(args.peer_invite)
+            except (OSError, ValueError) as error:
+                print(json.dumps({"event": "error", "error": f"bad invite: {error}"}), flush=True)
+                return 2
+            if invite.get("profile") != PROFILE:
+                print(json.dumps({"event": "error", "error": "invite profile mismatch"}), flush=True)
+                return 2
+            target = args.peer or invite.get("node_id")
+            if not valid_id(target):
+                print(json.dumps({"event": "error", "error": "invite has no valid node_id"}), flush=True)
+                return 2
+            for c in invite["candidates"]:
+                if isinstance(c, dict) and c.get("scope") == "relay":
+                    try:
+                        node.attach(resolve_endpoint(c["address"], int(c["port"])))
+                    except (OSError, ValueError, KeyError):
+                        pass
+            outcome = node.perform(invite, target, args.text)
+            outcome.update({"event": "result", "from": args.id, "to": target, "text": args.text, "mode": "invite"})
+            print(json.dumps(outcome, ensure_ascii=False), flush=True)
+            return 0 if outcome["status"] == "ok" else 1
 
-        if not node.attach(relay_addr):
-            print(json.dumps({"event": "error", "error": "relay attach failed"}), flush=True)
-            return 1
-        if not node.register(server_addr, candidates):
+        servers_text = args.rendezvous or args.relay
+        relays_text = args.relay or args.rendezvous
+        if not servers_text:
+            print(json.dumps({"event": "error", "error": "need --rendezvous, --relay or --peer-invite"}), flush=True)
+            return 2
+        server_addrs = parse_endpoint_list(servers_text)
+        relay_addrs = parse_endpoint_list(relays_text)
+        if not server_addrs:
+            print(json.dumps({"event": "error", "error": "no server endpoint"}), flush=True)
+            return 2
+        for relay_addr in relay_addrs:
+            node.attach(relay_addr)
+
+        try:
+            candidates = build_candidates(host, node.port, args.no_direct, extra)
+        except ValueError as error:
+            print(json.dumps({"event": "error", "error": str(error)}), flush=True)
+            return 2
+        for index, relay_addr in enumerate(relay_addrs):
+            relay_ip = str(ipaddress.ip_address(relay_addr[0]))
+            candidates.append(cand("relay", relay_ip, relay_addr[1], max(0, 50 - index), 1))
+
+        replies = [node.register(server_addr, candidates, 1) for server_addr in server_addrs]
+        if not any(replies):
             print(json.dumps({"event": "error", "error": "rendezvous register failed"}), flush=True)
             return 1
+
+        observed = next((reply["observed"] for reply in replies if reply and reply.get("observed")), None)
+        if observed and not args.no_direct:
+            observed_ip = str(ipaddress.ip_address(observed["address"]))
+            if not any(
+                c["address"] == observed_ip and int(c["port"]) == int(observed["port"])
+                for c in candidates
+            ):
+                extra_candidate = classify_candidate(observed_ip, int(observed["port"]), 240, 1)
+                if extra_candidate:
+                    candidates.append(extra_candidate)
+                    for server_addr in server_addrs:
+                        node.register(server_addr, candidates, 2)
+
+        now = int(time.time())
+        invite = {
+            "profile": PROFILE,
+            "node_id": args.id,
+            "issued_at": str(now),
+            "expires_at": str(now + DEFAULT_TTL),
+            "candidates": candidates,
+        }
         print(
             json.dumps(
                 {
@@ -556,6 +714,7 @@ def cmd_node(args):
                     "node_id": args.id,
                     "listen_port": node.port,
                     "candidates": candidates,
+                    "invite": invite,
                     "mode": "send" if args.peer else "responder",
                 }
             ),
@@ -567,7 +726,11 @@ def cmd_node(args):
             except KeyboardInterrupt:
                 pass
             return 0
-        record = node.lookup(server_addr, args.peer)
+        record = None
+        for server_addr in server_addrs:
+            record = node.lookup(server_addr, args.peer)
+            if record is not None:
+                break
         if record is None:
             print(json.dumps({"event": "error", "error": "peer not found", "peer": args.peer}), flush=True)
             return 1
@@ -590,12 +753,14 @@ def build_parser():
     node = sub.add_parser("node", help="register a node and optionally message a peer")
     node.add_argument("--id", required=True, help="node id (1-32 chars: letters, digits, _ . -)")
     node.add_argument("--listen", default="0.0.0.0:0", help="HOST:PORT to bind")
-    node.add_argument("--rendezvous", help="rendezvous HOST:PORT (defaults to --relay)")
-    node.add_argument("--relay", help="relay HOST:PORT (defaults to --rendezvous)")
+    node.add_argument("--rendezvous", help="comma-separated rendezvous HOST:PORT list")
+    node.add_argument("--relay", help="comma-separated relay HOST:PORT list (defaults to --rendezvous)")
     node.add_argument("--peer", help="peer node id to message")
+    node.add_argument("--peer-invite", help="offline invite JSON or @file (skips rendezvous lookup)")
+    node.add_argument("--advertise", help="comma-separated extra addresses to advertise")
     node.add_argument("--text", default="hello", help="text for --peer")
     node.add_argument("--secret", default=os.environ.get("WRP_ZEROCONF_SECRET", DEFAULT_SECRET))
-    node.add_argument("--no-direct", action="store_true", help="advertise only the relay candidate")
+    node.add_argument("--no-direct", action="store_true", help="advertise only relay candidates")
     node.set_defaults(func=cmd_node)
     return parser
 
