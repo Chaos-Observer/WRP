@@ -179,6 +179,7 @@
 | 独立 Node 校验 | `tools/verify_zero_config_v1.mjs` | `node tools/verify_zero_config_v1.mjs` | 不依赖 Rust 重实现校验；2 向量 + 31 项负向变异拒绝（27 结构 + 4 签名）、独立 Ed25519 验签 |
 | 回环零配置实验室 | `tools/zero_config_lab.py` | `python tools/zero_config_lab.py` | 真实 UDP 回环模拟引导、探测、自动中继回退、中继故障切换与原键恢复、配额拒绝、引导离线缓存、伪造回执拒绝、私网候选过滤；7/7 场景通过。仅回环原型：无 TLS/QUIC、无真实 NAT 打洞、无签名验证，不构成 N2/N4 证据 |
 | 两机连接原型 | `tools/wrp_zeroconf.py` | `python tools/verify_zero_config_net.py` | 按 §6.1 在单 UDP 端口实现引导 + 中继 + 节点；7 项子进程场景通过（IPv4 直连、IPv6 回环直连、双栈节点、离线邀请、中继回退、撤销流程、多引导回退） |
+| Rust 引导/中继服务 | `crates/wrp-node/src/bin/wrp-zeroconf.rs` | `cargo test -p wrp-node --bin wrp-zeroconf` | 实现 §6.1 `register/lookup/revoke/attach/allocate/data/error`；3 项单测（撤销阈值、转发源校验与配额、边界拒绝）；与 Python 节点交叉验证 direct/relay；不含签名校验、TLS/QUIC 或 TURN/MASQUE 适配器 |
 
 阶段对应：ZC-P0 的记录范围与跨语言向量、ZC-P3 的部分验收场景已在回环原型落地；ZC-P1 的生产级引导/中继服务、ZC-P2 的 `wrp-node` `auto` 接入、ZC-P4 多运营者运维仍未开始。
 
@@ -201,6 +202,7 @@ python tools/wrp_zeroconf.py node --id bob --rendezvous <A的局域网IP>:9000 -
 - 无公网 IPv6 的跨网测试：把 `serve` 部署在任一有可达 UDP 端口的主机（如 VPS），两端 `node` 指向该地址即可；仍保持“业务只发一次、未知保留原操作键”的语义。
 - 验证回退路径：被叫节点加 `--no-direct`，只广播 `relay` 候选，发送方输出 `path: relay`。
 - 默认回执 secret 为演示用共享值，可用 `--secret` 或环境变量 `WRP_ZEROCONF_SECRET` 更换；HMAC 仅作原型回执校验，不是正式身份认证，也不替代域 admission。
+- Rust 引导/中继服务：`cargo run -p wrp-node --bin wrp-zeroconf -- serve --listen 0.0.0.0:9000`；与 Python 节点线格式互通（2026-12-21 交叉验证：Python 节点直连与经 Rust 中继均 `status: ok`）。
 - 2026-12-21 子进程实测：同一 `serve` 下 `direct/near-local` 与 `relay` 两条路径均返回 `status: ok`。
 - 其他可用选项：`--rendezvous a:9000,b:9000` 多引导/中继回退；`--peer-invite '@invite.json'` 或邀请 JSON 走离线发现；`--advertise ADDR[:PORT],...` 追加上报地址（带端口时可指向外部 QUIC 服务的真实监听端口）；`--listen [::]:7810` 双栈节点；`--listen [::1]:7810` IPv6 回环；`--revoke` 撤销本节点记录。
 
@@ -213,7 +215,7 @@ python tools/wrp_zeroconf.py node --id bob --rendezvous <A的局域网IP>:9000 -
 | 3 | 局域网/授权近端（near-local） | §5；RFC1918/ULA/链路本地 | 原型直连实测（IPv4、IPv6 回环、双栈节点）+ 7 场景实验室 | 可用（LAN）；不是全球路径 |
 | 4 | STUN 类映射发现 | §6.1 `registered.observed` | `serve` 返回 observed；节点追加映射候选并重注册 | 消息已冻结并实现；真实 NAT 映射变化待实测 |
 | 5 | NAT 打洞 | §7；探测首包开启映射，失败回退中继 | 原型探测/回退实测；实验室覆盖直连失败→中继 | 真实对称 NAT/移动网络待实测（不承诺必成） |
-| 6 | 认证中继（原生会话数据面） | §6.1 attach/allocate/data/error、§7 配额与元数据 | `serve` 实测 relay（在线+邀请）；实验室覆盖配额隔离、故障切换、伪造拒绝 | 原型已通；TURN/MASQUE 适配器与治理未实现 |
+| 6 | 认证中继（原生会话数据面） | §6.1 attach/allocate/data/error、§7 配额与元数据 | `serve` 实测 relay（在线+邀请）；实验室覆盖配额隔离、故障切换、伪造拒绝；Rust `wrp-zeroconf serve` 实现并与 Python 节点交叉验证 direct/relay | 原型已通（Python + Rust 双实现）；TURN/MASQUE 适配器与生产治理未实现 |
 | 7 | 发现：在线引导/多源回退 | §4/§6；入口可替换 | 多引导子进程实测（首个停机仍连） | 已测；签名广告/撤销传播未实现 |
 | 8 | 发现：离线邀请/显式端点 | §4 最小恢复路径 | `--peer-invite` 实测（免引导，直连/中继均通） | 已测；签名与过期校验仅结构层 |
 | 9 | 浏览器与 companion | D-4；门户现有 companion 接入 | 门户 `src/protocol` 现有连接 | companion 路径可用；WebTransport 直连未做 |

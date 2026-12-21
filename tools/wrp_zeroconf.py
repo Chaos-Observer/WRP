@@ -69,6 +69,12 @@ def valid_id(value):
     )
 
 
+def valid_session(value):
+    return isinstance(value, str) and 1 <= len(value) <= 96 and all(
+        c.isalnum() or c in "_.:-" for c in value
+    )
+
+
 def candidate_scope(address):
     try:
         ip = ipaddress.ip_address(address)
@@ -328,7 +334,7 @@ class ZeroConfigServer:
             sid = msg.get("session")
             initiator, peer = msg.get("initiator"), msg.get("peer")
             if (
-                not valid_id(sid)
+                not valid_session(sid)
                 or initiator not in self.attached
                 or peer not in self.attached
             ):
