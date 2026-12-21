@@ -89,4 +89,4 @@ Read the limits in `docs/03-implementation.md` before interpreting a demo as a p
 
 Keep protocol decisions, implementation evidence, and release claims aligned. Add a reproducible test for behavioral changes, update the relevant design note, and run the verification script before proposing a change. Avoid presenting simulations or local-process tests as evidence of global decentralization.
 
-The workspace manifests currently declare `Apache-2.0 OR MIT`. Check the repository's license files and project policy before redistributing binaries.
+This project is licensed under the [Apache License 2.0](LICENSE).
