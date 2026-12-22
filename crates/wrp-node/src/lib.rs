@@ -11,7 +11,7 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 pub type Result<T> = std::result::Result<T, Error>;
 
 pub(crate) use clients::pinned_group;
-pub use clients::{account_client, social_client, workshop_client, world_client};
+pub use clients::{account_client, asset_client, social_client, workshop_client, world_client};
 pub use connection::{discovery, stun, tunnel, turn_relay};
 pub use runtime::{companion, config, replica_runtime};
 pub(crate) use services::world::validate_world_request;

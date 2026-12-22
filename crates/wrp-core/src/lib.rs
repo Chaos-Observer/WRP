@@ -171,6 +171,20 @@ impl WorldState {
             })
     }
 
+    /// Compare with the entire accepted request. The caller must check its
+    /// authenticated actor before exposing the presence of an operation.
+    pub fn lookup_intent(&self, intent: &Intent) -> Result<Option<Decision>, ApplyError> {
+        let Some(previous) = self.operations.get(&intent.operation) else {
+            return Ok(None);
+        };
+        if previous.intent != *intent {
+            return Err(ApplyError::OperationIdConflict);
+        }
+        let mut decision = previous.decision.clone();
+        decision.replayed = true;
+        Ok(Some(decision))
+    }
+
     /// Applies an intent atomically in memory. Durable nodes must place the state, operation record, and decision in one storage transaction.
     pub fn apply(&mut self, intent: Intent) -> Result<Decision, ApplyError> {
         let mut candidate = self.clone();
@@ -180,14 +194,8 @@ impl WorldState {
     }
 
     fn apply_candidate(&mut self, intent: Intent) -> Result<Decision, ApplyError> {
-        if let Some(previous) = self.operations.get(&intent.operation) {
-            return if previous.intent == intent {
-                let mut decision = previous.decision.clone();
-                decision.replayed = true;
-                Ok(decision)
-            } else {
-                Err(ApplyError::OperationIdConflict)
-            };
+        if let Some(previous) = self.lookup_intent(&intent)? {
+            return Ok(previous);
         }
         if intent.expected_revision != self.revision {
             return Err(ApplyError::StaleRevision {

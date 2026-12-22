@@ -67,184 +67,23 @@
       ],
       "properties": {
         "Submit": {
-          "type": "object",
-          "required": [
-            "operation",
-            "expected_revision",
-            "action"
-          ],
-          "properties": {
-            "operation": {
-              "type": "array",
-              "items": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 255
-              },
-              "minItems": 16,
-              "maxItems": 16
-            },
-            "expected_revision": {
-              "type": "string",
-              "pattern": "^(0|[1-9][0-9]{0,19})$",
-              "maxLength": 20,
-              "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
-            },
-            "action": {
-              "oneOf": [
-                {
-                  "type": "object",
-                  "required": [
-                    "Issue"
-                  ],
-                  "properties": {
-                    "Issue": {
-                      "type": "object",
-                      "required": [
-                        "item",
-                        "to",
-                        "quantity"
-                      ],
-                      "properties": {
-                        "item": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 96,
-                          "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
-                        },
-                        "quantity": {
-                          "type": "string",
-                          "pattern": "^(0|[1-9][0-9]{0,19})$",
-                          "maxLength": 20,
-                          "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
-                        },
-                        "to": {
-                          "type": "array",
-                          "items": {
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 255
-                          },
-                          "minItems": 32,
-                          "maxItems": 32
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                {
-                  "type": "object",
-                  "required": [
-                    "Transfer"
-                  ],
-                  "properties": {
-                    "Transfer": {
-                      "type": "object",
-                      "required": [
-                        "item",
-                        "to",
-                        "quantity"
-                      ],
-                      "properties": {
-                        "item": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 96,
-                          "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
-                        },
-                        "quantity": {
-                          "type": "string",
-                          "pattern": "^(0|[1-9][0-9]{0,19})$",
-                          "maxLength": 20,
-                          "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
-                        },
-                        "to": {
-                          "type": "array",
-                          "items": {
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 255
-                          },
-                          "minItems": 32,
-                          "maxItems": 32
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                {
-                  "type": "object",
-                  "required": [
-                    "Reserve"
-                  ],
-                  "properties": {
-                    "Reserve": {
-                      "type": "object",
-                      "required": [
-                        "item",
-                        "quantity"
-                      ],
-                      "properties": {
-                        "item": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 96,
-                          "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
-                        },
-                        "quantity": {
-                          "type": "string",
-                          "pattern": "^(0|[1-9][0-9]{0,19})$",
-                          "maxLength": 20,
-                          "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                {
-                  "type": "object",
-                  "required": [
-                    "Release"
-                  ],
-                  "properties": {
-                    "Release": {
-                      "type": "object",
-                      "required": [
-                        "item",
-                        "quantity"
-                      ],
-                      "properties": {
-                        "item": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 96,
-                          "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
-                        },
-                        "quantity": {
-                          "type": "string",
-                          "pattern": "^(0|[1-9][0-9]{0,19})$",
-                          "maxLength": 20,
-                          "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            }
-          },
-          "additionalProperties": false
+          "$ref": "#/$defs/submission"
         }
       },
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": [
+        "LookupIntent"
+      ],
+      "properties": {
+        "LookupIntent": {
+          "$ref": "#/$defs/submission"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Read-only exact-intent recovery. LookupIntent.operation identifies the original submission. The outer frame has its own read key."
     }
   ],
   "$defs": {
@@ -528,6 +367,183 @@
           "additionalProperties": false
         }
       }
+    },
+    "submission": {
+      "type": "object",
+      "required": [
+        "operation",
+        "expected_revision",
+        "action"
+      ],
+      "properties": {
+        "operation": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "minItems": 16,
+          "maxItems": 16
+        },
+        "expected_revision": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "maxLength": 20,
+          "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
+        },
+        "action": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "Issue"
+              ],
+              "properties": {
+                "Issue": {
+                  "type": "object",
+                  "required": [
+                    "item",
+                    "to",
+                    "quantity"
+                  ],
+                  "properties": {
+                    "item": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96,
+                      "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
+                    },
+                    "quantity": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                      "maxLength": 20,
+                      "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
+                    },
+                    "to": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255
+                      },
+                      "minItems": 32,
+                      "maxItems": 32
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "Transfer"
+              ],
+              "properties": {
+                "Transfer": {
+                  "type": "object",
+                  "required": [
+                    "item",
+                    "to",
+                    "quantity"
+                  ],
+                  "properties": {
+                    "item": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96,
+                      "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
+                    },
+                    "quantity": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                      "maxLength": 20,
+                      "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
+                    },
+                    "to": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255
+                      },
+                      "minItems": 32,
+                      "maxItems": 32
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "Reserve"
+              ],
+              "properties": {
+                "Reserve": {
+                  "type": "object",
+                  "required": [
+                    "item",
+                    "quantity"
+                  ],
+                  "properties": {
+                    "item": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96,
+                      "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
+                    },
+                    "quantity": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                      "maxLength": 20,
+                      "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "Release"
+              ],
+              "properties": {
+                "Release": {
+                  "type": "object",
+                  "required": [
+                    "item",
+                    "quantity"
+                  ],
+                  "properties": {
+                    "item": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96,
+                      "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
+                    },
+                    "quantity": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                      "maxLength": 20,
+                      "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

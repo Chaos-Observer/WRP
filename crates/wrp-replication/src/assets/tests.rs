@@ -33,6 +33,52 @@ fn issue(operation: u64, revision: u64, quantity: u64) -> Proposal {
         },
     )
 }
+#[test]
+fn original_intent_reads_are_private_exact_and_stable_across_checkpoints() {
+    let mut state = AssetState::default();
+    initialize(&mut state);
+    let Proposal::Submit { intent, .. } = issue(1, 0, 4) else {
+        unreachable!()
+    };
+    assert_eq!(state.lookup_intent(actor(1), &intent), Ok(None));
+    assert!(matches!(
+        Assets::apply(&mut state, issue(1, 0, 4)),
+        Reply::Applied(_)
+    ));
+    assert!(matches!(
+        Assets::apply(&mut state, issue(2, 1, 2)),
+        Reply::Applied(_)
+    ));
+    let checkpoint = Assets::encode(&state).unwrap();
+    let state = Assets::decode_validate(&checkpoint).unwrap();
+    let original = state.lookup_intent(actor(1), &intent).unwrap().unwrap();
+    assert!(original.replayed);
+    assert_eq!(original.revision, 1);
+    assert_eq!(state.lookup_intent(actor(2), &intent), Ok(None));
+    for (revision, name, recipient, quantity) in [
+        (1, "survey-alloy", 2, 4),
+        (0, "ore", 2, 4),
+        (0, "survey-alloy", 3, 4),
+        (0, "survey-alloy", 2, 3),
+    ] {
+        let changed = Intent {
+            operation: key(1),
+            expected_revision: revision,
+            command: Command::Issue {
+                item: ItemName::new(name).unwrap(),
+                to: actor(recipient),
+                quantity,
+            },
+        };
+        assert_eq!(
+            state.lookup_intent(actor(1), &changed),
+            Err(Error::KeyConflict)
+        );
+        assert_eq!(state.lookup_intent(actor(2), &changed), Ok(None));
+    }
+    assert_eq!(Assets::encode(&state).unwrap(), checkpoint);
+}
+
 fn initialize(state: &mut AssetState) {
     assert_eq!(
         Assets::apply(

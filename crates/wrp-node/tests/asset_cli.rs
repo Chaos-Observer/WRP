@@ -25,6 +25,51 @@ fn input(request: Value) -> Value {
 fn submit(operation: u8, revision: &str, action: Value) -> Value {
     json!({"operation":vec![operation;16],"request":{"Submit":{"operation":vec![operation;16],"expected_revision":revision,"action":action}}})
 }
+fn recorded(base: &Path, id: u64, actor: u8, request: Value) -> Value {
+    let path = base.join(format!("private-asset-{actor}.sqlite"));
+    client_with(base, id, actor, request, Some(&path))
+}
+
+fn local_failure(base: &Path, id: u64, actor: u8, journal: u8, request: Value, reason: &str) {
+    let output = journal_process(base, id, actor, journal, request, false);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert!(error["error"].as_str().unwrap().contains(reason), "{error}");
+}
+
+fn journal_process(
+    base: &Path,
+    id: u64,
+    actor: u8,
+    journal: u8,
+    request: Value,
+    recovery: bool,
+) -> std::process::Output {
+    use std::{io::Write, process::Stdio};
+    let mut command = Command::new(CLIENT);
+    command
+        .arg(base.join(format!("client-{id}-{actor}.json")))
+        .arg("--journal")
+        .arg(base.join(format!("private-asset-{journal}.sqlite")));
+    if recovery {
+        command.arg("--recover-file");
+    }
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(request.to_string().as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
 fn leader(base: &Path, hosts: &BTreeMap<u64, Host>) -> u64 {
     let deadline = Instant::now() + Duration::from_secs(40);
     loop {
@@ -77,8 +122,33 @@ fn asset_processes_authenticate_ownership_preserve_supply_recover_keys_and_rejec
         client(base, first, 2, original.clone()),
         json!({"Rejected":"Forbidden"})
     );
+    // Save the first request before dialing, then exit the client. A second
+    // process may only obtain a fresh read, never another business submission.
+    let issue = original["request"].clone();
     assert_eq!(
-        client(base, first, 1, original.clone())["Applied"]["revision"],
+        recorded(base, first, 1, issue.clone())["Applied"]["revision"],
+        "1"
+    );
+    assert_eq!(
+        recorded(base, first, 1, issue.clone())["Found"]["replayed"],
+        true
+    );
+    let recover_issue = json!({"Recover":{"operation":vec![1;16]}});
+    let mut altered = issue.clone();
+    altered["Submit"]["action"]["Issue"]["to"] = json!(vec![3; 32]);
+    local_failure(base, first, 1, 1, altered.clone(), "already bound");
+    local_failure(base, first, 2, 1, recover_issue.clone(), "scope mismatch");
+    let lookup = |value: &Value| input(json!({"LookupIntent":value["Submit"]}));
+    assert_eq!(
+        client(base, first, 1, lookup(&altered)),
+        json!({"Rejected":"KeyConflict"})
+    );
+    assert_eq!(
+        client(base, first, 2, lookup(&altered)),
+        json!({"Found":null})
+    );
+    assert_eq!(
+        client(base, first, 1, lookup(&issue))["Found"]["revision"],
         "1"
     );
     assert_eq!(
@@ -109,6 +179,19 @@ fn asset_processes_authenticate_ownership_preserve_supply_recover_keys_and_rejec
     assert!(a.get("Rejected").is_some() || b.get("Rejected").is_some());
     drop(hosts.remove(&first));
     let replacement = leader(base, &hosts);
+    assert_eq!(
+        recorded(base, replacement, 1, recover_issue.clone())["Found"]["revision"],
+        "1"
+    );
+    assert_eq!(
+        recorded(
+            base,
+            replacement,
+            1,
+            json!({"Resend":{"operation":vec![1;16]}})
+        )["Found"]["revision"],
+        "1"
+    );
     assert_eq!(
         client(base, replacement, 1, original.clone())["Applied"]["replayed"],
         true
@@ -149,6 +232,18 @@ fn asset_processes_authenticate_ownership_preserve_supply_recover_keys_and_rejec
         client(base, replacement, 2, reserve.clone()),
         json!("Unavailable")
     );
+    // Lose quorum before a new client's first business send. A later query
+    // must not submit the release even though the original revision is valid.
+    let release =
+        submit(5, "3", json!({"Release":{"item":"alloy","quantity":"1"}}))["request"].clone();
+    assert_eq!(
+        recorded(base, replacement, 2, release.clone()),
+        json!("Unavailable")
+    );
+    assert_eq!(
+        recorded(base, replacement, 1, recover_issue.clone()),
+        json!("Unavailable")
+    );
     hosts.clear();
     // A changed issuer set must fail before serving or changing retained state.
     let path = base.join("member-1.json");
@@ -186,4 +281,104 @@ fn asset_processes_authenticate_ownership_preserve_supply_recover_keys_and_rejec
         client(base, restored, 1, original)["Applied"]["replayed"],
         true
     );
+    assert_eq!(
+        recorded(base, restored, 1, recover_issue)["Found"]["revision"],
+        "1"
+    );
+    let recover = json!({"Recover":{"operation":vec![5;16]}});
+    let resend = json!({"Resend":{"operation":vec![5;16]}});
+    assert_eq!(
+        recorded(base, restored, 2, recover.clone()),
+        json!({"Found":null})
+    );
+    assert_eq!(recorded(base, restored, 2, release), json!({"Found":null}));
+    assert_eq!(
+        recorded(base, restored, 2, resend.clone())["Applied"]["revision"],
+        "4"
+    );
+    assert_eq!(
+        recorded(base, restored, 2, recover)["Found"]["outcome"],
+        "Released"
+    );
+    assert_eq!(
+        recorded(base, restored, 2, resend)["Found"]["revision"],
+        "4"
+    );
+    // A file is never interpreted as a requested write. Only new, confirmed
+    // exact matches may enter the journal. A modified recipient or a future
+    // key in the file must not change balances or introduce a saved request.
+    let policy: Value = serde_json::from_slice(
+        &std::fs::read(base.join(format!("policy-{restored}.json"))).unwrap(),
+    )
+    .unwrap();
+    let file = |request: Value| {
+        json!({
+            "profile":"wrp-asset-recovery/1","actor":vec![2;32],"world":vec![9;32],"enrollment_policy":policy,"request":request
+        })
+    };
+    let read_file = |file: Value| journal_process(base, restored, 2, 2, file, true);
+    let import = |file: Value| {
+        let out = read_file(file);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let unknown = submit(6, "4", json!({"Reserve":{"item":"alloy","quantity":"2"}}));
+    assert_eq!(
+        import(file(unknown["request"].clone())),
+        json!({"Found":null})
+    );
+    local_failure(
+        base,
+        restored,
+        2,
+        2,
+        json!({"Resend":{"operation":vec![6;16]}}),
+        "no saved",
+    );
+    let changed = submit(4, "2", json!({"Reserve":{"item":"alloy","quantity":"1"}}));
+    assert_eq!(
+        import(file(changed["request"].clone())),
+        json!({"Rejected":"KeyConflict"})
+    );
+    local_failure(
+        base,
+        restored,
+        2,
+        2,
+        json!({"Recover":{"operation":vec![4;16]}}),
+        "no saved",
+    );
+    let matched =
+        file(submit(4, "2", json!({"Reserve":{"item":"alloy","quantity":"2"}}))["request"].clone());
+    for field in ["actor", "world", "enrollment_policy", "unexpected"] {
+        let mut bad = matched.clone();
+        bad[field] = json!(vec![55; 32]);
+        assert!(!read_file(bad).status.success());
+    }
+    assert!(!read_file(unknown["request"].clone()).status.success());
+    assert!(!read_file(file(json!({"Describe":{}}))).status.success());
+    assert_eq!(import(matched.clone())["Found"]["revision"], "3");
+    assert_eq!(import(matched)["Found"]["replayed"], true);
+    assert_eq!(
+        recorded(
+            base,
+            restored,
+            2,
+            json!({"Resend":{"operation":vec![4;16]}})
+        )["Found"]["revision"],
+        "3"
+    );
+    let final_balance = client(
+        base,
+        restored,
+        2,
+        input(json!({"Balance":{"item":"alloy"}})),
+    );
+    assert_eq!(final_balance["Balance"]["available"], "2");
+    assert_eq!(final_balance["Balance"]["reserved"], "1");
+    assert_eq!(final_balance["Balance"]["revision"], "4");
 }

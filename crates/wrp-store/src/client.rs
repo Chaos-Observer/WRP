@@ -171,12 +171,50 @@ impl ClientJournal {
         request: &[u8],
         decision: &[u8],
     ) -> Result<(), Error> {
+        self.store_decision(account, op, request, decision, false)
+    }
+
+    /// Import an externally prepared request only after an authenticated
+    /// exact-intent query. A crash cannot leave a resendable unconfirmed row.
+    /// The caller verifies the original scope and decision before this call.
+    pub fn import_confirmed(
+        &mut self,
+        account: AccountId,
+        op: OperationId,
+        request: &[u8],
+        decision: &[u8],
+    ) -> Result<(), Error> {
+        self.store_decision(account, op, request, decision, true)
+    }
+
+    fn store_decision(
+        &mut self,
+        account: AccountId,
+        op: OperationId,
+        request: &[u8],
+        decision: &[u8],
+        allow_import: bool,
+    ) -> Result<(), Error> {
         bounded(request)?;
         bounded(decision)?;
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let saved = load(&tx, account, op)?.ok_or_else(|| bad("missing prepared operation"))?;
+        let Some(saved) = load(&tx, account, op)? else {
+            if !allow_import {
+                return Err(bad("missing prepared operation"));
+            }
+            let n: i64 = tx.query_row("SELECT count(*) FROM outbox", [], |r| r.get(0))?;
+            if n >= MAX_ENTRIES {
+                return Err(bad("client operation capacity"));
+            }
+            tx.execute(
+                "INSERT INTO outbox (account,op,request,decision) VALUES (?1,?2,?3,?4)",
+                params![&account.0[..], &op.0[..], request, decision],
+            )?;
+            tx.commit()?;
+            return Ok(());
+        };
         if saved.request != request {
             return Err(bad("client request mismatch"));
         }

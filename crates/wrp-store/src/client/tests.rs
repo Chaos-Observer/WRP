@@ -56,6 +56,44 @@ fn same_key_is_scoped_and_confirmation_is_monotonic() {
 }
 
 #[test]
+fn imported_decisions_are_atomic_idempotent_and_cannot_overwrite_local_bindings() {
+    let dir = TestDir::new();
+    let mut db = dir.open();
+    db.db.execute_batch("CREATE TEMP TRIGGER fail_import AFTER INSERT ON outbox BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
+    assert!(db
+        .import_confirmed(A, KEY, b"original", b"receipt")
+        .is_err());
+    drop(db);
+    let mut db = dir.open();
+    assert_eq!(db.get(A, KEY).unwrap(), None);
+    assert!(db.import_confirmed(A, KEY, b"original", &[]).is_err());
+    db.import_confirmed(A, KEY, b"original", b"receipt")
+        .unwrap();
+    db.import_confirmed(A, KEY, b"original", b"receipt")
+        .unwrap();
+    assert!(!db.prepare(A, KEY, b"original").unwrap());
+    assert!(db.import_confirmed(A, KEY, b"other", b"receipt").is_err());
+    assert!(db
+        .import_confirmed(A, KEY, b"original", b"different")
+        .is_err());
+    assert!(db.prepare(B, KEY, b"pending").unwrap());
+    assert!(db.import_confirmed(B, KEY, b"other", b"receipt").is_err());
+    assert_eq!(db.get(B, KEY).unwrap().unwrap().decision, None);
+    db.import_confirmed(B, KEY, b"pending", b"other receipt")
+        .unwrap();
+    drop(db);
+    let db = dir.open();
+    assert_eq!(
+        db.get(A, KEY).unwrap().unwrap().decision.as_deref(),
+        Some(b"receipt".as_slice())
+    );
+    assert_eq!(
+        db.get(B, KEY).unwrap().unwrap().decision.as_deref(),
+        Some(b"other receipt".as_slice())
+    );
+}
+
+#[test]
 fn competing_local_process_connections_only_prepare_once() {
     let dir = TestDir::new();
     let a = dir.open();

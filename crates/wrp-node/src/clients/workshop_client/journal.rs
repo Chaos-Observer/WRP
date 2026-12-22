@@ -1,6 +1,7 @@
 //! Explicit private client journal. File bytes do not grant any remote rights.
 //! All return paths require fresh online authentication. No automatic resend.
 use super::{execute, payload, Client, Command, Input, Response, Result, PROFILE};
+use crate::clients::recorded::{self, Entry};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use wrp_core::{account::AccountId, OperationId};
@@ -37,49 +38,6 @@ pub enum Observation {
         /// Creation events from this source, not a transferable balance.
         observed: Vec<Event>,
     },
-}
-
-fn stored(
-    db: &ClientJournal,
-    account: AccountId,
-    operation: OperationId,
-    policy: [u8; 32],
-    world: [u8; 32],
-) -> Result<(Intent, Vec<u8>, bool)> {
-    let saved = db
-        .get(account, operation)?
-        .ok_or("no saved workshop request")?;
-    let input: Input = serde_json::from_slice(&saved.request)?;
-    let Command::Submit(i) = input.command else {
-        return Err("saved request must be a submission".into());
-    };
-    if i.operation != operation
-        || i.account != account
-        || i.domain.0 != world
-        || payload(policy, Command::Submit(i.clone()))? != saved.request
-    {
-        return Err("saved workshop binding mismatch".into());
-    }
-    Ok((i, saved.request, saved.decision.is_some()))
-}
-
-fn scope(client: &Client) -> Result<[u8; 32]> {
-    let policy = client
-        .replicas
-        .as_ref()
-        .ok_or("missing workshop group")?
-        .policy;
-    let actor = client.config.actor.ok_or("missing workshop actor")?;
-    let bytes = serde_json::to_vec(&(
-        "wrp-client-journal/1",
-        PROFILE,
-        client.config.world,
-        policy,
-        actor,
-        client.node,
-    ))?;
-    let digest = ring::digest::digest(&ring::digest::SHA256, &bytes);
-    Ok(digest.as_ref().try_into()?)
 }
 
 async fn sync(db: &mut ClientJournal, client: &Client, account: AccountId) -> Result<Observation> {
@@ -132,27 +90,37 @@ pub async fn execute_recorded(
         .policy;
     let actor = client.config.actor.ok_or("missing workshop actor")?;
     let world = client.config.world.0;
-    let mut db = ClientJournal::open(path, scope(client)?)?;
-    let (intent, original, send) = match body {
+    let mut db = recorded::open(client, path, PROFILE)?;
+    let (intent, entry) = match body {
         LocalCommand::Sync { account } => return sync(&mut db, client, account).await,
         LocalCommand::Submit(i) => {
             if i.domain.0 != world {
                 return Err("workshop domain mismatch".into());
             }
             let bytes = payload(policy, Command::Submit(i.clone()))?;
-            let first = db.prepare(i.account, i.operation, &bytes)?;
-            (i, bytes, first)
+            let entry = Entry::prepare(&mut db, i.account, i.operation, bytes)?;
+            (i, entry)
         }
         LocalCommand::Recover { account, operation }
         | LocalCommand::Resend { account, operation } => {
-            let (i, bytes, confirmed) = stored(&db, account, operation, policy, world)?;
-            let send = matches!(body, LocalCommand::Resend { .. }) && !confirmed;
-            (i, bytes, send)
+            let entry = Entry::load(
+                &db,
+                account,
+                operation,
+                matches!(body, LocalCommand::Resend { .. }),
+            )?;
+            let input: Input = serde_json::from_slice(entry.bytes())?;
+            let Command::Submit(i) = input.command else {
+                return Err("saved request must be a submission".into());
+            };
+            if i.operation != operation || i.account != account || i.domain.0 != world {
+                return Err("saved workshop binding mismatch".into());
+            }
+            entry.check(&payload(policy, Command::Submit(i.clone()))?)?;
+            (i, entry)
         }
     };
-    let account = intent.account;
-    let operation = intent.operation;
-    let request = if send {
+    let request = if entry.send() {
         Command::Submit(intent)
     } else {
         Command::Lookup {
@@ -166,7 +134,9 @@ pub async fn execute_recorded(
     } = &reply
     {
         let normalized = serde_json::to_vec(&(position, outcome))?;
-        db.confirm(account, operation, &original, &normalized)?;
+        entry.confirm(&mut db, &normalized)?;
+    } else if matches!(reply, Response::Unconfirmed) {
+        entry.check_absent()?;
     }
     Ok(Observation::Online(reply))
 }

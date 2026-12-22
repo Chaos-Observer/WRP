@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wrp:assets:recovery:1",
+  "title": "WRP asset operation recovery file",
+  "description": "Bounded UTF-8 JSON (8192 bytes), unique object members. Private data. Contains no credentials or endpoints. The importer MUST verify actor, world and enrollment policy against its own authenticated configuration, perform only LookupIntent with a separate read key, and import only an exact confirmed result. Field shape alone grants no authority. Decimal u64 and item byte limits are checked separately.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "profile",
+    "actor",
+    "world",
+    "enrollment_policy",
+    "request"
+  ],
+  "properties": {
+    "profile": {
+      "const": "wrp-asset-recovery/1"
+    },
+    "actor": {
+      "$ref": "#/$defs/identity"
+    },
+    "world": {
+      "$ref": "#/$defs/identity"
+    },
+    "enrollment_policy": {
+      "$ref": "#/$defs/identity"
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "Submit"
+      ],
+      "properties": {
+        "Submit": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/submission"
+            },
+            {
+              "properties": {
+                "operation": {
+                  "contains": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "$defs": {
+    "identity": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 255
+      },
+      "minItems": 32,
+      "maxItems": 32
+    },
+    "submission": {
+      "type": "object",
+      "required": [
+        "operation",
+        "expected_revision",
+        "action"
+      ],
+      "properties": {
+        "operation": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "minItems": 16,
+          "maxItems": 16
+        },
+        "expected_revision": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "maxLength": 20,
+          "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
+        },
+        "action": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "Issue"
+              ],
+              "properties": {
+                "Issue": {
+                  "type": "object",
+                  "required": [
+                    "item",
+                    "to",
+                    "quantity"
+                  ],
+                  "properties": {
+                    "item": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96,
+                      "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
+                    },
+                    "quantity": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                      "maxLength": 20,
+                      "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
+                    },
+                    "to": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255
+                      },
+                      "minItems": 32,
+                      "maxItems": 32
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "Transfer"
+              ],
+              "properties": {
+                "Transfer": {
+                  "type": "object",
+                  "required": [
+                    "item",
+                    "to",
+                    "quantity"
+                  ],
+                  "properties": {
+                    "item": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96,
+                      "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
+                    },
+                    "quantity": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                      "maxLength": 20,
+                      "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
+                    },
+                    "to": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255
+                      },
+                      "minItems": 32,
+                      "maxItems": 32
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "Reserve"
+              ],
+              "properties": {
+                "Reserve": {
+                  "type": "object",
+                  "required": [
+                    "item",
+                    "quantity"
+                  ],
+                  "properties": {
+                    "item": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96,
+                      "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
+                    },
+                    "quantity": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                      "maxLength": 20,
+                      "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "Release"
+              ],
+              "properties": {
+                "Release": {
+                  "type": "object",
+                  "required": [
+                    "item",
+                    "quantity"
+                  ],
+                  "properties": {
+                    "item": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96,
+                      "description": "Runtime and conformance validator enforce at most 96 UTF-8 bytes and reject Unicode control characters."
+                    },
+                    "quantity": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                      "maxLength": 20,
+                      "description": "Canonical unsigned decimal string. Runtime and conformance validator must also reject values greater than 18446744073709551615."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

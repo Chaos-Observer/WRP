@@ -107,6 +107,23 @@ impl AssetState {
             .filter(|(owner, _)| *owner == actor)
             .map(|(_, decision)| decision.clone())
     }
+    /// A read barrier is required at the service boundary. Hide other actors'
+    /// keys even when the caller guesses an exact intent or changes its fields.
+    pub fn lookup_intent(
+        &self,
+        actor: IdentityId,
+        intent: &Intent,
+    ) -> Result<Option<Decision>, Error> {
+        if self
+            .accepted
+            .get(&intent.operation)
+            .is_none_or(|(owner, _)| *owner != actor)
+        {
+            return Ok(None);
+        }
+        self.ledger.lookup_intent(intent).map_err(Into::into)
+    }
+
     fn initialize(&mut self, mut issuers: Vec<IdentityId>) -> Result<bool, Error> {
         if issuers.is_empty() || issuers.len() > MAX_ISSUERS {
             return Err(Error::InvalidIssuers);

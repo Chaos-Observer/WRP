@@ -1,24 +1,21 @@
 //! Authenticated, portal-independent asset access for trusted static CFT groups.
 //! Actor and issuer authority come from operator enrollment, never request fields.
 use crate::{
-    config::{self, Client, ClientTarget},
     replicated_world::{ReplicatedHost, WORK_TIMEOUT},
     Result,
 };
 use openraft::raft::ReadPolicy;
 use serde::{Deserialize, Serialize};
-use std::{path::Path, time::Duration};
-use tokio::{task::JoinSet, time::timeout};
+use std::time::Duration;
+use tokio::time::timeout;
 use wrp_core::{Command, IdentityId, Intent, ItemName, OperationId};
-use wrp_protocol::{Frame, FrameHeader, MessageKind, NodeId, ProtocolVersion, WorldId};
+use wrp_protocol::{Frame, MessageKind, WorldId};
 use wrp_replication::assets::{Assets, Error, Proposal, Reply as Decision};
-use wrp_transport_quic::{connect, receive_request, request, respond, PeerPins};
+use wrp_transport_quic::{receive_request, respond};
 pub const PROFILE: &str = "assets-raft-host/1";
 pub const MAX_REQUEST_BYTES: usize = 8192;
-pub fn open_client(path: &Path) -> Result<Client> {
-    config::open_service_client(path, PROFILE)
-}
-fn decimal(value: &str) -> Result<u64> {
+pub use crate::clients::asset_client::{execute, open_client};
+pub(crate) fn decimal(value: &str) -> Result<u64> {
     if value.is_empty()
         || value.len() > 20
         || (value.len() > 1 && value.starts_with('0'))
@@ -51,7 +48,7 @@ pub enum Action {
     },
 }
 impl Action {
-    fn command(self, actor: IdentityId) -> Result<Command> {
+    pub(crate) fn command(self, actor: IdentityId) -> Result<Command> {
         Ok(match self {
             Self::Issue { item, to, quantity } => Command::Issue {
                 item,
@@ -92,6 +89,12 @@ pub enum Request {
     },
     Lookup {
         operation: OperationId,
+    },
+    /// Exact recovery extension. The outer frame has its own read key.
+    LookupIntent {
+        operation: OperationId,
+        expected_revision: String,
+        action: Action,
     },
     Submit {
         operation: OperationId,
@@ -189,6 +192,15 @@ pub enum Reply {
     Invalid,
     Unavailable,
 }
+impl Reply {
+    pub(crate) fn kind(&self) -> MessageKind {
+        match self {
+            Self::Rejected(_) | Self::Invalid | Self::Unavailable => MessageKind::Error,
+            _ => MessageKind::Decision,
+        }
+    }
+}
+
 impl ReplicatedHost<Assets> {
     pub async fn serve_once(&self, connection: &quinn::Connection) -> Result<()> {
         let peer = self.pins.verify(connection)?;
@@ -203,14 +215,7 @@ impl ReplicatedHost<Assets> {
         let mut header = frame.header;
         header.sender = self.node_id;
         header.hop = 0;
-        header.kind = if matches!(
-            reply,
-            Reply::Rejected(_) | Reply::Invalid | Reply::Unavailable
-        ) {
-            MessageKind::Error
-        } else {
-            MessageKind::Decision
-        };
+        header.kind = reply.kind();
         respond(send, &Frame::new(header, serde_json::to_vec(&reply)?)?).await
     }
     async fn handle_assets(&self, actor: IdentityId, frame: &Frame) -> Reply {
@@ -294,6 +299,26 @@ impl ReplicatedHost<Assets> {
                     Request::Lookup { operation } => {
                         Reply::Found(state.lookup(actor, operation).map(Into::into))
                     }
+                    Request::LookupIntent {
+                        operation,
+                        expected_revision,
+                        action,
+                    } => {
+                        let (Ok(expected_revision), Ok(command)) =
+                            (decimal(&expected_revision), action.command(actor))
+                        else {
+                            return Reply::Invalid;
+                        };
+                        let intent = Intent {
+                            operation,
+                            expected_revision,
+                            command,
+                        };
+                        match state.lookup_intent(actor, &intent) {
+                            Ok(decision) => Reply::Found(decision.map(Into::into)),
+                            Err(error) => Reply::Rejected(error.into()),
+                        }
+                    }
                     _ => Reply::Invalid,
                 }
             }
@@ -329,124 +354,12 @@ impl ReplicatedHost<Assets> {
         }
     }
 }
-struct Channel {
-    connection: quinn::Connection,
-    pins: PeerPins,
-}
-impl Drop for Channel {
-    fn drop(&mut self) {
-        self.connection.close(0_u32.into(), b"asset request ended");
-    }
-}
-#[derive(Clone)]
-struct Probe {
-    endpoint: quinn::Endpoint,
-    sender: NodeId,
-    world: WorldId,
-    actor: IdentityId,
-    operation: OperationId,
-    policy: [u8; 32],
-}
-impl Probe {
-    async fn call(&self, channel: &Channel, body: &Request) -> Result<Reply> {
-        let frame = Frame::new(
-            FrameHeader {
-                protocol: ProtocolVersion::CURRENT,
-                kind: MessageKind::Intent,
-                request: self.operation,
-                sender: self.sender,
-                world: self.world,
-                hop: 0,
-                ttl_seconds: 5,
-            },
-            serde_json::to_vec(body)?,
-        )?;
-        let response = request(&channel.connection, &channel.pins, &frame).await?;
-        Ok(serde_json::from_slice(&response.payload)?)
-    }
-    async fn open(&self, target: ClientTarget) -> Result<(Channel, Reply)> {
-        let connection = connect(
-            &self.endpoint,
-            target.address,
-            &target.server_name,
-            &target.pins,
-        )
-        .await?;
-        let channel = Channel {
-            connection,
-            pins: target.pins,
-        };
-        let description = self.call(&channel, &Request::Describe).await?;
-        if !matches!(&description, Reply::Description(d) if d.host_profile==PROFILE && d.world==self.world && d.actor==self.actor &&
-            d.enrollment_policy==self.policy && d.read_policy=="quorum-read-index" && d.maximum_encoded_state_bytes==wrp_replication::assets::MAX_ASSET_STATE_BYTES && d.maximum_accepted_operations==wrp_replication::assets::MAX_ASSET_OPERATIONS)
-        {
-            return Err("asset enrollment mismatch".into());
-        }
-        if !matches!(
-            self.call(
-                &channel,
-                &Request::Lookup {
-                    operation: OperationId([0; 16])
-                }
-            )
-            .await?,
-            Reply::Found(_)
-        ) {
-            return Err("no asset quorum read".into());
-        }
-        Ok((channel, description))
-    }
-}
-pub async fn execute(client: &Client, operation: OperationId, body: &Request) -> Result<Reply> {
-    let group = client
-        .replicas
-        .as_ref()
-        .ok_or("asset route requires explicit replica group")?;
-    if matches!(body, Request::Submit { operation: key, .. } if *key!=operation) {
-        return Err("asset operation mismatch".into());
-    }
-    let probe = Probe {
-        endpoint: client.endpoint.clone(),
-        sender: client.node,
-        world: client.config.world,
-        actor: client.config.actor.ok_or("asset route requires actor")?,
-        operation,
-        policy: group.policy,
-    };
-    timeout(Duration::from_secs(12), async {
-        let mut tasks = JoinSet::new();
-        for target in &group.targets {
-            let mut probe = probe.clone();
-            probe.endpoint = client.endpoint_for(target.address)?.clone();
-            let target = target.clone();
-            let delay = client.probe_delay(target.address);
-            tasks.spawn(async move {
-                tokio::time::sleep(delay).await;
-                timeout(Duration::from_secs(4), probe.open(target)).await
-            });
-        }
-        let mut found = None;
-        while let Some(reply) = tasks.join_next().await {
-            if let Ok(Ok(Ok(selected))) = reply {
-                found = Some(selected);
-                break;
-            }
-        }
-        tasks.shutdown().await;
-        let (channel, description) =
-            found.ok_or("no enrolled asset replica provided a matching quorum read")?;
-        if matches!(body, Request::Describe) {
-            return Ok(description);
-        }
-        probe.call(&channel, body).await
-    })
-    .await
-    .map_err(|_| "asset request timed out")?
-}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::Value;
+    use wrp_protocol::{FrameHeader, NodeId, ProtocolVersion};
 
     /// Uses the public decoder and the same bounded integer / command conversion
     /// called by handle_assets. This helper is not an authorization simulator.
@@ -481,13 +394,19 @@ mod tests {
         )?;
         // Request serialization is part of the shared public JSON contract.
         assert_eq!(serde_json::to_value(&body)?, vector["request"]);
+        let write = matches!(&body, Request::Submit { .. });
         if let Request::Submit {
+            operation,
+            expected_revision,
+            action,
+        }
+        | Request::LookupIntent {
             operation,
             expected_revision,
             action,
         } = body
         {
-            if operation != frame.header.request {
+            if write && operation != frame.header.request {
                 return Err("asset operation mismatch".into());
             }
             decimal(&expected_revision)?;

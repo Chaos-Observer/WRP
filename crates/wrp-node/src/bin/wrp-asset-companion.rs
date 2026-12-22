@@ -14,7 +14,7 @@ async fn main() {
 async fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && args[0] == "--help" {
-        println!("wrp-assets-companion CLIENT_CONFIG.json EXACT_ALLOWED_WEB_ORIGIN\nBinds loopback on an ephemeral port. The readiness capability is private, expires after 30 minutes and must not be captured in logs.");
+        println!("wrp-asset-companion CLIENT_CONFIG.json EXACT_ALLOWED_WEB_ORIGIN\nBinds loopback on an ephemeral port. The readiness capability is private, expires after 30 minutes and must not be captured in logs.");
         return Ok(());
     }
     if args.len() != 2 {
