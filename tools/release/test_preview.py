@@ -12,7 +12,8 @@ from unittest import mock
 from zipfile import ZipFile
 
 from catalog import audit, compare_pair
-from check_preview import BASIC, check, safe_name, validate_web
+from check_preview import BASIC, SUITE_PAGES, TRIAL_PROFILES, check, safe_name, validate_web
+from preview_ci import parse_tag, VERSION
 from preview import build_paths, check_build_paths, pack, prepare_variant, remap_flags, variants
 
 
@@ -39,6 +40,21 @@ class PackageTests(unittest.TestCase):
         else:
             with ZipFile(self.zip_path) as f:
                 f.extractall(self.bundle)
+
+    def test_preview_requires_an_annotated_tag_matching_branch_head_and_one_portal_commit(self):
+        core, portal = "a"*40, "b"*40
+        name = "wrp-preview-v" + VERSION
+        headers = f"object {core}\ntype commit\ntag {name}\ntagger Fixture <local@example.test> 0 +0000"
+        body = "WRP-Platform " + portal
+        tag = headers + "\n\n" + body + "\n"
+        self.assertEqual(parse_tag(name, tag, core, core), portal)
+        for args in [(name, tag, core, portal), (name, tag, portal, portal),
+                     (name + "0", tag, core, core), (name, body, core, core),
+                     (name, tag.replace("type commit", "type tag"), core, core),
+                     (name, tag.replace(portal, "main"), core, core),
+                     (name, tag + body, core, core), (name, tag.replace(name, "other"), core, core)]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                parse_tag(*args)
 
     def test_cargo_flags_keep_arguments_and_remap_more_specific_prefixes_last(self):
         folder = self.root / "build with spaces"
@@ -161,6 +177,72 @@ class PackageTests(unittest.TestCase):
         target.write_text(json.dumps(manifest), encoding="ascii")
         with self.assertRaises(ValueError):
             validate_web(paths, "a"*40)
+
+    def test_suite_manifest_needs_all_routes_programs_and_windows_launcher(self):
+        folder = self.root / "site"
+        folder.mkdir()
+        web = {}
+        manifest = {"schema": "wrp-static-web-release/1", "signed": False, "version": "0.1.0-alpha.4",
+                    "sources": {"WRP": self.info["revision"], "WRP-Platform": "b"*40},
+                    "sourceState": {"WRP": "clean", "WRP-Platform": "clean"},
+                    "trialProfiles": TRIAL_PROFILES, "files": []}
+        for name in sorted(SUITE_PAGES | {"index.html", "404.html", "sbom.cdx.json", "THIRD-PARTY-NOTICES.txt"}):
+            data = name.encode()
+            path = folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            web[name] = path
+            manifest["files"].append({"path": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+        target = folder / "release-manifest.json"
+        web[target.name] = target
+        target.write_text(json.dumps(manifest), "ascii")
+        info = validate_web(web, self.info["revision"])
+        self.assertEqual(info["trial_profiles"], TRIAL_PROFILES)
+        manifest["trialProfiles"] = ["wrp-local-suite/2"]
+        target.write_text(json.dumps(manifest), "ascii")
+        with self.assertRaises(ValueError):
+            validate_web(web, self.info["revision"])
+        manifest["trialProfiles"] = TRIAL_PROFILES
+        target.write_text(json.dumps(manifest), "ascii")
+        files = {p.relative_to(self.bundle).as_posix(): p.read_bytes()
+                 for p in self.bundle.rglob("*") if p.is_file() and p.name not in ("preview.json", "SHA256SUMS.txt")}
+        website = {"web/" + name: p.read_bytes() for name, p in web.items()}
+        planned = variants(self.root, self.info["version"], self.info["target"], folder, False)
+        config = dict(self.info, web=info)
+        services = ("world", "alpine", "account", "asset", "social")
+        config["programs"] = sorted(["wrp-trial", *(f"wrp-{s}-{r}" for s in services for r in ("client", "replica"))])
+        files.update({"bin/" + name + ".exe": b"never execute" for name in config["programs"]})
+        with mock.patch("preview.host_target", return_value=None):
+            _, archive, result = prepare_variant(self.root, planned[0][1], datetime(2026, 1, 1), files, config, website)
+        self.assertEqual(result["programs"], 11)
+        with ZipFile(archive) as zipped:
+            self.assertIn(b"-Mode Suite", zipped.read("Suite.cmd"))
+        # Use both supported Windows engines when present. No synthetic program may execute.
+        for shell in ("pwsh", "powershell"):
+            if not shutil.which(shell):
+                continue
+            args = [shell, "-NoProfile", "-File", str(Path(__file__).with_name("verify_pilot_release.ps1")),
+                    "-ReleaseDirectory", str(self.root / "verify-web")]
+            result = subprocess.run(args, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            missing = self.root / ("missing-" + shell)
+            missing.mkdir()
+            incomplete = dict(files, **website, **{"Play.cmd": b"invalid", "Suite.cmd": b"invalid"})
+            del incomplete["bin/wrp-social-client.exe"]
+            config_bad = dict(config, programs=[n for n in config["programs"] if n != "wrp-social-client"])
+            with ZipFile(archive) as zipped:
+                incomplete["Verify.ps1"] = zipped.read("Verify.ps1")
+            sample = missing.with_suffix(".zip")
+            pack(incomplete, config_bad, datetime(2026, 1, 1), sample)
+            with ZipFile(sample) as zipped:
+                zipped.extractall(missing)
+            with self.assertRaisesRegex(ValueError, "missing suite programs"):
+                check(missing)
+            result = subprocess.run([*args[:-1], str(missing)], capture_output=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+        (self.root / "verify-web/Suite.cmd").unlink()
+        with self.assertRaisesRegex(ValueError, "file set mismatch"):
+            check(self.root / "verify-web")
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell Core not installed")
     def test_powershell_inventory_and_failure_exit(self):

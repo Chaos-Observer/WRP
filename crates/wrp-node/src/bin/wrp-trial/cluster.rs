@@ -1,4 +1,5 @@
-//! Ephemeral enrollment for three independent fixed-membership world processes.
+//! Ephemeral enrollment for one independent fixed-membership service group.
+use crate::service::{self, identity, Service};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -19,6 +20,8 @@ const DEADLINE: Duration = Duration::from_secs(18);
 const MEMBER_COUNT: u8 = 3;
 
 pub struct Cluster {
+    service: Service,
+    race: bool,
     folder: PathBuf,
     programs: PathBuf,
     bind: SocketAddr,
@@ -26,16 +29,6 @@ pub struct Cluster {
     processes: BTreeMap<u8, Child>,
     endpoints: BTreeMap<u8, SocketAddr>,
     enrollment: Option<[u8; 32]>,
-}
-
-fn identity(dir: &Path, name: &str) -> Result<()> {
-    let material = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])?;
-    fs::write(dir.join(format!("{name}.cert.der")), material.cert.der())?;
-    fs::write(
-        dir.join(format!("{name}.key.der")),
-        material.key_pair.serialize_der(),
-    )?;
-    Ok(())
 }
 
 pub fn choose_interface(ip: Option<IpAddr>) -> Result<SocketAddr> {
@@ -53,7 +46,10 @@ pub fn choose_interface(ip: Option<IpAddr>) -> Result<SocketAddr> {
 }
 
 impl Cluster {
-    pub fn prepare(folder: &Path, bind: SocketAddr) -> Result<Self> {
+    pub fn prepare(folder: &Path, bind: SocketAddr, service: Service, race: bool) -> Result<Self> {
+        if race && service != Service::Helios {
+            return Err("unexpected_race_service".into());
+        }
         if !bind.ip().is_loopback() || bind.port() != 0 {
             return Err("loopback_required".into());
         }
@@ -61,25 +57,34 @@ impl Cluster {
         getrandom::getrandom(&mut world).map_err(|_| "randomness_unavailable")?;
         let mut reservations = Vec::new();
         let mut members = Vec::new();
-        let mut clients = Vec::new();
+        let mut common = service.configure(folder, world)?;
+        if race {
+            identity(folder, "user-3")?;
+            common["clients"]
+                .as_array_mut()
+                .ok_or("missing_clients")?
+                .push(json!({"certificate":"user-3.cert.der","actor":vec![3;32]}));
+        }
         for id in 1..=MEMBER_COUNT {
             let socket = UdpSocket::bind(bind)?;
             identity(folder, &format!("voter-{id}"))?;
-            identity(folder, &format!("user-{id}"))?;
             members.push(json!({
                 "id":id, "certificate":format!("voter-{id}.cert.der"),
                 "address":socket.local_addr()?, "server_name":"localhost"
             }));
-            clients.push(json!({"certificate":format!("user-{id}.cert.der"),"actor":vec![id;32]}));
             reservations.push(socket);
         }
         for id in 1..=MEMBER_COUNT {
-            let config = json!({
-                "member":id,"world":world,"replica_bind":members[usize::from(id-1)]["address"],
+            let mut config = json!({
+                "member":id,"replica_bind":members[usize::from(id-1)]["address"],
                 "client_bind":bind,"database":format!("member-{id}.sqlite"),
                 "certificate":format!("voter-{id}.cert.der"),"private_key":format!("voter-{id}.key.der"),
-                "members":members,"clients":clients
+                "members":members
             });
+            config
+                .as_object_mut()
+                .ok_or("invalid_config")?
+                .extend(common.as_object().ok_or("invalid_service")?.clone());
             fs::write(
                 folder.join(format!("member-{id}.json")),
                 serde_json::to_vec(&config)?,
@@ -90,6 +95,8 @@ impl Cluster {
             .ok_or("missing_binary_folder")?
             .to_owned();
         Ok(Self {
+            service,
+            race,
             folder: folder.to_owned(),
             programs,
             bind,
@@ -107,6 +114,7 @@ impl Cluster {
         let mut command = Command::new(path);
         command
             .current_dir(&self.folder)
+            .env("TOKIO_WORKER_THREADS", "2")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -120,7 +128,7 @@ impl Cluster {
         }
         self.endpoints.clear();
         for id in [2, 3, 1] {
-            let mut command = self.program("wrp-world-replica");
+            let mut command = self.program(&format!("wrp-{}-replica", self.service.program()));
             command.arg(format!("member-{id}.json"));
             if initialize && id == 1 {
                 command.arg("--initialize");
@@ -137,9 +145,10 @@ impl Cluster {
             let ready: Value = serde_json::from_str(&line)?;
             let address: SocketAddr = serde_json::from_value(ready["client_address"].clone())?;
             let policy: [u8; 32] = serde_json::from_value(ready["enrollment_policy"].clone())?;
-            if ready["readiness"] != "listeners_bound"
-                || ready["profile"] != wrp_node::replicated_world::PROFILE
-                || ready["replica_profile"] != wrp_replication::quic::PROFILE
+            if ready["ready"] != true
+                || ready["readiness"] != "listeners_bound"
+                || ready["profile"] != self.service.profiles().0
+                || ready["replica_profile"] != self.service.profiles().1
                 || ready["member"] != id
                 || self.enrollment.is_some_and(|expected| expected != policy)
                 || address.ip() != self.bind.ip()
@@ -149,6 +158,9 @@ impl Cluster {
             }
             self.enrollment = Some(policy);
             self.endpoints.insert(id, address);
+            if !self.race {
+                continue;
+            }
             for actor in 1..=MEMBER_COUNT {
                 let config = self.client_config(id, actor)?;
                 fs::write(
@@ -187,15 +199,27 @@ impl Cluster {
             "enrollment_policy":self.enrollment.ok_or("no_enrollment")?,
             "alternates":alternates
         });
+        if self.service != Service::Helios {
+            config["replica_group"]["host_profile"] = json!(self.service.profiles().0);
+        }
         let path = self.folder.join(format!("companion-{actor}.json"));
         fs::write(&path, serde_json::to_vec(&config)?)?;
         Ok(path)
     }
 
     pub async fn request(&self, id: u8, actor: u8, input: &Value) -> Result<Value> {
+        let path = self.folder.join(format!("client-{id}-{actor}.json"));
+        self.run_client(&path, input).await
+    }
+
+    pub fn service(&self) -> Service {
+        self.service
+    }
+
+    async fn run_client(&self, path: &Path, input: &Value) -> Result<Value> {
         let mut child = self
-            .program("wrp-world-client")
-            .arg(format!("client-{id}-{actor}.json"))
+            .program(&format!("wrp-{}-client", self.service.program()))
+            .arg(path)
             .spawn()?;
         let mut stdin = child.stdin.take().ok_or("client_stdin")?;
         stdin.write_all(&serde_json::to_vec(input)?).await?;
@@ -205,6 +229,42 @@ impl Cluster {
             return Err("client_unavailable".into());
         }
         Ok(serde_json::from_slice(&output.stdout)?)
+    }
+
+    pub async fn prepare_sessions(&self) -> Result<[PathBuf; 2]> {
+        let configs = [self.companion_config(1, 1)?, self.companion_config(1, 2)?];
+        let wait = async {
+            let probe = self.service.probe();
+            loop {
+                if let Ok(reply) = self.run_client(&configs[0], &probe).await {
+                    if self.service.ready(&reply) {
+                        break;
+                    }
+                }
+                sleep(Duration::from_millis(250)).await;
+            }
+        };
+        timeout(Duration::from_secs(45), wait)
+            .await
+            .map_err(|_| "quorum_read_timeout")?;
+        if self.service == Service::Pelagos {
+            for (index, config) in configs.iter().enumerate() {
+                let actor = index as u8 + 1;
+                let mut controller: Value = serde_json::from_slice(&fs::read(config)?)?;
+                controller["certificate"] = json!(format!("user-{actor}-controller.cert.der"));
+                controller["private_key"] = json!(format!("user-{actor}-controller.key.der"));
+                let path = self.folder.join(format!("controller-{actor}.json"));
+                fs::write(&path, serde_json::to_vec(&controller)?)?;
+                let grant = service::enroll_device(&self.folder, actor)?;
+                let reply = self.run_client(&path, &grant).await?;
+                if reply["Decision"]["Controlled"]["outcome"] != "DeviceAdded"
+                    || !self.run_client(config, &json!("Snapshot")).await?["Snapshot"].is_object()
+                {
+                    return Err("device_enrollment_failed".into());
+                }
+            }
+        }
+        Ok(configs)
     }
 
     pub async fn snapshot(&self, id: u8) -> Result<Value> {
@@ -239,8 +299,14 @@ impl Cluster {
 
     pub async fn stop(&mut self) -> Result<()> {
         let mut failed = false;
-        for (_, mut child) in std::mem::take(&mut self.processes) {
-            if child.kill().await.is_err() {
+        let mut children = std::mem::take(&mut self.processes);
+        for child in children.values_mut() {
+            drop(child.stdin.take());
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        for child in children.values_mut() {
+            let stopped = tokio::time::timeout_at(deadline, child.wait()).await;
+            if !matches!(stopped, Ok(Ok(_))) && child.kill().await.is_err() {
                 failed = true;
             }
         }

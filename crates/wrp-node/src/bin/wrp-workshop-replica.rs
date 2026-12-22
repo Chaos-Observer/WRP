@@ -12,12 +12,10 @@ async fn main() {
 async fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && args[0] == "--help" {
-        println!("wrp-workshop-replica CONFIG.json [--initialize]\nTrusted static voters, crash-fault consensus. Initialize once on the lowest member only. Normal restarts omit the flag. Listener readiness does not assert quorum readiness. Use wrp-workshop-client on the leader's client listener. Stop with Ctrl+C.");
+        println!("wrp-workshop-replica CONFIG.json [--initialize] [--supervised]\nWith --supervised, EOF on the parent pipe also stops the replica.\nTrusted static voters, crash-fault consensus. Initialize once on the lowest member only. Normal restarts omit the flag. Listener readiness does not assert quorum readiness. Use wrp-workshop-client on the leader's client listener. Stop with Ctrl+C.");
         return Ok(());
     }
-    if args.is_empty() || args.len() > 2 || (args.len() == 2 && args[1] != "--initialize") {
-        return Err("expected CONFIG.json and optional --initialize".into());
-    }
+    let (initialize, supervised) = wrp_node::replica_runtime::launch_options(&args)?;
     let running = replicated_world::open_workshop(Path::new(&args[0])).await?;
-    wrp_node::replica_runtime::serve(running, args.len() == 2).await
+    wrp_node::replica_runtime::serve_managed(running, initialize, supervised).await
 }

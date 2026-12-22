@@ -10,7 +10,7 @@ The official web portal is [`WRP-Platform`](https://github.com/Chaos-Observer/WR
 
 ## Try a world
 
-**Using a verified preview ZIP** · Extract it to a new folder. On Windows, run `Check.cmd` to exercise three native replicas or `Play.cmd` in the combined build to open a two-player session. On Linux, run `./bin/wrp-trial check` or `./bin/wrp-trial play`. Open the printed loopback URL in two tabs and choose a different pilot in each. Press Enter in the terminal to end the session. All identities are disposable. Read the [tester guide](tools/release/preview-readme.md) before running an unsigned build.
+**Using a verified preview ZIP** · Extract it to a new folder. Run `Check.cmd` for a crash recovery exercise. In a combined build, choose `Play.cmd` for Helios or `Suite.cmd` for three worlds, inventory and social messaging across five concurrent replica groups. On Linux use `./bin/wrp-trial check`, `play` or `suite`. Open the printed loopback URL in two tabs and choose a different pilot in each. Press Enter in the terminal to end the session. All identities are disposable. Read the [tester guide](tools/release/preview-readme.md) before running an unsigned build.
 
 **Building from source** · With Rust 1.89.0, run these commands in this repository. The client and all three voters run as independent processes on one machine. No portal, SSH access or local network configuration is needed.
 

@@ -30,6 +30,14 @@ Accounts, assets, social messages, AI delegations and worlds are separate author
 
 The portal can render bundled content and offline evidence without a node. When connected, it talks to a user-owned companion over an explicit browser boundary. Closing the portal must not delete an operation, revoke an account or prevent an independent client from recovering the authoritative result.
 
+## Local integration boundary
+
+The optional five-service launcher runs independent three-voter groups for Helios, Alpine, Pelagos accounts, experimental assets and social delivery. Two synthetic actors keep the same actor numbers across the groups. Each group creates fresh device credentials and a separate enrollment policy. Reusing an actor number confers no cross-domain authority. The account controller grants only the Pelagos survey capability. The first asset client alone may issue experimental items. The social client only handles synthetic test envelopes.
+
+Each service must demonstrate a successful quorum read before the launcher exposes any session. Each browser request selects one service and one actor on the exact local site origin. Domain-specific clients verify the returned actor. Closing the portal leaves all five groups running until the launcher stops. Loss of the parent pipe stops supervised voters. A separate owner removes its own disposable directory. A power failure or terminating the whole process tree can still leave temporary files.
+
+Acceptance includes two independently selected actors, conserved transfers, consent before delivery, account-bound survey recovery after switching pages, and teardown after abrupt launcher exit. This exercise has one machine and one operator. Physical placement, Internet routing and operator independence require separate evidence.
+
 ## Evolution
 
 Wire profiles are versioned. A compatible extension preserves canonical encoding, error semantics and idempotency. A breaking change receives a new profile identifier, migration rule and conformance vectors. Product experiences can evolve faster than the protocol as long as they do not change an authority or silently weaken a safety invariant.

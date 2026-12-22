@@ -45,7 +45,48 @@ impl Bootstrapped for WorkshopApplication {
     }
 }
 
+/// Keep the original standalone command line and allow an explicit parent EOF signal.
+pub fn launch_options(args: &[std::ffi::OsString]) -> Result<(bool, bool)> {
+    let supervised = args.last().is_some_and(|arg| arg == "--supervised");
+    let args = &args[..args.len() - usize::from(supervised)];
+    if !(1..=2).contains(&args.len())
+        || args[0].is_empty()
+        || args[0].to_string_lossy().starts_with("--")
+        || (args.len() == 2 && args[1] != "--initialize")
+    {
+        return Err("expected CONFIG.json [--initialize] [--supervised]".into());
+    }
+    Ok((args.len() == 2, supervised))
+}
+
+/// The parent owns the pipe's sole writer. Never block Tokio shutdown on stdin.
+pub async fn stop_signal(supervised: bool) -> std::io::Result<()> {
+    if !supervised {
+        return tokio::signal::ctrl_c().await;
+    }
+    let (notify, eof) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("wrp-parent".into())
+        .spawn(move || {
+            use std::io::Read;
+            let _ = std::io::stdin().read(&mut [0_u8]);
+            let _ = notify.send(());
+        })?;
+    tokio::select! {
+        _ = eof => Ok(()),
+        signal = tokio::signal::ctrl_c() => signal,
+    }
+}
+
 pub async fn serve<A: Bootstrapped>(running: Running<A>, initialize: bool) -> Result<()> {
+    serve_managed(running, initialize, false).await
+}
+
+pub async fn serve_managed<A: Bootstrapped>(
+    running: Running<A>,
+    initialize: bool,
+    supervised: bool,
+) -> Result<()> {
     let raft = running.host.raft.clone();
     if initialize {
         if running.members.keys().next() != Some(&running.member) {
@@ -69,7 +110,7 @@ pub async fn serve<A: Bootstrapped>(running: Running<A>, initialize: bool) -> Re
     );
     let admission = Arc::new(Semaphore::new(16));
     let mut requests = JoinSet::new();
-    let stopping = tokio::signal::ctrl_c();
+    let stopping = stop_signal(supervised);
     tokio::pin!(stopping);
     let mut replica_joined = false;
     let mut bootstrap_joined = false;
@@ -117,4 +158,39 @@ pub async fn serve<A: Bootstrapped>(running: Running<A>, initialize: bool) -> Re
     }
     timeout(Duration::from_secs(5), raft.shutdown()).await??;
     result
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::launch_options;
+    use std::ffi::OsString;
+
+    #[test]
+    fn supervision_is_explicit_and_never_implies_reinitialization() {
+        let parse = |line: &str| {
+            launch_options(
+                &line
+                    .split_whitespace()
+                    .map(OsString::from)
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(parse("node.json").unwrap(), (false, false));
+        assert_eq!(parse("node.json --initialize").unwrap(), (true, false));
+        assert_eq!(parse("node.json --supervised").unwrap(), (false, true));
+        assert_eq!(
+            parse("node.json --initialize --supervised").unwrap(),
+            (true, true)
+        );
+        for invalid in [
+            "",
+            "--initialize",
+            "--supervised",
+            "node.json --unknown",
+            "node.json --supervised --initialize",
+            "node.json --supervised --supervised",
+        ] {
+            assert!(parse(invalid).is_err());
+        }
+    }
 }

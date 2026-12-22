@@ -1,0 +1,251 @@
+name: Publish a controlled WRP preview
+
+on:
+  push:
+    tags: ['wrp-preview-v0.*-alpha.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wrp-preview-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    if: github.repository == 'Chaos-Observer/WRP' && github.event.created && !github.event.deleted && !github.event.forced
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      portal: ${{ steps.tag.outputs.portal }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: tag
+        name: Check annotated version tag and alpha branch tip
+        run: python3 -B tools/release/preview_ci.py tag
+
+  tests:
+    needs: tag
+    uses: ./.github/workflows/verify.yml
+
+  site:
+    needs: [tag, tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      WRP_CORE_SOURCE_REVISION: ${{ github.sha }}
+      WRP_PLATFORM_SOURCE_REVISION: ${{ needs.tag.outputs.portal }}
+      WRP_REQUIRE_CLEAN: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: WRP
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: Chaos-Observer/WRP-Platform
+          ref: ${{ needs.tag.outputs.portal }}
+          path: WRP-Platform
+          persist-credentials: false
+      - name: Check the portal integration pin before installing packages
+        working-directory: WRP-Platform
+        run: |
+          test "$(git rev-parse HEAD)" = "$WRP_PLATFORM_SOURCE_REVISION"
+          grep -Fxq "          ref: $WRP_CORE_SOURCE_REVISION" .github/workflows/verify-release.yml
+          grep -Fxq "          WRP_CORE_SOURCE_REVISION: $WRP_CORE_SOURCE_REVISION" .github/workflows/verify-release.yml
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
+        with:
+          package_json_file: WRP-Platform/package.json
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Build one audited portal archive for every target
+        working-directory: WRP-Platform
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm check
+          pnpm release:archive
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: kit-site
+          path: WRP-Platform/artifacts/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    needs: [tag, site]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      PORTAL_REVISION: ${{ needs.tag.outputs.portal }}
+      PYTHONUTF8: '1'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: WRP
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: 1.89.0
+          targets: ${{ matrix.target }}
+      - name: Install native musl compiler for this CPU
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: kit-site
+          path: site
+      - name: Verify and unpack the common site
+        run: python -B WRP/tools/release/preview_ci.py web site dist
+      - name: Build and independently smoke-test both ZIPs
+        run: python -B WRP/tools/release/preview.py --target ${{ matrix.target }} --output kits --web dist --with-native
+      - name: Exercise IPv4 and IPv6 loopback and both launchers
+        run: python -B WRP/tools/release/preview_ci.py smoke kits extracted
+      - name: Check Windows launch scripts in both PowerShell engines
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -File WRP/tools/release/verify_pilot_release.ps1 -ReleaseDirectory extracted -Mode Smoke -OutputPath win51.json
+          if ($LASTEXITCODE) { throw 'Windows PowerShell verification failed' }
+          pwsh -NoProfile -File WRP/tools/release/verify_pilot_release.ps1 -ReleaseDirectory extracted -Mode Smoke -OutputPath win7.json
+          if ($LASTEXITCODE) { throw 'PowerShell verification failed' }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: kit-${{ matrix.target }}
+          path: |
+            kits/*.zip
+            kits/*.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  compare:
+    needs: [tag, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PORTAL_REVISION: ${{ needs.tag.outputs.portal }}
+      WRP_BROWSER: chrome
+      WRP_NODE_BIN_DIR: ${{ github.workspace }}/extracted/bin
+      WRP_TRIAL_SITE: ${{ github.workspace }}/extracted/web
+    outputs:
+      artifact: ${{ steps.bundle.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: WRP
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: Chaos-Observer/WRP-Platform
+          ref: ${{ needs.tag.outputs.portal }}
+          path: WRP-Platform
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: kit-*
+          merge-multiple: true
+          path: verified
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Compare seven archives, executables, web assets and paired revisions
+        run: |
+          python -B WRP/tools/release/preview_ci.py collect verified
+          python -B WRP/tools/release/catalog.py verified --version "${{ needs.tag.outputs.version }}"
+          unzip -q verified/WRP-*-unsigned-linux-x64.zip -d extracted
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
+        with:
+          package_json_file: WRP-Platform/package.json
+      - name: Test the exact Linux x64 release in two Chrome contexts
+        working-directory: WRP-Platform
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm verify:trial
+          pnpm verify:suite
+      - id: bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: controlled-preview
+          path: verified/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: [tag, compare]
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # No source checkout or execution of release contents in this job.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          artifact-ids: ${{ needs.compare.outputs.artifact }}
+          merge-multiple: true
+          path: release
+      - name: Check published bytes and the remote tag target
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(find . -type f | wc -l)" -eq 16
+          test "$(wc -l < SHA256SUMS.txt)" -eq 7
+          test "$(grep -Ec '^[a-f0-9]{64}  WRP-[a-zA-Z0-9.-]+\.zip$' SHA256SUMS.txt)" -eq 7
+          sha256sum --strict --check SHA256SUMS.txt
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/wrp-v1-alpha" --jq .sha)" = "$GITHUB_SHA"
+      - name: Attest ZIPs, checksums and the verification summary
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        with:
+          subject-path: 'release/*'
+      - name: Create a prerelease once without changing the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.tag.outputs.version }}
+          PORTAL: ${{ needs.tag.outputs.portal }}
+        run: |
+          cat > notes.md <<'NOTES'
+          ## WRP 受控试用版 · Controlled preview
+
+          仅供小范围验证。请下载与设备匹配、文件名不含 native 的组合 ZIP，先核验来源与摘要，再完整解压到新目录。
+          Windows 可用 Suite.cmd，Linux 可用 ./bin/wrp-trial suite。把终端显示的本机地址打开两次，分别选择两位探索者。按回车停止。Check.cmd 或 ./bin/wrp-trial check 可独立测试副本。
+          所有身份、资产和消息均为临时合成数据，请勿导入真实数据或向公网暴露试用端口。
+
+          Select the Windows x64, Linux x64 or Linux ARM64 combined ZIP. Native-only kits omit the website. The standalone site is for portal operators.
+          GitHub build provenance covers the downloadable artifacts. The applications are unsigned. Verify before extraction with `gh attestation verify FILE --repo Chaos-Observer/WRP` and compare SHA256SUMS.txt.
+          Verification covers local QUIC loopback, two browser contexts on Linux x64 and cross-package consistency. It does not establish Internet reachability, independent operation, production account recovery or encrypted messaging.
+          NOTES
+          printf '\n[Runtime source](https://github.com/Chaos-Observer/WRP/tree/%s) · [Portal source](https://github.com/Chaos-Observer/WRP-Platform/tree/%s)\n' "$GITHUB_SHA" "$PORTAL" >> notes.md
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
+            --title "WRP $VERSION · Controlled preview" --notes-file notes.md \
+            release/*.zip release/*.zip.sha256 release/SHA256SUMS.txt release/verification.json

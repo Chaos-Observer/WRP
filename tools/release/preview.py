@@ -15,10 +15,11 @@ import subprocess
 import tempfile
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
-from check_preview import TARGETS, check, require, scan, sha, valid_revision, validate_web
+from check_preview import TARGETS, TRIAL_PROFILES, check, require, scan, sha, valid_revision, validate_web
 from native_inventory import inventory, programs
 
 ROOT = Path(__file__).resolve().parents[2]
+VERSION = "0.1.0-alpha.12"
 TOOLCHAIN = "1.89.0"
 CARGO = ["cargo", "+" + TOOLCHAIN]
 
@@ -154,6 +155,8 @@ def prepare_variant(temp, destinations, created, files, config, website):
         files = {**files, **website}
         if config["target"] == "x86_64-pc-windows-msvc":
             files["Play.cmd"] = launcher("Play")
+            if config["web"].get("trial_profiles") == TRIAL_PROFILES:
+                files["Suite.cmd"] = launcher("Suite")
     pack(files, config, created, archive)
     unpacked = temp / ("verify-web" if website else "verify-native")
     unpacked.mkdir()
@@ -207,6 +210,7 @@ def build(args):
         if args.web:
             paths = scan(args.web.resolve(strict=True))
             web_info = validate_web(paths, revision)
+            require(web_info.get("trial_profiles") == TRIAL_PROFILES, "website lacks multi-service trial support")
             website = {"web/" + name: path.read_bytes() for name, path in paths.items()}
         tools = root / "tools/release"
         if windows:
@@ -249,7 +253,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--target", choices=sorted(TARGETS), default=host_target())
     parser.add_argument("--target-dir", type=Path, help="Optional Cargo build cache. Release compilation is mandatory.")
-    parser.add_argument("--version", default="0.1.0-alpha.12")
+    parser.add_argument("--version", default=VERSION)
     parser.add_argument("--web", type=Path, help="Verified clean WRP-Platform dist directory")
     parser.add_argument("--with-native", action="store_true",
                         help="Also package and recheck the same executables without the website")

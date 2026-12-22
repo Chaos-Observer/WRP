@@ -13,15 +13,13 @@ async fn main() {
 async fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && args[0] == "--help" {
-        println!("wrp-social-replica CONFIG.json [--initialize]\nTrusted static voters, crash-fault consensus. Initialize once on the lowest member only. Normal restarts omit the flag. Listener readiness does not assert quorum readiness. Use wrp-social-client on the leader's client listener. Stop with Ctrl+C.");
+        println!("wrp-social-replica CONFIG.json [--initialize] [--supervised]\nWith --supervised, EOF on the parent pipe also stops the replica.\nTrusted static voters, crash-fault consensus. Initialize once on the lowest member only. Normal restarts omit the flag. Listener readiness does not assert quorum readiness. Use wrp-social-client on the leader's client listener. Stop with Ctrl+C.");
         return Ok(());
     }
-    if args.is_empty() || args.len() > 2 || (args.len() == 2 && args[1] != "--initialize") {
-        return Err("expected CONFIG.json and optional --initialize".into());
-    }
+    let (initialize, supervised) = wrp_node::replica_runtime::launch_options(&args)?;
     let running = replicated_social::open(Path::new(&args[0])).await?;
     let raft = running.host.raft.clone();
-    if args.len() == 2 {
+    if initialize {
         if running.members.keys().next() != Some(&running.member) {
             return Err("initialize only on the lowest enrolled member".into());
         }
@@ -41,7 +39,7 @@ async fn run() -> Result<()> {
     );
     let admission = Arc::new(Semaphore::new(16));
     let mut requests = JoinSet::new();
-    let stopping = tokio::signal::ctrl_c();
+    let stopping = wrp_node::replica_runtime::stop_signal(supervised);
     tokio::pin!(stopping);
     let mut replica_joined = false;
     let result = loop {

@@ -19,6 +19,7 @@ pnpm install --frozen-lockfile
 $env:WRP_REQUIRE_CLEAN = '1'
 pnpm verify:stack
 pnpm verify:trial
+pnpm verify:suite
 Set-Location ../WRP
 ```
 
@@ -51,9 +52,19 @@ python -B tools/release/check_preview.py ../extracted --smoke
 powershell -NoProfile -File tools/release/verify_pilot_release.ps1 -ReleaseDirectory ../extracted -Mode Smoke -OutputPath ../trial-run-01.json
 ```
 
-The second command applies to Windows. Both checkers verify the inventory before executing help checks and the synthetic three-voter trial. Any unexpected file, missing program, changed byte or startup failure blocks acceptance. Keep reports outside the extracted directory. To test the exact combined build, set the portal's `WRP_NODE_BIN_DIR` to its `bin/` and `WRP_TRIAL_SITE` to its `web/` before running `pnpm verify:trial`.
+The second command applies to Windows. Both checkers verify the inventory before executing help checks and the synthetic three-voter trial. Any unexpected file, missing program, changed byte or startup failure blocks acceptance. Keep reports outside the extracted directory. To test the exact combined build, set the portal's `WRP_NODE_BIN_DIR` to its `bin/` and `WRP_TRIAL_SITE` to its `web/` before running `pnpm verify:trial` and `pnpm verify:suite`. The latter starts five independent groups, three voters each, on one machine.
 
-## 4. Collect evidence and decide scope
+The [native target check](../../../tools/release/verify_target.py) performs the same inventory and help checks, then exercises both loopback families and each available launcher. It uses a fresh temporary directory and checks session separation and normal shutdown. On a trusted extracted build, run `python -B tools/release/verify_target.py ../extracted --execute`.
+
+## 4. Publish a controlled prerelease
+
+The tag workflow runs only for a newly created annotated tag named `wrp-preview-v<VERSION>` that points directly at the current `wrp-v1-alpha` commit. The annotation must contain exactly `WRP-Platform <40-character SHA>`. The portal's verified integration workflow must pin that same runtime commit. Branch pushes, pull requests, moved tags and manual verification runs cannot publish.
+
+Before tagging, review the two source revisions, local release set, native three-host results and the successful CI run in each repository. A tag push requests a public GitHub **prerelease** for controlled testing. It leaves the latest stable release unchanged. Never reuse a tag or overwrite a published asset.
+
+The read-only build jobs run the normal protocol and Rust suites, build the pinned portal once, compile on three native runners and verify seven ZIPs. The Linux x64 combined ZIP also runs both browser trials. A separate job downloads the verified artifact by ID, checks the tag and hashes, attests the files and creates the prerelease. Verify downloaded files with `gh attestation verify FILE --repo Chaos-Observer/WRP` and compare the release checksums. GitHub provenance identifies the build workflow. The programs lack platform code signatures. Local builds and hosted builds require separate digests and physical-host evidence.
+
+## 5. Collect evidence and decide scope
 
 - [Tester instructions](../../../tools/release/preview-readme.md) cover local startup, shutdown, data retention and rollback to another folder. The native launcher initializes disposable identities and never migrates a persistent domain.
 - [Local reports](../../../specs/validation/trial-report-v1.json) are opt-in, unsigned and have no host identifier. Aggregate reviewed reports with `python tools/evidence/trial.py ../feedback --output ../summary.json`. Counts represent distinct content. They cannot establish a unique user count or public reachability.

@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_quorum import vote_input
 from check_replicas import command
 from craft_domain import connect
-from election_node import Node
+from election_node import LostMajority, Node
 from history_sync import MAX_ENTRY, MAX_PAGE, MAX_RECORDS
 from ipv6_transport import tcp6
 from peer_recovery import identity, canonical
@@ -125,6 +125,34 @@ async def run(root):
         await b.campaign()
         assert len(transfer)>1 and max(transfer)<=MAX_PAGE
         assert len(b.log)==prefix+2 and b.status()['panels']==[['panel']]
+        # Lose the replies *after* both followers handled a sync. C's page
+        # advances on disk, but the leader must refuse the missing quorum.
+        dropped=set()
+        async def lose_sync(peer,req,path):
+            reply=await counted(peer,req,path)
+            if req[0]=='sync':
+                assert reply[:2]==[b.term,'ok']
+                dropped.add(peer)
+                raise asyncio.TimeoutError
+            return reply
+        before=(b.term,b.chain.cursor(),dict(b.acked))
+        old_height=len(c.log)
+        b.contact=lose_sync
+        try:
+            await b.quorum('sync',b.term)
+        except LostMajority:
+            pass
+        else:
+            raise AssertionError('acknowledged an unconfirmed quorum')
+        finally:
+            b.contact=counted
+        assert dropped=={'A','C'} and before==(b.term,b.chain.cursor(),b.acked)
+        assert len(c.log)==old_height+MAX_RECORDS
+        # Re-sending the installed page only reconciles the cursor. It must not
+        # double-apply the page or count the lagging peer as a read witness.
+        assert len(await b.quorum('sync',b.term))==2
+        assert b.acked['C']==len(c.log)==old_height+MAX_RECORDS
+        print('PASS: dropped both sync replies, quorum refused, duplicate page reconciled once')
         # The lagging member may only acknowledge a read once it reaches the tip.
         for _ in range(prefix//MAX_RECORDS+4):
             await b.quorum('sync',b.term)

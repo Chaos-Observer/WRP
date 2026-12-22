@@ -7,12 +7,22 @@
 | 目的 | Windows x64 | Linux x64 / ARM64 |
 | --- | --- | --- |
 | 测试三副本 | 双击 `Check.cmd` | `./bin/wrp-trial check --report ../feedback.json` |
-| 双人试玩 | 双击 `Play.cmd` | `./bin/wrp-trial play` |
+| 五组服务联动 | 双击 `Suite.cmd` | `./bin/wrp-trial suite` |
+| 仅试玩海岸 | 双击 `Play.cmd` | `./bin/wrp-trial play` |
 | 仅检查清单 | `powershell -NoProfile -File .\Verify.ps1` | `sha256sum --check SHA256SUMS.txt` |
 
-双人试玩需要包含 `web/` 的组合包。网页不是运行依赖。启动后用同一台电脑的两个浏览器标签打开控制台显示的本机地址，分别选择探索者一、探索者二，然后加入共同世界。两个人可以采集资源并建设信标。关闭标签页后，节点在终端中继续运行。按回车停止所有副本并删除本轮临时数据，30 分钟后会话自动结束。强制关机可能遗留临时目录。
+两种试玩都需要包含 `web/` 的组合包。单独运行原生客户端和副本无需门户。启动后用同一台电脑的两个浏览器标签打开控制台显示的本机地址，分别选择探索者一、探索者二，然后加入共同世界。两个人可以采集资源并建设信标。关闭标签页后，节点在终端中继续运行。按回车停止所有副本并删除本轮临时数据，30 分钟后会话自动结束。启动器意外结束时，副本会随监督管道关闭而退出，清理进程会尝试移除它创建的试用目录。断电或同时强制关闭整组进程仍可能遗留临时目录。
 
-在 Windows 上如本机不允许运行脚本，请保留系统策略。在确认包来源及完整性后，可直接在解压目录运行 `.\bin\wrp-trial.exe check --report ..\feedback.json` 或 `.\bin\wrp-trial.exe play`。原生程序无需安装开发工具。若浏览器无法打开场景，请检查 WebGL 2 支持。若使用已有报告路径，程序会拒绝覆盖。
+## 五组服务怎样体验
+
+`suite` 在同一台设备上同时启动 15 个 Rust 投票进程。每项任务由三个独立副本维护。若设备负载过高，可先运行单独的 `play`。每位探索者在不同任务中沿用同一合成角色编号，各服务分别认证，不自动转移物品或权限。
+
+- 海岸任务可分头采集，两人距信标均不超过 1.5 米时把样本交给同一人建造。
+- 雪山任务按顺序校准仪器，由留在基站的队友汇总。环礁任务使用已登记的合成设备，分工采样和恢复。
+- 资产页由探索者一发行实验合金，选择探索者二转移一部分。对方读取余额后可预留、释放或转回。资产仅在本轮存在。
+- 消息页先由接收方关注发送方，再发送固定的合成测试信封。可创建房间，邀请队友和接受邀请。没有生产级端到端加密，请勿输入真实消息。
+
+在 Windows 上如本机不允许运行脚本，请保留系统策略。在确认包来源及完整性后，可直接在解压目录运行 `.\bin\wrp-trial.exe check --report ..\feedback.json`、`.\bin\wrp-trial.exe play` 或 `.\bin\wrp-trial.exe suite`。原生程序无需安装开发工具。若浏览器无法打开场景，请检查 WebGL 2 支持。若使用已有报告路径，程序会拒绝覆盖。
 
 ## 怎样判断结果
 
@@ -23,7 +33,7 @@
 
 ## Scope and compatibility
 
-Verify the outer ZIP SHA-256 with a trusted independent source. Extract to a new folder. Run `bin/wrp-trial check` with an optional new JSON report path. To play with the combined build, run `bin/wrp-trial play`, open the printed loopback URL twice, choose different pilots, and join. Press Enter to stop. No Python, Node.js, account registration or inbound Internet connection is required for these trials.
+Verify the outer ZIP SHA-256 with a trusted independent source. Extract to a new folder. Run `bin/wrp-trial check` with an optional new JSON report path. For the combined build, run `bin/wrp-trial suite` for five concurrent local groups or `bin/wrp-trial play` for Helios only, open the printed loopback URL twice, choose different pilots, and join. Press Enter to stop. No Python, Node.js, account registration or inbound Internet connection is required for these trials.
 
 The preview tests one operator, fixed membership and crash faults. It cannot establish Internet reachability, production encryption for messages, Byzantine safety, independent operators, automatic storage migration or global account settlement. Keep versions in separate folders. No persistent data is migrated by the launcher. Stop the current trial before returning to another verified version.
 

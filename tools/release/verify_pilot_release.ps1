@@ -1,11 +1,20 @@
 param(
     [string]$ReleaseDirectory = (Get-Location).Path,
-    [ValidateSet('Inventory','Smoke','Check','Play')][string]$Mode = 'Inventory',
+    [ValidateSet('Inventory','Smoke','Check','Play','Suite')][string]$Mode = 'Inventory',
     [string]$OutputPath
 )
 # Compare the external ZIP digest with an independently obtained value before running this script.
 # This script checks internal consistency only. All launch paths require a complete inventory.
 $ErrorActionPreference = 'Stop'
+function Get-PreviewFileDigest([string]$Path) {
+    # Windows PowerShell 5.1 can inherit a module path from a newer shell.
+    $algorithm = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [System.IO.File]::OpenRead($Path)
+        try { return [System.BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-','') }
+        finally { $stream.Dispose() }
+    } finally { $algorithm.Dispose() }
+}
 $root = (Get-Item -LiteralPath $ReleaseDirectory -Force).FullName
 $files = [System.Collections.Generic.Dictionary[string,string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 $pending = [System.Collections.Generic.Stack[string]]::new()
@@ -32,7 +41,7 @@ foreach ($line in [System.IO.File]::ReadAllLines($files['SHA256SUMS.txt'])) {
     $name = $Matches[2]
     if ($name -ieq 'SHA256SUMS.txt' -or -not $files.ContainsKey($name)) { throw 'Missing or invalid entry' }
     $hashes.Add($name,$digest)
-    if ((Get-FileHash -LiteralPath $files[$name] -Algorithm SHA256).Hash -ine $digest) {
+    if ((Get-PreviewFileDigest $files[$name]) -ine $digest) {
         throw "Digest mismatch for $name"
     }
 }
@@ -61,7 +70,7 @@ foreach ($name in @('wrp-trial','wrp-world-replica','wrp-world-client')) {
 foreach ($name in $listed) {
     if ($name -like 'bin/*' -and -not ($name -cmatch '^bin/(wrp-[a-z0-9-]+)\.exe$' -and
         $programs.Contains($Matches[1]))) { throw 'Unexpected executable' }
-    if ($name -notin $required -and $name -notlike 'bin/*' -and $name -ne 'Play.cmd' -and
+    if ($name -notin $required -and $name -notlike 'bin/*' -and $name -ne 'Play.cmd' -and $name -ne 'Suite.cmd' -and
         $name -notlike 'web/*') { throw 'Unexpected payload' }
 }
 if ($null -ne $manifest.web) {
@@ -69,26 +78,54 @@ if ($null -ne $manifest.web) {
         throw 'Missing web client'
     }
     $site = [System.IO.File]::ReadAllText($files['web/release-manifest.json']) | ConvertFrom-Json
-    if ($site.schema -cne 'wrp-static-web-release/1' -or $site.sources.WRP -cne $manifest.revision -or
+    if ($site.schema -cne 'wrp-static-web-release/1' -or $site.signed -ne $false -or
+        $site.sources.WRP -cne $manifest.revision -or $manifest.web.revision -cnotmatch '^[0-9a-f]{40}$' -or
         $site.sources.'WRP-Platform' -cne $manifest.web.revision -or $site.version -cne $manifest.web.version -or
         $site.sourceState.WRP -cne 'clean' -or $site.sourceState.'WRP-Platform' -cne 'clean') {
         throw 'Web source mismatch'
     }
+    $hasSuite = $null -ne $site.PSObject.Properties['trialProfiles']
+    $profiles = 'wrp-local-trial/1,wrp-local-suite/1'
+    if ($listed.Contains('Suite.cmd') -ne $hasSuite -or
+        ($null -ne $manifest.web.PSObject.Properties['trial_profiles']) -ne $hasSuite -or
+        ($hasSuite -and ($site.trialProfiles -isnot [array] -or $manifest.web.trial_profiles -isnot [array] -or
+                         $site.trialProfiles.Count -ne 2 -or $manifest.web.trial_profiles.Count -ne 2 -or
+                         ($site.trialProfiles -join ',') -cne $profiles -or
+                         ($manifest.web.trial_profiles -join ',') -cne $profiles))) {
+        throw 'Trial profile mismatch'
+    }
+    $pages = @('index.html','404.html','world/helios/index.html','sbom.cdx.json','THIRD-PARTY-NOTICES.txt')
+    if ($hasSuite) {
+        $pages += @('world/alpine/index.html','world/pelagos/index.html','assets/index.html','inbox/index.html')
+        foreach ($service in @('world','alpine','account','asset','social')) {
+            foreach ($role in @('client','replica')) {
+                if (-not $programs.Contains("wrp-$service-$role")) { throw 'Missing suite program' }
+            }
+        }
+    }
     $webFiles = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($item in $site.files) {
         $webFile = "web/$($item.path)"
-        if (-not $webFiles.Add($webFile) -or $hashes[$webFile] -cne $item.sha256) { throw 'Web inventory mismatch' }
+        if (-not $webFiles.Add($webFile) -or -not $hashes.ContainsKey($webFile) -or
+            $hashes[$webFile] -cne $item.sha256 -or $webFile -ieq 'web/release-manifest.json' -or
+            $item.bytes -gt 2097152 -or (Get-Item -LiteralPath $files[$webFile]).Length -ne $item.bytes) {
+            throw 'Web inventory mismatch'
+        }
+    }
+    foreach ($page in $pages) {
+        if (-not $webFiles.Contains("web/$page")) { throw 'Missing web page' }
     }
     if ($webFiles.Count + 1 -ne @($listed | Where-Object { $_ -like 'web/*' }).Count) { throw 'Unexpected web files' }
-} elseif ($listed.Contains('Play.cmd') -or @($listed | Where-Object { $_ -like 'web/*' }).Count) {
+} elseif ($listed.Contains('Play.cmd') -or $listed.Contains('Suite.cmd') -or @($listed | Where-Object { $_ -like 'web/*' }).Count) {
     throw 'Unexpected web client'
 }
 Write-Host "Verified $($files.Count) files and $($programs.Count) programs. Unsigned controlled preview."
 $trial = $files['bin/wrp-trial.exe']
 if ($Mode -eq 'Inventory') { return }
-if ($Mode -eq 'Play') {
+if ($Mode -in @('Play','Suite')) {
     if ($null -eq $manifest.web) { throw 'No bundled web client' }
-    & $trial play
+    if ($Mode -eq 'Suite' -and -not $hasSuite) { throw 'No multi-service trial in this package' }
+    & $trial ($Mode.ToLowerInvariant())
     if ($LASTEXITCODE -ne 0) { throw 'Trial stopped' }
     return
 }
@@ -111,4 +148,11 @@ Write-Host "Local report (no automatic upload): $destination"
 if ($LASTEXITCODE -ne 0) { throw 'Trial failed' }
 $report = [System.IO.File]::ReadAllText($destination) | ConvertFrom-Json
 if ($report.source_revision -cne $manifest.revision -or $report.passed -ne $true -or
-    $report.cleaned -ne $true -or $report.public_reachability_tested -ne $false) { throw 'Trial mismatch' }
+    $report.cleaned -ne $true -or $report.public_reachability_tested -ne $false -or
+    $report.scope -cne 'loopback' -or $report.schema -cne 'wrp-trial/1') { throw 'Trial mismatch' }
+$schema = [System.IO.File]::ReadAllText($files['trial-report-v1.json']) | ConvertFrom-Json
+$steps = @($schema.properties.checks.prefixItems | ForEach-Object { $_.const })
+if ($steps.Count -ne 12 -or $report.checks.Count -ne $steps.Count) { throw 'Wrong trial length' }
+for ($i = 0; $i -lt $steps.Count; $i++) {
+    if ($steps[$i] -cne $report.checks[$i]) { throw 'Wrong trial step' }
+}

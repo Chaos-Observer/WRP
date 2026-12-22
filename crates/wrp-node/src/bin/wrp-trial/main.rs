@@ -1,9 +1,12 @@
 //! Small, synthetic distributed trial. No privileged portal, network setup or remote hosts.
 mod cluster;
+mod service;
 mod site;
+mod workspace;
 
 use cluster::Cluster;
 use serde_json::{json, Value};
+use service::{Service, SUITE};
 use std::{
     fs::OpenOptions,
     io::Write,
@@ -43,7 +46,7 @@ query the original operation, fence the minority and verify durable restart.
 Only loopback traffic and fresh synthetic identities. No portal or external services.
 The optional JSON report excludes addresses, identities, payloads and credentials.
 wrp-trial play [WEB_DIRECTORY]
-Serve the bundled web preview for two local players. Stop with Enter, Ctrl+C or wait 30 minutes.";
+Serve the bundled Helios trial for two local players.\nwrp-trial suite [WEB_DIRECTORY]\nRun Helios, Alpine, Pelagos, assets and social with 15 local voters.\nStop with Enter, Ctrl+C or wait up to 30 minutes.";
 
 fn workspace(prefix: &str) -> std::io::Result<tempfile::TempDir> {
     let mut builder = tempfile::Builder::new();
@@ -194,7 +197,8 @@ async fn run() -> Result<()> {
             println!("{USAGE}");
             return Ok(());
         }
-        Some("play") => {
+        Some("__local_workspace") if args.next().is_none() => return workspace::own().await,
+        Some(mode @ ("play" | "suite")) => {
             let site = match args.next() {
                 Some(path) => PathBuf::from(path),
                 None => std::env::current_exe()?
@@ -206,12 +210,29 @@ async fn run() -> Result<()> {
             if args.next().is_some() {
                 return Err("invalid_options".into());
             }
-            let temp = workspace("wrp-play-")?;
-            let mut group = Cluster::prepare(temp.path(), cluster::choose_interface(None)?)?;
-            let result = site::play(&mut group, &site).await;
-            let stopped = group.stop().await;
-            drop(group);
-            temp.close()?;
+            let suite = mode == "suite";
+            let mut temp = workspace::Workspace::new().await?;
+            let bind = cluster::choose_interface(None)?;
+            let services = if suite { &SUITE[..] } else { &SUITE[..1] };
+            let mut groups = Vec::new();
+            for &service in services {
+                let dir = temp.path().join(service.name());
+                std::fs::create_dir(&dir)?;
+                groups.push(Cluster::prepare(&dir, bind, service, false)?);
+            }
+            let result = tokio::select! {
+                result = site::play(&mut groups, &site, suite) => result,
+                _ = temp.owner.wait() => Err("workspace_owner_stopped".into()),
+                signal = wrp_node::replica_runtime::stop_signal(true) => signal.map_err(Into::into),
+            };
+            let mut stopped = Ok(());
+            for group in groups.iter_mut().rev() {
+                if let Err(error) = group.stop().await {
+                    stopped = Err(error);
+                }
+            }
+            drop(groups);
+            temp.close().await?;
             stopped?;
             return result;
         }
@@ -231,7 +252,7 @@ async fn run() -> Result<()> {
         family = if bind.is_ipv6() { "IPv6" } else { "IPv4" };
         eprintln!("WRP controlled preview | 1 host | 3 voters | {family} loopback QUIC");
         let temp = workspace("wrp-synthetic-")?;
-        let mut group = Cluster::prepare(temp.path(), bind)?;
+        let mut group = Cluster::prepare(temp.path(), bind, Service::Helios, true)?;
         let result = tokio::select! {
             outcome=check(&mut group, &mut checks)=>outcome,
             _=tokio::signal::ctrl_c()=>Err("interrupted".into()),

@@ -20,6 +20,9 @@ fn rejects_ambiguous_or_destructive_arguments_before_launch() {
         &["check", "--report"],
         &["play", "one", "two"],
         &["play", "missing"],
+        &["suite", "one", "two"],
+        &["suite", "missing"],
+        &["__local_workspace", "keep.json"],
         &["other"],
     ] {
         let result = trial()
@@ -95,4 +98,119 @@ fn check_runs_without_a_portal_and_reports_only_the_declared_fields() {
         assert!(!raw.contains(fragment));
     }
     assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+}
+
+/// The external owner must outlive a crashed launcher and remove only its own
+/// synthetic data. Its stdin is disjoint from all voter pipes.
+#[test]
+fn suite_supervises_five_domains_and_cleans_up_after_launcher_exit() {
+    use ring::digest::{digest, SHA256};
+    use std::{
+        fs,
+        io::{BufRead, BufReader},
+        process::Stdio,
+        sync::mpsc,
+        thread,
+        time::{Duration, Instant},
+    };
+    let web = tempfile::tempdir().unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let body = b"<!doctype html><title>Trial fixture</title>";
+    let hash: String = digest(&SHA256, body)
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let mut files = Vec::new();
+    for name in [
+        "index.html",
+        "404.html",
+        "world/helios/index.html",
+        "world/alpine/index.html",
+        "world/pelagos/index.html",
+        "assets/index.html",
+        "inbox/index.html",
+    ] {
+        let path = web.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+        files.push(serde_json::json!({"path":name,"bytes":body.len(),"sha256":hash}));
+    }
+    let manifest = serde_json::json!({
+        "schema":"wrp-static-web-release/1",
+        "trialProfiles":["wrp-local-trial/1","wrp-local-suite/1"],
+        "sources":{"WRP":option_env!("WRP_SOURCE_REVISION")},
+        "files":files
+    });
+    let mut partial = manifest.clone();
+    partial["files"].as_array_mut().unwrap().pop();
+    fs::write(
+        web.path().join("release-manifest.json"),
+        partial.to_string(),
+    )
+    .unwrap();
+    let mut invalid = trial()
+        .arg("suite")
+        .arg(web.path())
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let input = invalid.stdin.take().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while invalid.try_wait().unwrap().is_none() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(100));
+    }
+    drop(input);
+    let refused = invalid.wait_with_output().unwrap();
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("missing_suite_route"));
+    fs::write(
+        web.path().join("release-manifest.json"),
+        manifest.to_string(),
+    )
+    .unwrap();
+    let mut launcher = trial()
+        .arg("suite")
+        .arg(web.path())
+        .env("TEMP", temp.path())
+        .env("TMP", temp.path())
+        .env("TMPDIR", temp.path())
+        .env("TOKIO_WORKER_THREADS", "2")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdout = launcher.stdout.take().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let reader = thread::spawn(move || {
+        let mut line = String::new();
+        BufReader::new(stdout).read_line(&mut line).unwrap();
+        let _ = tx.send(line);
+    });
+    let url = rx.recv_timeout(Duration::from_secs(100));
+    let directories: Vec<_> = fs::read_dir(temp.path()).unwrap().flatten().collect();
+    let initialized = directories.len() == 1
+        && ["helios", "alpine", "pelagos", "assets", "social"]
+            .iter()
+            .all(|name| {
+                let domain = directories[0].path().join(name);
+                (1..=3).all(|id| domain.join(format!("member-{id}.sqlite")).is_file())
+                    && (1..=2).all(|id| domain.join(format!("companion-{id}.json")).is_file())
+            });
+    let _ = launcher.kill();
+    let _ = launcher.wait();
+    reader.join().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while fs::read_dir(temp.path()).unwrap().next().is_some() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 0);
+    let url = url.unwrap();
+    assert!(url.starts_with("http://127.0.0.1:") && url.trim().ends_with("/?suite=1"));
+    assert!(
+        initialized,
+        "all five services must have separate credentials and databases"
+    );
+    assert_eq!(fs::read(web.path().join("index.html")).unwrap(), body);
 }

@@ -1,6 +1,9 @@
 //! Optional local preview of a bundled static site. The native client remains independent.
 //! Only synthetic identities from this process can be selected by its own loopback page.
-use crate::cluster::Cluster;
+use crate::{
+    cluster::Cluster,
+    service::{Service, SUITE},
+};
 use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, State},
@@ -31,6 +34,10 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-
 #[derive(Deserialize)]
 struct Manifest {
     schema: String,
+    #[serde(default, rename = "trialProfiles")]
+    trial_profiles: Vec<String>,
+    #[serde(default)]
+    sources: BTreeMap<String, Option<String>>,
     files: Vec<File>,
 }
 
@@ -47,7 +54,8 @@ struct Site {
     host: String,
     origin: String,
     files: Files,
-    players: Vec<(SocketAddr, String)>,
+    suite: bool,
+    players: BTreeMap<(Service, u8), (SocketAddr, String)>,
 }
 
 fn valid_file(name: &str) -> bool {
@@ -82,12 +90,20 @@ fn read_bounded(root: &Path, name: &str, max: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn load(root: &Path) -> Result<Files> {
+fn load(root: &Path, suite: bool) -> Result<Files> {
     let root = root.canonicalize()?;
     let raw = read_bounded(&root, "release-manifest.json", 128 * 1024)?;
     let manifest: Manifest = serde_json::from_slice(&raw)?;
     if manifest.schema != "wrp-static-web-release/1" || manifest.files.len() > 256 {
         return Err("unknown_web_manifest".into());
+    }
+    if suite && manifest.trial_profiles != ["wrp-local-trial/1", "wrp-local-suite/1"] {
+        return Err("unsupported_suite_website".into());
+    }
+    if crate::source_revision().is_some_and(|revision| {
+        manifest.sources.get("WRP").and_then(Option::as_deref) != Some(revision)
+    }) {
+        return Err("web_source_revision_mismatch".into());
     }
     let mut files = Files::new();
     let mut total = 0;
@@ -191,72 +207,139 @@ async fn page(
     )
 }
 
-async fn select_player(State(site): State<Arc<Site>>, headers: HeaderMap, body: Bytes) -> Response {
-    if !matches_header(&headers, "host", &site.host)
-        || !matches_header(&headers, "origin", &site.origin)
-        || !matches_header(&headers, "sec-fetch-site", "same-origin")
-        || !matches_header(&headers, "x-wrp-trial", "1")
-    {
-        return secure(StatusCode::FORBIDDEN.into_response());
-    }
-    let player = match body.as_ref() {
-        b"1" => 0,
-        b"2" => 1,
-        _ => return secure(StatusCode::BAD_REQUEST.into_response()),
-    };
-    let (address, capability) = &site.players[player];
-    secure(
-        Json(json!({
-            "profile":"wrp-local-trial/1","player":player+1,
-            "address":format!("http://{address}"),"capability":capability
-        }))
-        .into_response(),
-    )
+fn authorized(site: &Site, headers: &HeaderMap) -> bool {
+    matches_header(headers, "host", &site.host)
+        && matches_header(headers, "origin", &site.origin)
+        && matches_header(headers, "sec-fetch-site", "same-origin")
+        && matches_header(headers, "x-wrp-trial", "1")
 }
 
-pub async fn play(group: &mut Cluster, path: &Path) -> Result<()> {
-    let files = load(path)?;
+fn session(site: &Site, service: Service, actor: u8, suite: bool) -> Response {
+    let Some((address, capability)) = site.players.get(&(service, actor)) else {
+        return secure(StatusCode::BAD_REQUEST.into_response());
+    };
+    let mut data = json!({
+        "profile":"wrp-local-trial/1","player":actor,
+        "address":format!("http://{address}"),"capability":capability
+    });
+    if suite {
+        data["profile"] = json!("wrp-local-suite/1");
+        data["service"] = json!(service.name());
+    }
+    secure(Json(data).into_response())
+}
+
+async fn select_player(State(site): State<Arc<Site>>, headers: HeaderMap, body: Bytes) -> Response {
+    if site.suite || !authorized(&site, &headers) {
+        return secure(StatusCode::FORBIDDEN.into_response());
+    }
+    let actor = match body.as_ref() {
+        b"1" => 1,
+        b"2" => 2,
+        _ => return secure(StatusCode::BAD_REQUEST.into_response()),
+    };
+    session(&site, Service::Helios, actor, false)
+}
+
+async fn select_service(
+    State(site): State<Arc<Site>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !site.suite || !authorized(&site, &headers) {
+        return secure(StatusCode::FORBIDDEN.into_response());
+    }
+    for service in SUITE {
+        for actor in [1, 2] {
+            if body.as_ref() == format!("{}:{actor}", service.name()).as_bytes() {
+                return session(&site, service, actor, true);
+            }
+        }
+    }
+    secure(StatusCode::BAD_REQUEST.into_response())
+}
+
+async fn start_group(
+    group: &mut Cluster,
+    site: &mut Site,
+    tasks: &mut JoinSet<std::io::Result<()>>,
+) -> Result<()> {
+    let service = group.service();
     group.start(true).await?;
-    let (leader, _) = group.leader().await?;
+    let configs = group.prepare_sessions().await?;
+    for (actor, config) in [1, 2].into_iter().zip(configs) {
+        let bind = (Ipv4Addr::LOCALHOST, 0).into();
+        let (socket, app, capability) = match service {
+            Service::Helios => companion::bind(&config, &site.origin, bind).await?,
+            Service::Alpine => companion::bind_alpine(&config, &site.origin, bind).await?,
+            Service::Pelagos => companion::bind_account(&config, &site.origin, bind).await?,
+            Service::Assets => companion::bind_assets(&config, &site.origin, bind).await?,
+            Service::Social => companion::bind_social(&config, &site.origin, bind).await?,
+        };
+        site.players
+            .insert((service, actor), (socket.local_addr()?, capability));
+        tasks.spawn(async move { axum::serve(companion::BoundedListener::new(socket), app).await });
+    }
+    Ok(())
+}
+
+pub async fn play(groups: &mut [Cluster], path: &Path, suite: bool) -> Result<()> {
+    let files = load(path, suite)?;
+    if suite
+        && [
+            "/index.html",
+            "/world/helios/index.html",
+            "/world/alpine/index.html",
+            "/world/pelagos/index.html",
+            "/assets/index.html",
+            "/inbox/index.html",
+        ]
+        .iter()
+        .any(|name| !files.contains_key(*name))
+    {
+        return Err("missing_suite_route".into());
+    }
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let host = listener.local_addr()?.to_string();
     let origin = format!("http://{host}");
-    let mut players = Vec::new();
-    let mut tasks = JoinSet::new();
-    for actor in [1, 2] {
-        let config = group.companion_config(leader, actor)?;
-        let (socket, app, capability) =
-            companion::bind(&config, &origin, (Ipv4Addr::LOCALHOST, 0).into()).await?;
-        players.push((socket.local_addr()?, capability));
-        tasks.spawn(async move { axum::serve(companion::BoundedListener::new(socket), app).await });
-    }
-    let url = format!("{origin}/world/helios?trial=1");
-    let site = Arc::new(Site {
+    let page_path = if suite {
+        "/?suite=1"
+    } else {
+        "/world/helios?trial=1"
+    };
+    let url = format!("{origin}{page_path}");
+    let mut site = Site {
         host,
         origin,
-        players,
+        suite,
+        players: BTreeMap::new(),
         files,
-    });
+    };
+    let mut tasks = JoinSet::new();
+    let expires = tokio::time::Instant::now() + Duration::from_secs(companion::SESSION_SECONDS);
+    for group in groups {
+        let name = group.service().name();
+        eprintln!("Starting {name} | 3 local voters | synthetic identities");
+        if let Err(error) = start_group(group, &mut site, &mut tasks).await {
+            eprintln!("Service failed to start: {name}");
+            tasks.shutdown().await;
+            return Err(error);
+        }
+    }
     let app = Router::new()
         .route("/__wrp_trial/session", post(select_player))
+        .route("/__wrp_trial/suite", post(select_service))
         .fallback(page)
         .layer(DefaultBodyLimit::max(16))
-        .with_state(site);
+        .with_state(Arc::new(site));
     tasks.spawn(async move { axum::serve(companion::BoundedListener::new(listener), app).await });
     println!("{url}");
     std::io::stdout().flush()?;
     eprintln!("Open this local URL in two tabs and choose a different pilot in each.");
-    eprintln!("Temporary synthetic world. Press Enter to stop all three voters. Sessions expire in 30 minutes.");
-    let (done, mut closed) = tokio::sync::oneshot::channel();
-    std::thread::spawn(move || {
-        let _ = std::io::stdin().read(&mut [0_u8]);
-        let _ = done.send(());
-    });
+    eprintln!("Temporary synthetic sessions. Press Enter to stop all voters. Maximum lifetime is 30 minutes.");
     let result = tokio::select! {
-        _=&mut closed=>Ok(()),
         _=tasks.join_next()=>Err("trial_listener_failed".into()),
-        _=tokio::time::sleep(Duration::from_secs(companion::SESSION_SECONDS))=>Ok(()),
-        _=tokio::signal::ctrl_c()=>Ok(()),
+        _=tokio::time::sleep_until(expires)=>Ok(()),
     };
     tasks.shutdown().await;
     result
@@ -292,6 +375,74 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn multi_service_selection_requires_exact_service_actor_and_origin() {
+        let host = "127.0.0.1:3456";
+        let origin = format!("http://{host}");
+        let site = Arc::new(Site {
+            host: host.into(),
+            origin: origin.clone(),
+            files: Files::new(),
+            suite: true,
+            players: BTreeMap::from([(
+                (Service::Social, 2),
+                ((Ipv4Addr::LOCALHOST, 4567).into(), "test-only".into()),
+            )]),
+        });
+        let mut headers = HeaderMap::new();
+        for (key, value) in [
+            ("host", host),
+            ("origin", &origin),
+            ("sec-fetch-site", "same-origin"),
+            ("x-wrp-trial", "1"),
+        ] {
+            headers.insert(key, HeaderValue::from_str(value).unwrap());
+        }
+        for input in [
+            "social:1",
+            "helios:2",
+            "social:02",
+            "social:2 ",
+            "social:3",
+            "2",
+            "SOCIAL:2",
+        ] {
+            let response =
+                select_service(State(site.clone()), headers.clone(), Bytes::from(input)).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        }
+        let response = select_player(
+            State(site.clone()),
+            headers.clone(),
+            Bytes::from_static(b"1"),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        for name in ["host", "origin", "sec-fetch-site", "x-wrp-trial"] {
+            let mut duplicate = headers.clone();
+            duplicate.append(name, headers[name].clone());
+            let response = select_service(
+                State(site.clone()),
+                duplicate,
+                Bytes::from_static(b"social:2"),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        }
+        let response = select_service(State(site), headers, Bytes::from_static(b"social:2")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let data: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), 1024)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(data["service"], "social");
+        assert_eq!(data["profile"], "wrp-local-suite/1");
+        assert_eq!(data["player"], 2);
+    }
+
+    #[tokio::test]
     async fn player_selection_only_accepts_the_exact_loopback_origin() {
         let host = "127.0.0.1:3456";
         let origin = format!("http://{host}");
@@ -299,7 +450,11 @@ mod tests {
             host: host.into(),
             origin: origin.clone(),
             files: Files::new(),
-            players: vec![((Ipv4Addr::LOCALHOST, 4567).into(), "test-only".into())],
+            suite: false,
+            players: BTreeMap::from([(
+                (Service::Helios, 1),
+                ((Ipv4Addr::LOCALHOST, 4567).into(), "test-only".into()),
+            )]),
         });
         let mut headers = HeaderMap::new();
         for (key, value) in [

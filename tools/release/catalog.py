@@ -2,9 +2,10 @@
 import argparse
 from pathlib import Path
 import re
+import stat
 from zipfile import ZipFile
 
-from check_preview import TARGETS, decode, require, safe_name, sha, valid_revision
+from check_preview import TARGETS, TRIAL_PROFILES, decode, require, safe_name, sha, valid_revision
 
 
 def audit(path):
@@ -18,7 +19,9 @@ def audit(path):
         for item in members:
             name = item.filename
             total += item.file_size
-            require(safe_name(name) and name.lower() not in seen, "invalid archive entry")
+            require(safe_name(name) and name.lower() not in seen
+                    and item.orig_filename == name and stat.S_ISREG(item.external_attr >> 16),
+                    "invalid archive entry")
             seen.add(name.lower())
             require(0 < item.file_size <= 128 * 1024**2 and total <= 768 * 1024**2, "invalid size")
             data = archive.read(item)
@@ -61,12 +64,17 @@ def compare_pair(native, combined, site, target, version):
             and native_info["channel"] == "controlled-preview"
             and native_info["public_reachability_tested"] is False, "unexpected native preview")
     expected = {"revision": web_info["sources"]["WRP-Platform"], "version": web_info["version"]}
+    if "trialProfiles" in web_info:
+        require(web_info["trialProfiles"] == TRIAL_PROFILES, "unsupported website features")
+        expected["trial_profiles"] = TRIAL_PROFILES
     require(app_info == {**native_info, "files": app_info["files"], "web": expected},
             "core source or website binding differs")
     require(web == {k[4:]: v for k, v in app.items() if k.startswith("web/")}, "website bytes differ")
     common = {"preview.json", "SHA256SUMS.txt"}
     windows = TARGETS[target] == "win-x64"
     launchers = {"Play.cmd"} if windows else set()
+    if windows and "trial_profiles" in expected:
+        launchers.add("Suite.cmd")
     require(launchers <= app.keys() and not launchers.intersection(bare), "incorrect launcher set")
     require({k: v for k, v in bare.items() if k not in common} ==
             {k: v for k, v in app.items() if k not in common | launchers and not k.startswith("web/")},

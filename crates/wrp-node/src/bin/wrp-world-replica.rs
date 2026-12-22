@@ -15,31 +15,15 @@ async fn main() {
     }
 }
 async fn run() -> Result<()> {
-    let mut args: Vec<_> = std::env::args_os().skip(1).collect();
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && args[0] == "--help" {
         println!("wrp-world-replica CONFIG.json [--initialize] [--supervised]\nWith --supervised, EOF on the parent pipe also stops the replica.\nTrusted static voters, crash-fault consensus. Initialize once on the lowest member only. Normal restarts omit the flag. Listener readiness does not assert quorum readiness. Use wrp-world-client on the leader's client listener. Stop with Ctrl+C.");
         return Ok(());
     }
-    let supervised = args.last().is_some_and(|arg| arg == "--supervised");
-    if supervised {
-        args.pop();
-    }
-    if args.is_empty() || args.len() > 2 || (args.len() == 2 && args[1] != "--initialize") {
-        return Err("expected CONFIG.json and optional --initialize".into());
-    }
-    // The launcher keeps the write end open for its lifetime. A dedicated
-    // thread avoids a blocking stdin read delaying Tokio runtime shutdown.
-    let (parent, mut eof) = tokio::sync::oneshot::channel();
-    if supervised {
-        std::thread::spawn(move || {
-            use std::io::Read;
-            let _ = std::io::stdin().read(&mut [0_u8]);
-            let _ = parent.send(());
-        });
-    }
+    let (initialize, supervised) = wrp_node::replica_runtime::launch_options(&args)?;
     let running = replicated_world::open(Path::new(&args[0])).await?;
     let raft = running.host.raft.clone();
-    if args.len() == 2 {
+    if initialize {
         if running.members.keys().next() != Some(&running.member) {
             return Err("initialize only on the lowest enrolled member".into());
         }
@@ -77,13 +61,12 @@ async fn run() -> Result<()> {
     );
     let admission = Arc::new(Semaphore::new(16));
     let mut requests = JoinSet::new();
-    let stopping = tokio::signal::ctrl_c();
+    let stopping = wrp_node::replica_runtime::stop_signal(supervised);
     tokio::pin!(stopping);
     let mut replica_joined = false;
     let mut clock_joined = false;
     let result = loop {
         tokio::select! {
-            _ = &mut eof, if supervised => { break Ok(()); }
             signal = &mut stopping => { break signal.map_err(Into::into); }
             result = &mut replicas => { replica_joined = true; break Err(format!("replica listener stopped {result:?}").into()); }
             result = &mut clock => { clock_joined = true; break Err(format!("logical clock stopped {result:?}").into()); }
