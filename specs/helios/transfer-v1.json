@@ -1,0 +1,102 @@
+{
+  "schema": "wrp-helios-transfer/1",
+  "simulation": "helios-local/2",
+  "hosts": [
+    "helios-single-host/2",
+    "helios-raft-host/2"
+  ],
+  "request": "Submit",
+  "preconditions": [
+    "Only the authenticated sender can debit its own materials. Both parties must already be joined.",
+    "Both positions are within 1500 mm of the beacon center at the committed revision. The boundary is inclusive.",
+    "The recipient is distinct and amount is 1 through 3. No transfer is permitted once the beacon has been built.",
+    "Only a Submit intent naming the observed revision is eligible. Admit is rejected with InvalidTransfer."
+  ],
+  "effects": [
+    "One accepted intent moves exactly amount units and increments revision once. Total held plus consumed remains the harvested count.",
+    "Repeat the exact operation to recover its decision. Reusing an accepted key with a changed recipient, amount or revision is a conflict.",
+    "A stale operation cannot consume another unit. Inspect the new snapshot and request fresh approval."
+  ],
+  "cases": [
+    {
+      "name": "one",
+      "command": {
+        "TransferSamples": {
+          "recipient": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
+          "amount": 1
+        }
+      },
+      "sender": 1,
+      "receiver": 2,
+      "amount": 1
+    },
+    {
+      "name": "three",
+      "command": {
+        "TransferSamples": {
+          "recipient": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+          "amount": 3
+        }
+      },
+      "sender": 2,
+      "receiver": 1,
+      "amount": 3
+    }
+  ],
+  "invalid_wire": [
+    {
+      "TransferSamples": {
+        "recipient": [
+          1,
+          2
+        ],
+        "amount": 1
+      }
+    },
+    {
+      "TransferSamples": {
+        "recipient": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
+        "amount": 1,
+        "actor": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+      }
+    },
+    {
+      "TransferSamples": {
+        "recipient": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
+        "amount": -1
+      }
+    },
+    {
+      "TransferSamples": {
+        "recipient": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+      }
+    },
+    {
+      "TransferSamples": {
+        "recipient": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
+        "amount": 1.5
+      }
+    },
+    "TransferSamples"
+  ],
+  "invalid_transfer": [
+    {
+      "TransferSamples": {
+        "recipient": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
+        "amount": 0
+      }
+    },
+    {
+      "TransferSamples": {
+        "recipient": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
+        "amount": 4
+      }
+    },
+    {
+      "TransferSamples": {
+        "recipient": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+        "amount": 1
+      }
+    }
+  ]
+}

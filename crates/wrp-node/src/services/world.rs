@@ -13,7 +13,7 @@ use wrp_transport_quic::{receive_request, respond, PeerPins};
 use wrp_world::{Decision, Intent, Player, World};
 use wrp_world_store::{StoreError, WorldJournal};
 
-pub const HOST_PROFILE: &str = "helios-single-host/1";
+pub const HOST_PROFILE: &str = "helios-single-host/2";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -153,6 +153,7 @@ pub enum Rejection {
     MaterialsRequired,
     AlreadyBuilt,
     Internal,
+    InvalidTransfer,
 }
 impl From<wrp_world::Error> for Rejection {
     fn from(error: wrp_world::Error) -> Self {
@@ -170,6 +171,7 @@ impl From<wrp_world::Error> for Rejection {
             wrp_world::Error::MaterialsRequired => Self::MaterialsRequired,
             wrp_world::Error::AlreadyBuilt => Self::AlreadyBuilt,
             wrp_world::Error::InvariantViolation => Self::Internal,
+            wrp_world::Error::InvalidTransfer => Self::InvalidTransfer,
         }
     }
 }

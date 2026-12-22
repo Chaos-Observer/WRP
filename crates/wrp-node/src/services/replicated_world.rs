@@ -12,7 +12,7 @@ use wrp_protocol::{Frame, MessageKind};
 use wrp_replication::{Request, Response};
 use wrp_transport_quic::{receive_request, respond};
 
-pub const PROFILE: &str = "helios-raft-host/1";
+pub const PROFILE: &str = "helios-raft-host/2";
 
 /// An operator clock attempt is distinct from a committed logical tick.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]

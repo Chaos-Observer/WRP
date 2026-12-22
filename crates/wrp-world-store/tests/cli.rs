@@ -45,7 +45,7 @@ fn operator_cli_persists_ticks_and_joined_world_state() {
     let status = run(&[path, "status"], None);
     assert!(status.status.success());
     let value: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
-    assert_eq!(value["profile"], "helios-local/1");
+    assert_eq!(value["profile"], "helios-local/2");
     assert_eq!(value["tick"], 1);
     assert_eq!(value["revision"], 1);
     let _ = std::fs::remove_file(database);

@@ -109,7 +109,7 @@ fn companion_session(base: &Path, id: u64) {
     );
     let (_, body) = response.split_once("\r\n\r\n").expect("HTTP body");
     let value: Value = serde_json::from_str(body).expect("session JSON");
-    assert_eq!(value["host_profile"], "helios-raft-host/1");
+    assert_eq!(value["host_profile"], "helios-raft-host/2");
     assert_eq!(value["world"], json!(vec![9; 32]));
     assert!(
         !body.contains(capability),
@@ -284,7 +284,7 @@ fn three_processes_fence_minority_recover_keys_and_restart_without_portal() {
         );
         assert_eq!(
             description["Description"]["host_profile"],
-            "helios-raft-host/1"
+            "helios-raft-host/2"
         );
         let original_config: serde_json::Value = serde_json::from_slice(
             &std::fs::read(base.join(format!("client-{id}-1.json"))).unwrap(),

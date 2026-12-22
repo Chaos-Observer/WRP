@@ -555,14 +555,14 @@ async fn dual_family_configuration_requires_explicit_distinct_binds_for_each_ser
     }]});
     let path = base.join("dual.json");
     for profile in [
-        "helios-raft-host/1",
+        "helios-raft-host/2",
         "social-raft-host/1",
         "alpine-raft-host/1",
     ] {
         config["replica_group"]["host_profile"] = json!(profile);
         std::fs::write(&path, config.to_string()).unwrap();
         let loaded = match profile {
-            "helios-raft-host/1" => wrp_node::config::open_client(&path),
+            "helios-raft-host/2" => wrp_node::config::open_client(&path),
             "social-raft-host/1" => wrp_node::config::open_social_client(&path),
             _ => wrp_node::alpine::open_client(&path),
         }
@@ -581,7 +581,7 @@ async fn dual_family_configuration_requires_explicit_distinct_binds_for_each_ser
             .is_ipv4());
         loaded.close().await;
     }
-    config["replica_group"]["host_profile"] = json!("helios-raft-host/1");
+    config["replica_group"]["host_profile"] = json!("helios-raft-host/2");
     for alternate in [json!(null), json!("[::1]:0")] {
         let mut wrong = config.clone();
         wrong["alternate_bind"] = alternate;

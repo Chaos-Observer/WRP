@@ -492,7 +492,7 @@ mod tests {
             "server_certificate": "host.cert.der",
             "discovery_file": "primary-discovery.json",
             "replica_group": {
-                "host_profile": "helios-raft-host/1",
+                "host_profile": "helios-raft-host/2",
                 "enrollment_policy": vec![7; 32],
                 "alternates": [{
                     "server_address": "127.0.0.1:2222",

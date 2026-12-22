@@ -67,7 +67,7 @@
       ]
     },
     "profile": {
-      "const": "helios-raft-host/1"
+      "const": "helios-raft-host/2"
     },
     "replication": {
       "const": "wrp-raft-quic-alpha/2"

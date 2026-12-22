@@ -33,7 +33,7 @@ SCENARIOS = {
 
 # Host protocol, replica RPC protocol, and native client diagnostic label.
 PROFILES = {
-    "world": ("helios-raft-host/1", "wrp-raft-quic-alpha/2", ""),
+    "world": ("helios-raft-host/2", "wrp-raft-quic-alpha/2", ""),
     "social": ("social-raft-host/1", "wrp-social-raft-quic-alpha/1", "social "),
     "alpine": ("alpine-raft-host/1", "wrp-alpine-raft-quic-alpha/1", "survey "),
     "asset": ("assets-raft-host/1", "wrp-assets-raft-quic-alpha/1", "asset "),

@@ -9,7 +9,7 @@ pub mod alpine;
 pub mod pelagos;
 pub mod workshop;
 
-pub const PROFILE: &str = "helios-local/1";
+pub const PROFILE: &str = "helios-local/2";
 pub const TICK_MS: u64 = 100;
 pub const STEP_MM: i32 = 250;
 pub const BOUNDARY_MM: i32 = 24_000;
@@ -56,9 +56,20 @@ pub fn moved(position: Point, x: i8, z: i8) -> Result<Point, Error> {
 #[serde(deny_unknown_fields)]
 pub enum Command {
     Join,
-    Move { x: i8, z: i8 },
-    Gather { resource: u8 },
+    Move {
+        x: i8,
+        z: i8,
+    },
+    Gather {
+        resource: u8,
+    },
     BuildBeacon,
+    /// Voluntarily give an exact number of samples to another participant
+    /// at the beacon. Only the authenticated holder's inventory can decrease.
+    TransferSamples {
+        recipient: IdentityId,
+        amount: u8,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -93,6 +104,7 @@ pub enum Error {
     MaterialsRequired,
     AlreadyBuilt,
     InvariantViolation,
+    InvalidTransfer,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -256,6 +268,10 @@ impl World {
         operation: OperationId,
         command: Command,
     ) -> Result<Decision, Error> {
+        // Transfer authorization always names a specific observed revision.
+        if matches!(command, Command::TransferSamples { .. }) {
+            return Err(Error::InvalidTransfer);
+        }
         let expected_revision = self
             .operations
             .get(&(actor, operation))
@@ -353,6 +369,33 @@ impl World {
                 player.materials -= 3;
                 self.beacon = true;
             }
+            Command::TransferSamples { recipient, amount } => {
+                if recipient == &actor || !(1..=3).contains(amount) {
+                    return Err(Error::InvalidTransfer);
+                }
+                if self.beacon {
+                    return Err(Error::AlreadyBuilt);
+                }
+                if player.materials < *amount {
+                    return Err(Error::MaterialsRequired);
+                }
+                if !player.position.within(Point::default(), INTERACTION_MM) {
+                    return Err(Error::OutOfRange);
+                }
+                // Only execute on an isolated candidate or a replay under validation.
+                player.materials -= amount;
+                let receiver = self
+                    .players
+                    .get_mut(recipient)
+                    .ok_or(Error::MissingPlayer)?;
+                if !receiver.position.within(Point::default(), INTERACTION_MM) {
+                    return Err(Error::OutOfRange);
+                }
+                receiver.materials = receiver
+                    .materials
+                    .checked_add(*amount)
+                    .ok_or(Error::Capacity)?;
+            }
             Command::Join => unreachable!(),
         }
         Ok(())
@@ -362,6 +405,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod transfer;
     fn actor(n: u8) -> IdentityId {
         IdentityId([n; 32])
     }

@@ -17,7 +17,7 @@ def run(trial: Trial):
             trial.request(1, {"operation": [90] * 16, "request": "Describe"}, actor)
             .get("Description", {})
             .get("host_profile")
-            == "helios-raft-host/1",
+            == "helios-raft-host/2",
         )
     first, _ = trial.leader()
     original = admit(1, "Join")
@@ -76,6 +76,42 @@ def run(trial: Trial):
         "conserved-resource",
         expected["harvested"] == [0] and sum(p["materials"] for p in expected["players"]) == 1,
     )
+    # Both participants are on the inclusive 1.5 m boundary. The authenticated
+    # gather winner must authorize a revision-bound transfer to the other actor.
+    holder = next(player["actor"][0] for player in expected["players"] if player["materials"] == 1)
+    recipient = 3 - holder
+    intent = {
+        "actor": [holder] * 32,
+        "operation": [21] * 16,
+        "expected_revision": int(expected["revision"]),
+        "command": {"TransferSamples": {"recipient": [recipient] * 32, "amount": 1}},
+    }
+    handoff = {"operation": intent["operation"], "request": {"Submit": {"intent": intent}}}
+    trial.check(
+        "sample-handoff-forged-sender-refused",
+        trial.request(replacement, handoff, recipient) == {"Rejected": "ActorMismatch"},
+    )
+    trial.check(
+        "sample-handoff-without-revision-refused",
+        trial.request(replacement, admit(21, intent["command"]), holder) == {"Rejected": "InvalidTransfer"},
+    )
+    transfer = trial.request(replacement, handoff, holder).get("Applied", {})
+    trial.check(
+        "sample-handoff-by-holder",
+        transfer.get("revision") == str(intent["expected_revision"] + 1) and transfer.get("replayed") is False,
+    )
+    stale = {**intent, "operation": [22] * 16}
+    trial.check(
+        "sample-handoff-second-debit-stale",
+        trial.request(replacement, {"operation": stale["operation"], "request": {"Submit": {"intent": stale}}}, holder)
+        == {"Rejected": "Stale"},
+    )
+    expected = trial.snapshot(replacement)["Snapshot"]
+    trial.check(
+        "sample-handoff-conserves-resource",
+        expected["harvested"] == [0] and {p["actor"][0]: p["materials"] for p in expected["players"]}
+        == {holder: 0, recipient: 1},
+    )
     other = next(i for i in trial.processes if i != replacement)
     trial.processes.pop(other).stop()
     trial.check("minority-read-refused", trial.snapshot(replacement) == "Unavailable")
@@ -102,6 +138,12 @@ def run(trial: Trial):
     state.pop("tick")
     expected.pop("tick")
     trial.check("all-physical-hosts-restart-retained-databases", state == expected)
+    replayed = trial.request(restored, handoff, holder).get("Applied", {})
+    trial.check(
+        "recovered-handoff-is-idempotent-after-restart",
+        replayed.get("replayed") is True and replayed.get("revision") == transfer["revision"]
+        and trial.snapshot(restored)["Snapshot"]["players"] == expected["players"],
+    )
     found = trial.request(
         restored, {"operation": [30] * 16, "request": {"Lookup": {"operation": [1] * 16}}}
     )
