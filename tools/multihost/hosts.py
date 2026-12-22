@@ -101,7 +101,11 @@ def install_replicas(remote, root, binaries, *, account_client=False, relay=Fals
     if arch not in ("aarch64", "x86_64"):
         raise RuntimeError("unsupported remote architecture")
     target = arch + "-unknown-linux-musl"
-    source = root / target / "debug"
+    # A release archive extracts into bin/. Never mix that input with a live Cargo tree.
+    folders = [root / target / part for part in ("bin", "debug") if (root / target / part).is_dir()]
+    if len(folders) != 1:
+        raise ValueError("expected exactly one extracted bin or debug directory per target")
+    source = folders[0]
     destination = remote.directory + "/target/debug"
     code, _ = remote.command("mkdir -p " + shlex.quote(destination))
     if code:

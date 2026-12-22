@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WRP local trial feedback",
+  "description": "Optional, user-shared observation from one invocation with synthetic data. The checks must form the ordered prefix. A failed run names the first unfinished step or shutdown. This report carries no proof of host identity or external reachability.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "passed",
+    "runtime_version",
+    "source_revision",
+    "stopped_at",
+    "profile",
+    "replication",
+    "scope",
+    "transport",
+    "family",
+    "physical_hosts",
+    "voters",
+    "operators",
+    "failure_model",
+    "os",
+    "arch",
+    "duration_ms",
+    "checks",
+    "cleaned",
+    "portal_required",
+    "public_reachability_tested"
+  ],
+  "properties": {
+    "schema": {
+      "const": "wrp-trial/1"
+    },
+    "passed": {
+      "type": "boolean"
+    },
+    "runtime_version": {
+      "type": "string",
+      "maxLength": 48,
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9a-z.-]+)?$"
+    },
+    "source_revision": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{40}$",
+      "maxLength": 40
+    },
+    "stopped_at": {
+      "enum": [
+        null,
+        "loopback_unavailable",
+        "empty_quorum_read",
+        "first_commit",
+        "one_winner",
+        "one_stale",
+        "leader_replaced",
+        "recover_original",
+        "idempotent_retry",
+        "minority_read_fenced",
+        "minority_write_fenced",
+        "state_after_restart",
+        "lookup_after_restart",
+        "dedup_after_restart",
+        "shutdown"
+      ]
+    },
+    "profile": {
+      "const": "helios-raft-host/1"
+    },
+    "replication": {
+      "const": "wrp-raft-quic-alpha/2"
+    },
+    "scope": {
+      "const": "loopback"
+    },
+    "transport": {
+      "const": "QUIC"
+    },
+    "family": {
+      "enum": [
+        "IPv4",
+        "IPv6",
+        "unavailable"
+      ]
+    },
+    "physical_hosts": {
+      "const": 1
+    },
+    "voters": {
+      "const": 3
+    },
+    "operators": {
+      "const": 1
+    },
+    "failure_model": {
+      "const": "crash"
+    },
+    "os": {
+      "enum": [
+        "windows",
+        "macos",
+        "linux",
+        "freebsd",
+        "openbsd",
+        "netbsd",
+        "android"
+      ]
+    },
+    "arch": {
+      "enum": [
+        "x86_64",
+        "aarch64",
+        "x86",
+        "arm",
+        "riscv64"
+      ]
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+    },
+    "checks": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "const": "empty_quorum_read"
+        },
+        {
+          "const": "first_commit"
+        },
+        {
+          "const": "one_winner"
+        },
+        {
+          "const": "one_stale"
+        },
+        {
+          "const": "leader_replaced"
+        },
+        {
+          "const": "recover_original"
+        },
+        {
+          "const": "idempotent_retry"
+        },
+        {
+          "const": "minority_read_fenced"
+        },
+        {
+          "const": "minority_write_fenced"
+        },
+        {
+          "const": "state_after_restart"
+        },
+        {
+          "const": "lookup_after_restart"
+        },
+        {
+          "const": "dedup_after_restart"
+        }
+      ],
+      "items": false,
+      "maxItems": 12
+    },
+    "cleaned": {
+      "type": "boolean"
+    },
+    "portal_required": {
+      "const": false
+    },
+    "public_reachability_tested": {
+      "const": false
+    }
+  },
+  "if": {
+    "properties": {
+      "passed": {
+        "const": true
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "family": {
+        "enum": [
+          "IPv4",
+          "IPv6"
+        ]
+      },
+      "stopped_at": {
+        "const": null
+      },
+      "checks": {
+        "minItems": 12
+      },
+      "cleaned": {
+        "const": true
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "stopped_at": {
+        "type": "string"
+      }
+    }
+  }
+}

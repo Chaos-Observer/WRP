@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
-spec = importlib.util.spec_from_file_location("wrp_sbom", ROOT / "tools/create_sbom.py")
+spec = importlib.util.spec_from_file_location("wrp_sbom", ROOT / "tools/release/create_sbom.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 

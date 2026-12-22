@@ -59,6 +59,16 @@ class ReplicaUpload(unittest.TestCase):
         self.assertEqual(self.remote.sftp.putfo.call_args.args[0].getvalue(), self.payload)
         self.remote.sftp.chmod.assert_called_with("/test/target/debug/" + self.binary.name, 0o700)
 
+    def test_extracted_release_or_debug_but_not_both(self):
+        target = self.binary.parent.parent
+        self.binary.parent.rename(target / "bin")
+        self.remote.command.side_effect = [(0, b""), (0, digest(self.payload).encode() + b"  file")]
+        result = install_replicas(self.remote, self.root, ["world"])
+        self.assertIn(self.binary.name, result["verified_sha256"])
+        self.binary.parent.mkdir()
+        with self.assertRaises(ValueError):
+            install_replicas(self.remote, self.root, ["world"])
+
     def test_rejects_wrong_architecture_before_transfer(self):
         self.remote.command.return_value = (0, b"")
         self.binary.write_bytes(self.payload[:18] + bytes([62]) + self.payload[19:])

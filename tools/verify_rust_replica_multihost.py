@@ -97,7 +97,7 @@ def main():
     parser.add_argument(
         "--prebuilt-root",
         type=Path,
-        help="Use local <arch>-unknown-linux-musl/debug voters. Skips all remote builds and workspace tests.",
+        help="Use extracted <arch>-unknown-linux-musl/bin or standalone debug voters. Skips all remote builds and workspace tests.",
     )
     parser.add_argument(
         "--distributed-account-clients",

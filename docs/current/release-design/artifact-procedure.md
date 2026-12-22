@@ -1,0 +1,54 @@
+# Controlled preview build and verification
+
+Each archive identifies its source commit, target, locked Cargo resolution and executable set. A combined preview also binds the exact static portal and both source revisions. The package version labels a distribution. Each crate and wire profile keeps its own version.
+
+## 1. Verify inputs
+
+Use clean, sibling `WRP` and `WRP-Platform` Git checkouts. Keep keys, machine logs, build caches and release outputs outside both repositories. Use Rust 1.89.0, Python 3.10+, Git, tar, Node.js 24 and pnpm 11. Start in WRP with a Python virtual environment active.
+
+```powershell
+python -m pip install ".[test]"
+cargo +1.89.0 fmt --all -- --check
+cargo +1.89.0 clippy --workspace --all-targets --locked -- -D warnings
+cargo +1.89.0 test --workspace --locked
+python tools/verify_architecture.py
+python tools/verify.py --jobs 3
+cargo +1.89.0 build --workspace --bins --locked
+Set-Location ../WRP-Platform
+pnpm install --frozen-lockfile
+$env:WRP_REQUIRE_CLEAN = '1'
+pnpm verify:stack
+pnpm verify:trial
+Set-Location ../WRP
+```
+
+Stop on any failing step. Follow the portal repository's browser setup instructions. Each component may be tested separately. Include web checks when shipping the portal.
+
+## 2. Produce a fresh archive
+
+```powershell
+python -B tools/release/preview.py --output ../WRP-Pilot-Release --web ../WRP-Platform/dist
+```
+
+The [builder](../../../tools/release/preview.py) exports HEAD to a disposable source directory, builds every binary with Cargo's locked release profile, and reads the executable targets from Cargo metadata. A custom `--target-dir` selects a build cache. The [PowerShell wrapper](../../../tools/release/build_pilot_release.ps1) accepts `-OutputRoot`, `-WebDirectory`, `-TargetDirectory` and `-Version`. Omit the web directory for a native-only build.
+
+The default artifact is `WRP-0.1.0-alpha.11-controlled-preview-unsigned-win-x64.zip` on Windows x64 with the portal. Linux targets are `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`. Supply the matching Rust target and C compiler when cross-compiling, then pass `--target`. A cross-build records `smoke: false` until the archive is independently exercised on its target. Keep per-target observations separate.
+
+## 3. Check the extracted artifact
+
+Obtain the expected ZIP digest through a trusted independent channel. Compare it before extracting a new copy. A matching digest from the same untrusted source gives no publisher authentication. On the target, run the verifier from a trusted checkout against that copy. Its default mode only reads files. Execution requires explicit selection.
+
+```powershell
+python -B tools/release/check_preview.py ../extracted --smoke
+powershell -NoProfile -File tools/release/verify_pilot_release.ps1 -ReleaseDirectory ../extracted -Mode Smoke -OutputPath ../trial-run-01.json
+```
+
+The second command applies to Windows. Both checkers verify the inventory before executing help checks and the synthetic three-voter trial. Any unexpected file, missing program, changed byte or startup failure blocks acceptance. Keep reports outside the extracted directory. To test the exact combined build, set the portal's `WRP_NODE_BIN_DIR` to its `bin/` and `WRP_TRIAL_SITE` to its `web/` before running `pnpm verify:trial`.
+
+## 4. Collect evidence and decide scope
+
+- [Tester instructions](../../../tools/release/preview-readme.md) cover local startup, shutdown, data retention and rollback to another folder. The native launcher initializes disposable identities and never migrates a persistent domain.
+- [Local reports](../../../specs/validation/trial-report-v1.json) are opt-in, unsigned and have no host identifier. Aggregate reviewed reports with `python tools/evidence/trial.py ../feedback --output ../summary.json`. Counts represent distinct content. They cannot establish a unique user count or public reachability.
+- Run the [multi-host trials](../../../tools/multihost/README.md) from immutable extracted programs away from Cargo build outputs. Retain the input digests, host and operator counts, path, failures, cleanup status and original operation checks. Distribute only reviewed summaries.
+- The ZIP includes `preview.json`, `SHA256SUMS.txt`, a Cargo SPDX 2.3 inventory and license texts. The application inventory includes build and test dependencies. The combined build adds the portal's CycloneDX inventory and license notices. Review declared terms, transitive components and any crates lacking standalone license files before wider distribution.
+- A controlled preview has no publisher signature. Public promotion requires a reviewed tag, signed artifacts and provenance, independent network and operator measurements, revocation, upgrade and recovery drills, production key management, reviewed message encryption and a security response process. Track each gate in the [release plan](../../../specs/release/v1-design-plan.json).

@@ -66,15 +66,15 @@ try {
     Invoke-WrpVerificationCheck 'rust-format' 'cargo' @("+$Toolchain", 'fmt', '--all', '--', '--check')
     Invoke-WrpVerificationCheck 'rust-clippy' 'cargo' @("+$Toolchain", 'clippy', '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings')
     Invoke-WrpVerificationCheck 'rust-workspace' 'cargo' @("+$Toolchain", 'test', '--workspace', '--locked')
-    Invoke-WrpVerificationCheck 'account-process-acceptance' 'python' @('tools/verify_account_region.py', (Join-Path $env:CARGO_TARGET_DIR 'debug'))
-    Invoke-WrpVerificationCheck 'route-record-node' 'node' @('tools/verify_zero_config_v1.mjs')
-    Invoke-WrpVerificationCheck 'route-withdrawal-node' 'node' @('tools/verify_route_withdrawal_v1.mjs')
-    Invoke-WrpVerificationCheck 'peer-vector-node' 'node' @('tools/verify_peer_advertisement_v1.mjs')
-    Invoke-WrpVerificationCheck 'transfer-receipt-node' 'node' @('tools/verify_transfer_receipt_v1.mjs')
-    Invoke-WrpVerificationCheck 'content-manifest-vector-node' 'node' @('tools/verify_content_manifest_v1.mjs')
+    Invoke-WrpVerificationCheck 'account-process-acceptance' 'python' @('tools/fixtures/verify_account_region.py', (Join-Path $env:CARGO_TARGET_DIR 'debug'))
+    Invoke-WrpVerificationCheck 'route-record-node' 'node' @('conformance/node/check_zero_config_v1.mjs')
+    Invoke-WrpVerificationCheck 'route-withdrawal-node' 'node' @('conformance/node/check_route_withdrawal_v1.mjs')
+    Invoke-WrpVerificationCheck 'peer-vector-node' 'node' @('conformance/node/check_peer_advertisement_v1.mjs')
+    Invoke-WrpVerificationCheck 'transfer-receipt-node' 'node' @('conformance/node/check_transfer_receipt_v1.mjs')
+    Invoke-WrpVerificationCheck 'content-manifest-vector-node' 'node' @('conformance/node/check_content_manifest_v1.mjs')
     Invoke-WrpVerificationCheck 'release-design' 'python' @('tools/verify_release_design.py')
-    Invoke-WrpVerificationCheck 'ipv6-classifier-powershell51' 'powershell.exe' @('-NoProfile', '-File', 'tools/test_public_ipv6_preflight.ps1')
-    Invoke-WrpVerificationCheck 'ipv6-classifier-pwsh' 'pwsh' @('-NoProfile', '-File', 'tools/test_public_ipv6_preflight.ps1')
+    Invoke-WrpVerificationCheck 'ipv6-classifier-powershell51' 'powershell.exe' @('-NoProfile', '-File', 'tools/network/test_public_ipv6_preflight.ps1')
+    Invoke-WrpVerificationCheck 'ipv6-classifier-pwsh' 'pwsh' @('-NoProfile', '-File', 'tools/network/test_public_ipv6_preflight.ps1')
 } catch {
     $failure = $_.Exception.Message
 } finally {

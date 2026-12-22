@@ -61,3 +61,16 @@ fn standalone_replay_rejects_wrong_region_and_duplicate_deltas() {
         }
     }
 }
+
+#[test]
+fn help_is_a_successful_non_mutating_smoke_check() {
+    for flag in ["--help", "-h"] {
+        let reply = Command::new(BIN).arg(flag).output().unwrap();
+        assert!(reply.status.success());
+        assert!(reply.stderr.is_empty());
+        assert!(String::from_utf8(reply.stdout)
+            .unwrap()
+            .contains("replay SEED"));
+    }
+    assert!(!Command::new(BIN).output().unwrap().status.success());
+}

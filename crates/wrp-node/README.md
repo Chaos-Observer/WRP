@@ -17,7 +17,7 @@
 
 [共享运行组](src/runtime/group/mod.rs)负责 QUIC、持久化、复制与生命周期。[策略装配](src/runtime/group/governance.rs)把服务及创世配置绑定到登记策略。[账户资产服务](src/services/account_assets/mod.rs)在同一复制组处理设备控制与资产操作，使用独立的[请求与回复](src/services/account_assets/wire.rs)。[原生客户端](src/clients/account_assets/mod.rs)分开处理[回复校验](src/clients/account_assets/verify.rs)、[私有操作日志](src/clients/account_assets/journal.rs)和[只读诊断](src/clients/account_assets/diagnostics.rs)。
 
-使用 `wrp-account-assets-replica` 与 `wrp-account-assets-client`。参见[操作与故障说明](../../docs/project/architecture/account-assets.md)和[三副本试验](../../tools/multihost/README.md)。保留原账户与资产程序的独立 profile、日志和数据库。
+使用 `wrp-account-assets-replica` 与 `wrp-account-assets-client`。参见[操作与故障说明](../../docs/current/domains/assets.md)和[三副本试验](../../tools/multihost/README.md)。保留原账户与资产程序的独立 profile、日志和数据库。
 
 ## 零配置试验程序
 
@@ -26,14 +26,14 @@
 - [参数](src/bin/wrp-zeroconf/args.rs)和[公共字段](src/bin/wrp-zeroconf/common.rs)定义 CLI 边界和候选限制。
 - [目录](src/bin/wrp-zeroconf/directory/mod.rs)处理登记、查找、撤销、租约与传播。[存储](src/bin/wrp-zeroconf/directory/store.rs)处理本机文件。[提交](src/bin/wrp-zeroconf/directory/commit.rs)决定能否确认。[租约](src/bin/wrp-zeroconf/directory/leases.rs)维护连接配额。[转发](src/bin/wrp-zeroconf/directory/relay.rs)处理有界消息，[隧道](src/bin/wrp-zeroconf/directory/tunnels.rs)管理端口和监听通知。
 - [节点](src/bin/wrp-zeroconf/node/mod.rs)组合路径与登记，[发布端](src/bin/wrp-zeroconf/node/publisher.rs)分配持久序号并补发撤销，[通告](src/bin/wrp-zeroconf/advertisement.rs)生成签名候选，[试验客户端](src/bin/wrp-zeroconf/node/client.rs)执行消息交换。
-- [隧道主机](src/connection/tunnel/host.rs)在中继重启后重新监听。[签名撤销与恢复规则](../../docs/project/architecture/directory-recovery.md)说明持久化、部分确认和旧版升级条件。
+- [隧道主机](src/connection/tunnel/host.rs)在中继重启后重新监听。[签名撤销与恢复规则](../../docs/current/architecture/network.md)说明持久化、部分确认和旧版升级条件。
 - [TURN 服务适配](src/bin/wrp-zeroconf/turn_service.rs)由独立子命令启动。
 
 [目录](tests/zeroconf_cli/directory.rs)、[发布端](tests/zeroconf_cli/publisher.rs)和[中继](tests/zeroconf_cli/relay.rs)使用同一[进程测试入口](tests/zeroconf_cli.rs)，可按 `cargo test --locked -p wrp-node --test zeroconf_cli publisher::` 分组运行。
 
 ## 复验
 
-从仓库根执行以下命令。需要 Rust 1.89、锁定依赖与本机回环套接字。多机试验另行登记，证据范围见[模块索引](../../docs/project/architecture/module-index.md)。
+从仓库根执行以下命令。需要 Rust 1.89、锁定依赖与本机回环套接字。多机试验另行登记，证据范围见[模块索引](../../docs/current/architecture/module-index.md)。
 
 ```sh
 cargo +1.89.0 fmt -p wrp-node -- --check

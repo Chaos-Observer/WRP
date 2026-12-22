@@ -45,7 +45,7 @@ python -B tools/verify_rust_replica_multihost.py --local-processes --primary-ser
 仅在拥有授权的环境运行。使用已核对的主机记录和独立 SSH 凭据来源。去掉 `--local-processes`，改用 `--prior-evidence` 指向本地私有登记记录，其中 `remote_hosts` 需含地址和 SSH 指纹不同的两台 Linux 主机，架构为 aarch64 与 x86_64。由试验控制进程私下提供 `WRP_VERIFY_SSH_CREDENTIALS`，其 JSON 对象按登记地址查找用户名及口令。禁止把凭据放入命令参数、脚本、报告或版本库。验证进程在启动子进程前移除此环境变量。首次记录的主机指纹仍需独立核实。
 
 - 默认物理模式传输源码，在两个临时目录各自运行 Rust 工作区测试。远程需有 Rust、依赖和足够磁盘空间。
-- `--prebuilt-root DIR` 仅上传指定的 Linux 副本和临时运行数据。准备 `DIR/<arch>-unknown-linux-musl/debug/wrp-<service>-replica`。工具检查 ELF 架构并对比上传后的 SHA-256，匹配后才标成可执行。该路径没有在远端重跑工作区测试。
+- `--prebuilt-root DIR` 仅上传指定的 Linux 副本和临时运行数据。将核验过的发布包解压到 `DIR/<arch>-unknown-linux-musl/`，使用其中的 `bin/wrp-<service>-replica`。也可以提供同位置的独立 `debug/`，不能同时提供两个目录。控制机也应使用独立解压的程序。整个试验期间禁止重建、替换或升级参测程序。工具检查 ELF 架构并对比上传后的 SHA-256，匹配后才标成可执行。该路径没有在远端重跑工作区测试。
 - `--cohost-workshop-on` 仅适用单独的预编译工坊试验。两席共享一台 Linux 主机，失去该主机会失去多数派。
 
 固定证书和私网 IPv4 QUIC 测试不提供公网、独立运营者或恶意投票者验收。试验只终止指定副本进程，保留数据库重启。电源故障和介质损坏另测。除显式分布式账户客户端试验外，所有原生请求来自控制机。
@@ -62,12 +62,12 @@ python -B tools/verify_rust_replica_multihost.py --local-processes --primary-ser
 
 ```sh
 python tools/evidence/replica.py compare --revision FULL_COMMIT --local artifacts/local-six-01/verification.json --physical artifacts/physical-six-01/verification.json --output artifacts/comparison-01.json
-python tools/evidence/replica.py verify docs/project/architecture/replica-comparison-20261222.json --git
-python tools/evidence/replica.py verify docs/project/architecture/account-assets-comparison-20261222.json --git
+python tools/evidence/replica.py verify specs/validation/runs/replica-comparison-20261222.json --git
+python tools/evidence/replica.py verify specs/validation/runs/account-assets-comparison-20261222.json --git
 ```
 
-有完整历史的仓库可用 `--git` 校对记录的源码。无 Git 的导出目录省略此选项，只核对摘要内一致性。[归档对照](../../docs/project/architecture/replica-comparison-20261222.json)的每组 `leaders` 依次是初始主节点、切主后主节点和全组恢复后的主节点。两种拓扑无需选到同一主节点。本机检查名中的 `local-process` 在比较时映射成对应三机检查名中的 `physical`，表内只列一份共同清单。原始报告和各自的摘要值分别保留。
+有完整历史的仓库可用 `--git` 校对记录的源码。无 Git 的导出目录省略此选项，只核对摘要内一致性。[归档对照](../../specs/validation/runs/replica-comparison-20261222.json)的每组 `leaders` 依次是初始主节点、切主后主节点和全组恢复后的主节点。两种拓扑无需选到同一主节点。本机检查名中的 `local-process` 在比较时映射成对应三机检查名中的 `physical`，表内只列一份共同清单。原始报告和各自的摘要值分别保留。
 
-[账户与资产对照](../../docs/project/architecture/account-assets-comparison-20261222.json)使用相同的 `compare` 命令和独立输入路径。242 个文件中有 54 个按 CRLF 签出。该版本要求相同顺序的 74 项检查，并额外核对客户端放置、只读路径、主节点和各架构程序清单。禁止把更换场景的试验直接套用在这份记录上。
+[账户与资产对照](../../specs/validation/runs/account-assets-comparison-20261222.json)使用相同的 `compare` 命令和独立输入路径。242 个文件中有 54 个按 CRLF 签出。该版本要求相同顺序的 74 项检查，并额外核对客户端放置、只读路径、主节点和各架构程序清单。禁止把更换场景的试验直接套用在这份记录上。
 
 六组对照的 `source` 中记录的 214 份文件有 54 份在试验时按 Windows CRLF 签出，其余为 LF。验证器从 Git blob 还原这些换行后逐项核对。后续新签出的源码和固定样例使用仓库指定的 LF。源码和程序摘要均用于标识观测输入，不能证明可重复编译、主机身份来源或独立第三方背书。

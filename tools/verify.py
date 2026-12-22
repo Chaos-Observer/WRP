@@ -42,10 +42,9 @@ def plan(quick, node):
     for peer, driver in PAIRED_NODE.items():
         if not (SUITE / peer).is_file() or "conformance/" + driver not in jobs:
             raise ValueError(f"missing paired check {peer} or {driver}")
-    for script in sorted((ROOT / "tools").glob("verify_*.mjs")):
-        add(script)
     for script in ("verify_module_map.py", "test_module_map.py", "verify_release_design.py",
-                   "models/test_simulate_region_capacity.py", "test_prebuilt_replicas.py"):
+                   "models/test_simulate_region_capacity.py", "test_prebuilt_replicas.py",
+                   "evidence/test_trial.py", "release/test_preview.py"):
         add(ROOT / "tools" / script)
     add(ROOT / "tools/verify_asset_contract.py", "--check-only")
     add(SUITE / "peer_recovery.py")

@@ -1,7 +1,7 @@
 {
   "schema": "wrp-module-map/1",
   "baseline": "1.2-candidate",
-  "release_revision": 7,
+  "release_revision": 8,
   "components": [
     {
       "id": "Protocol",

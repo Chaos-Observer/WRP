@@ -19,7 +19,7 @@ CATALOG = {"components": ("C", 16), "interfaces": ("I", 16),
 LEVELS = {"L0", "L1", "L2", "L3", "L4", "L5"}
 
 
-def validate(manifest, root=ROOT):
+def validate(manifest, root=ROOT, *, check_index=True):
     """Return diagnostics without modifying the manifest, files or invoking the network."""
     errors = []
     root = Path(root).resolve()
@@ -67,7 +67,8 @@ def validate(manifest, root=ROOT):
             error(field, "missing explanation")
     documents = strings(manifest.get("documents"), "documents")
     for doc in documents:
-        local_path(doc, "documents")
+        if not (not check_index and doc == INDEX):
+            local_path(doc, "documents")
         if not doc.endswith(".md"):
             error(doc, "design document must be Markdown")
     schemas = manifest.get("schemas")
@@ -97,10 +98,11 @@ def validate(manifest, root=ROOT):
         indexes[group] = {row["id"]: row for row in rows if isinstance(row, dict) and isinstance(row.get("id"), str)}
         for row in indexes[group].values():
             loc = row["id"]
-            if group != "decisions" and not nonempty(row.get("title")):
+            if not nonempty(row.get("title")):
                 error(loc, "missing title")
             doc = row.get("document")
-            local_path(doc, loc + ".document")
+            if not (not check_index and doc == INDEX):
+                local_path(doc, loc + ".document")
             if doc not in documents:
                 error(loc, "document is outside design index")
 
@@ -191,53 +193,69 @@ def validate(manifest, root=ROOT):
         missing = set(indexes[group]) - seen
         if missing:
             error(group, f"orphaned catalog entries {sorted(missing)}")
-    # Check that the prose retains the exact catalog anchors used by machine references.
-    for group, filename in (("components", "system.md"), ("interfaces", "protocol.md"),
-                            ("decisions", "decisions.md"), ("milestones", "delivery.md")):
-        p = root / "docs/project/architecture" / filename
-        if p.is_file():
-            prose = p.read_text(encoding="utf-8")
-            for key in indexes[group]:
-                if not re.search(r"\b" + re.escape(key) + r"\b", prose):
-                    error(key, f"missing prose anchor in {filename}")
-    if errors:
-        return errors
-    decision_path = root / "docs/project/architecture/decisions.md"
-    if decision_path.is_file():
-        decision_prose = decision_path.read_text(encoding="utf-8")
-        for row in indexes["decisions"].values():
-            matching = [line for line in decision_prose.splitlines() if line.startswith("| " + row["id"] + " |")]
-            if len(matching) != 1 or set(re.findall(r"A[0-9]{2}", matching[0])) != set(row.get("scenarios", [])):
-                error(row["id"], "decision acceptance references differ from manifest")
-    if errors:
-        return errors
-    coverage = root / "docs/project/architecture/coverage.md"
-    scenarios = root / "docs/project/architecture/scenarios.md"
-    if coverage.is_file():
-        prose = coverage.read_text(encoding="utf-8")
-        for row in indexes["requirements"].values():
-            expected = "| " + " | ".join([row["id"] + " " + row.get("title", ""),
-                ", ".join(row.get("components", [])), ", ".join(row.get("interfaces", [])),
-                ", ".join(row.get("scenarios", [])), row.get("milestone", ""),
-                row.get("status", ""), "[" + Path(row.get("document", "")).stem + "](" + Path(row.get("document", "")).name + ")"]) + " |"
-            if expected not in prose:
-                error(row["id"], "human-readable coverage differs from manifest")
-    if scenarios.is_file():
-        prose = scenarios.read_text(encoding="utf-8")
-        for row in indexes["scenarios"].values():
-            heading = "## " + row["id"] + " " + row.get("title", "")
-            if heading not in prose:
-                error(row["id"], "missing human-readable scenario")
-            for field in ("preconditions", "steps", "pass_criteria", "failure_criteria"):
-                values = row.get(field, [])
-                for value in values if isinstance(values, list) else []:
-                    if isinstance(value, str) and value not in prose:
-                        error(row["id"], "human-readable scenario differs from manifest")
+    for group, filename in (("components", "system.md"), ("interfaces", "protocol.md")):
+        path = root / "docs/current/architecture" / filename
+        if not path.is_file():
+            error(group, f"missing {filename}")
+            continue
+        prose = path.read_text(encoding="utf-8")
+        for key in indexes[group]:
+            if not re.search(r"\b" + re.escape(key) + r"\b", prose):
+                error(key, f"missing prose anchor in {filename}")
+    for row in indexes["decisions"].values():
+        if not nonempty(row.get("tradeoff")):
+            error(row["id"], "missing decision tradeoff")
+    if not errors and check_index:
+        index = root / INDEX
+        if not index.is_file() or index.read_text(encoding="utf8") != render_index(manifest):
+            error(INDEX, "stale traceability index, regenerate with --write")
     return errors
 
 
+INDEX = "docs/current/architecture/traceability.md"
+
+
+def render_index(manifest):
+    """Build a single review surface from the validated machine-readable catalog."""
+    lines = [
+        "# 架构决策、需求与验收场景", "",
+        "从[机器清单](../../../specs/architecture/v1.2.json)生成。更新清单后执行 "
+        "`python tools/verify_architecture.py --write`。场景列出需要验证的行为，实测范围见[验收说明](../acceptance.md)。", "",
+        "## 设计决策", "",
+        "| 编号 | 选择 | 理由与代价 | 关联场景 |", "| --- | --- | --- | --- |",
+    ]
+    for row in manifest["decisions"]:
+        lines.append(f"| {row['id']} | {row['title']} | {row['tradeoff']} | {', '.join(row['scenarios'])} |")
+    lines += ["", "## 交付依赖", "", "| 编号 | 目标 | 前置条件 |", "| --- | --- | --- |"]
+    for row in manifest["milestones"]:
+        lines.append(f"| {row['id']} | {row['title']} | {', '.join(row['dependencies']) or '无'} |")
+    lines += [
+        "", "## 需求与负责组件", "",
+        "`partial` 表示仅有局部证据。`design_candidate` 表示设计候选。"
+        "各项的测试文件、结果范围与限制随清单中的 `current_evidence` 逐条记录。", "",
+        "| 需求 | 负责人 | 相关组件 | 接口 | 场景 | 依赖阶段 | 状态 | 契约 |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for row in manifest["requirements"]:
+        doc = Path(row["document"])
+        columns = [row["id"] + " " + row["title"], row["owner"]]
+        columns.extend(", ".join(row[key]) for key in ("components", "interfaces", "scenarios"))
+        columns.extend([row["milestone"], row["status"], f"[{doc.stem}]({doc.name})"])
+        lines.append("| " + " | ".join(columns) + " |")
+    lines += ["", "## 验收方法", "", "每项都需要指定的[证据层级](network.md#全球验收层级)。"
+              "更多进程无法代替独立物理主机或运营者。"]
+    for row in manifest["scenarios"]:
+        doc = Path(row["document"])
+        lines += ["", f"### {row['id']} {row['title']}", "",
+                  f"{row['required_evidence_level']} · [{doc.stem}]({doc.name})", ""]
+        for field, title in (("preconditions", "前提"), ("steps", "执行"),
+                             ("pass_criteria", "通过"), ("failure_criteria", "失败")):
+            lines.append(f"- **{title}** " + " ".join(row[field]))
+    return "\n".join(lines) + "\n"
+
+
 def source_inventory(manifest, root=ROOT):
-    paths = set(manifest["documents"]) | {MANIFEST, "tools/verify_architecture.py", "conformance/review/check_architecture.py", "wrp_runtime/call_contract.py", "conformance/models/check_call_contract.py", "conformance/models/check_read_permit_model.py", "wrp_runtime/read_permit.py", "conformance/models/check_read_permit_contract.py", "wrp_runtime/read_permit_store.py", "conformance/models/check_read_permit_store.py", "wrp_runtime/read_permit_replica.py", "conformance/models/check_read_permit_replica.py", "tools/record_verification.py", "conformance/review/check_verification_evidence.py", "docs/project/runtime/response-proof-recovery.md"}
+    paths = set(manifest["documents"]) | {MANIFEST, "tools/verify_architecture.py", "conformance/review/check_architecture.py", "wrp_runtime/call_contract.py", "conformance/models/check_call_contract.py", "conformance/models/check_read_permit_model.py", "wrp_runtime/read_permit.py", "conformance/models/check_read_permit_contract.py", "wrp_runtime/read_permit_store.py", "conformance/models/check_read_permit_store.py", "wrp_runtime/read_permit_replica.py", "conformance/models/check_read_permit_replica.py", "tools/record_verification.py", "conformance/review/check_verification_evidence.py", "docs/current/runtime/client-recovery.md"}
     paths.update(manifest.get("schemas", []))
     for row in manifest["requirements"]:
         paths.update(item["path"] for item in row["current_evidence"])
@@ -247,10 +265,14 @@ def source_inventory(manifest, root=ROOT):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path, help="write a new report, never overwrite existing evidence")
+    parser.add_argument("--write", action="store_true", help="regenerate the architecture index")
     args = parser.parse_args()
     try:
         manifest = json.loads((ROOT / MANIFEST).read_text(encoding="utf-8"))
-        errors = validate(manifest)
+        errors = validate(manifest, check_index=not args.write)
+        if args.write and not errors:
+            (ROOT / INDEX).write_text(render_index(manifest), encoding="utf8", newline="\n")
+            errors = validate(manifest)
         report = {"schema": "wrp-architecture-check/1", "created_utc": datetime.now(timezone.utc).isoformat(),
                   "result": "fail" if errors else "pass", "scope": "structural design traceability only",
                   "counts": {key: len(manifest.get(key, [])) for key in CATALOG}, "errors": errors,

@@ -35,13 +35,13 @@ def source_inventory():
     paths = set()
     for name in ("Cargo.toml", "Cargo.lock", "README.md", "LICENSE", "AGENTS.md"):
         paths.add(ROOT / name)
-    for directory in ("crates", "specs", "tools", "docs/project"):
+    for directory in ("crates", "specs", "tools", "docs/current"):
         paths.update(p for p in (ROOT / directory).rglob("*") if p.is_file() and not any(x in ("target", "__pycache__") for x in p.parts))
     portal_files = ("AGENTS.md", "README.md", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",
                     "tsconfig.json", "tsconfig.app.json", "tsconfig.node.json", "vite.config.ts",
                     "vitest.config.ts", "playwright.config.ts", "playwright.production.config.ts", "index.html", ".gitignore")
     paths.update(PORTAL / name for name in portal_files)
-    for directory in ("src", "browser-tests", "docs", "deploy"):
+    for directory in ("src", "tests/browser", "docs", "deploy", "public", "tools"):
         paths.update(p for p in (PORTAL / directory).rglob("*") if p.is_file() and p.suffix not in (".map", ".tsbuildinfo"))
     result = {}
     for path in sorted(paths):

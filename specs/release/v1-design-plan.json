@@ -1,13 +1,13 @@
 {
   "document": "wrp-release-design",
-  "revision": 7,
+  "revision": 8,
   "status": "design-candidate",
   "last_reviewed": "2026-12-22",
   "normative_status": "candidate-design; not a frozen public wire profile",
   "baseline": [
-    "docs/project/WRP-v1-complete-design.md",
-    "docs/project/v1-runtime-implementation-status.md",
-    "docs/project/release-design/README.md"
+    "docs/current/first-distributed-design.md",
+    "docs/current/acceptance.md",
+    "docs/current/release-design/README.md"
   ],
   "readiness_rule": "Design readiness does not imply implementation, public-network reachability, independent operators, or release authorization.",
   "evidence_levels": [
@@ -39,17 +39,16 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/first-distributed-design.md",
-        "docs/project/v1-runtime-implementation-status.md",
-        "docs/history/20261221/project-review-20261221.md",
-        "docs/project/release-design/README.md",
-        "docs/project/operations/real-machine-validation-and-observability-v1.md",
+        "docs/current/first-distributed-design.md",
+        "docs/current/acceptance.md",
+        "docs/current/release-design/README.md",
+        "docs/current/operations/real-machine-validation-and-observability-v1.md",
         "specs/validation/real-machine-run-v1.json",
-        "tools/collect_real_machine_preflight.ps1",
-        "docs/project/architecture/modules.md",
-        "docs/project/replica-physical-20261222.json",
-        "docs/project/architecture/workshop-journal-physical-20261222.json",
-        "docs/project/architecture/replica-comparison-20261222.json"
+        "tools/evidence/collect_real_machine_preflight.ps1",
+        "docs/current/architecture/modules.md",
+        "specs/validation/runs/replica-physical-20261222.json",
+        "specs/validation/runs/workshop-journal-physical-20261222.json",
+        "specs/validation/runs/replica-comparison-20261222.json"
       ],
       "blocking_reason": "Current services use static trusted CFT groups and do not constitute a public independent-operator mesh.",
       "acceptance_scenarios": [
@@ -71,10 +70,10 @@
       "test_status": "verified_scoped",
       "evidence": [
         "specs/p2p/",
-        "docs/project/architecture/freeze.md",
+        "docs/current/architecture/protocol.md",
         "specs/assets/recovery.schema.json",
         "specs/assets/recovery-vectors.json",
-        "docs/project/architecture/client-journal.md"
+        "docs/current/runtime/client-recovery.md"
       ],
       "blocking_reason": "Selected peer-advertisement, transfer-receipt, content-manifest and asset families have vectors. Unified identity, authorization, world and all asset records are not frozen across implementations.",
       "acceptance_scenarios": [
@@ -95,9 +94,8 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/domains/identity-recovery-v1.md",
-        "docs/project/v1-runtime-implementation-status.md",
-        "docs/project/domains/account-region-v1.md",
+        "docs/current/architecture/personal.md",
+        "docs/current/acceptance.md",
         "crates/wrp-replication/src/account_region.rs",
         "crates/wrp-replication/src/account_region/tests.rs",
         "crates/wrp-node/src/services/account_region.rs",
@@ -106,15 +104,16 @@
         "crates/wrp-node/src/bin/wrp-account-client.rs",
         "crates/wrp-node/src/bin/wrp-account-replica.rs",
         "crates/wrp-node/src/bin/wrp-account-companion.rs",
-        "tools/verify_account_region.py",
-        "docs/project/evidence/account-region-20261221.json",
-        "docs/project/architecture/replica-comparison-20261222.json",
+        "tools/fixtures/verify_account_region.py",
+        "specs/validation/summaries/account-region-20261221.json",
+        "specs/validation/runs/replica-comparison-20261222.json",
         "tools/multihost/account.py",
-        "docs/project/architecture/account-assets.md",
-        "docs/project/architecture/account-assets-comparison-20261222.json",
+        "docs/current/domains/assets.md",
+        "specs/validation/runs/account-assets-comparison-20261222.json",
         "crates/wrp-replication/src/account_assets/admission.rs",
         "crates/wrp-node/src/services/account_assets/mod.rs",
-        "tools/multihost/account_assets.py"
+        "tools/multihost/account_assets.py",
+        "specs/validation/runs/account-assets-comparison-20261222-v4.json"
       ],
       "blocking_reason": "Pelagos guardian recovery and workshop device enrollment passed separate trusted three-host trials. Link still uses temporary endpoint identities. No shared account admission or cross-service recovery has been validated.",
       "acceptance_scenarios": [
@@ -137,12 +136,10 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/domains/ai-agent-delegation-v1.md",
-        "docs/project/v1-runtime-implementation-status.md",
-        "docs/project/architecture/shared-agent.md",
-        "docs/project/architecture/shared-agent-local-20261222.json",
-        "docs/project/architecture/workshop-service.md",
-        "docs/project/architecture/workshop-journal-physical-20261222.json"
+        "docs/current/domains/agents.md",
+        "docs/current/acceptance.md",
+        "specs/validation/runs/shared-agent-local-20261222.json",
+        "specs/validation/runs/workshop-journal-physical-20261222.json"
       ],
       "blocking_reason": "The shared agent application and workshop account for grants in different profiles. No shared production executor or cross-service authority has been verified.",
       "acceptance_scenarios": [
@@ -164,17 +161,18 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/runtime/distributed-write-semantics-v1.md",
-        "docs/project/v1-runtime-implementation-status.md",
-        "docs/project/architecture/client-journal.md",
+        "docs/current/runtime/distributed-write-semantics-v1.md",
+        "docs/current/acceptance.md",
+        "docs/current/runtime/client-recovery.md",
         "crates/wrp-node/src/clients/workshop_client/journal.rs",
-        "docs/project/architecture/workshop-journal-physical-20261222.json",
-        "docs/project/replica-physical-20261222.json",
-        "docs/project/architecture/replica-comparison-20261222.json",
+        "specs/validation/runs/workshop-journal-physical-20261222.json",
+        "specs/validation/runs/replica-physical-20261222.json",
+        "specs/validation/runs/replica-comparison-20261222.json",
         "specs/assets/recovery.schema.json",
         "specs/assets/recovery-vectors.json",
-        "docs/project/architecture/account-assets.md",
-        "docs/project/architecture/account-assets-comparison-20261222.json"
+        "docs/current/domains/assets.md",
+        "specs/validation/runs/account-assets-comparison-20261222.json",
+        "specs/validation/runs/account-assets-comparison-20261222-v4.json"
       ],
       "blocking_reason": "Workshop and asset journals recover retained requests across leader loss. The two runs used six separate groups, with all clients on Windows. The portal handoff is a separate loopback test. No proof of cross-device recovery or public relay change.",
       "acceptance_scenarios": [
@@ -197,9 +195,9 @@
       "implementation_status": "candidate",
       "test_status": "candidate",
       "evidence": [
-        "docs/project/runtime/membership-transition-v1.md",
-        "docs/project/architecture/account-assets.md",
-        "docs/project/architecture/account-assets-comparison-20261222.json"
+        "docs/current/runtime/membership-transition-v1.md",
+        "docs/current/domains/assets.md",
+        "specs/validation/runs/account-assets-comparison-20261222.json"
       ],
       "blocking_reason": "Dynamic membership and operator lifecycle are not implemented for public operation.",
       "acceptance_scenarios": [
@@ -220,13 +218,13 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/release-design/operations-evolution.md",
-        "docs/project/v1-runtime-implementation-status.md",
-        "docs/project/architecture/client-journal.md",
-        "docs/project/architecture/workshop-journal-physical-20261222.json",
-        "docs/project/architecture/replica-comparison-20261222.json",
-        "docs/project/architecture/account-assets.md",
-        "docs/project/architecture/account-assets-comparison-20261222.json"
+        "docs/current/release-design/README.md",
+        "docs/current/acceptance.md",
+        "docs/current/runtime/client-recovery.md",
+        "specs/validation/runs/workshop-journal-physical-20261222.json",
+        "specs/validation/runs/replica-comparison-20261222.json",
+        "docs/current/domains/assets.md",
+        "specs/validation/runs/account-assets-comparison-20261222.json"
       ],
       "blocking_reason": "Archive lifecycle, full backup/restore and disk-exhaustion runbooks need a common candidate evidence set.",
       "acceptance_scenarios": [
@@ -249,15 +247,13 @@
       "implementation_status": "implemented_unverified",
       "test_status": "blocked_external",
       "evidence": [
-        "docs/project/global-p2p-network-v1.md",
-        "docs/project/release-design/global-deployment.md",
-        "docs/project/release-design/ipv6-preflight.md",
-        "tools/check_public_ipv6.ps1",
-        "docs/project/operations/real-machine-validation-and-observability-v1.md",
+        "docs/current/architecture/network.md",
+        "docs/current/operations/real-machine-validation-and-observability-v1.md",
+        "tools/network/check_public_ipv6.ps1",
         "specs/validation/real-machine-run-v1.json",
-        "tools/collect_real_machine_preflight.ps1",
+        "tools/evidence/collect_real_machine_preflight.ps1",
         "experiments/wrp-link/three-host-alpha2.json",
-        "docs/project/architecture/workshop-journal-physical-20261222.json"
+        "specs/validation/runs/workshop-journal-physical-20261222.json"
       ],
       "blocking_reason": "The three-host private run simulated an unavailable IPv6 route. Separate Link relay experiments do not establish direct public IPv6, carrier diversity or unrestricted reachability.",
       "acceptance_scenarios": [
@@ -281,25 +277,23 @@
       "implementation_status": "implemented_unverified",
       "test_status": "candidate",
       "evidence": [
-        "docs/project/global-p2p-network-v1.md",
-        "docs/project/zero-config-connectivity-v1.md",
+        "docs/current/architecture/network.md",
         "specs/p2p/",
         "specs/connectivity/zero-config-v1-vectors.json",
         "specs/connectivity/route-withdrawal-v1-vectors.json",
-        "docs/project/architecture/directory-recovery.md",
         "crates/wrp-protocol/src/connectivity/withdrawal.rs",
         "crates/wrp-node/src/bin/wrp-zeroconf/directory/commit.rs",
         "crates/wrp-node/tests/zeroconf_cli.rs",
-        "tools/verify_route_withdrawal_v1.mjs",
+        "conformance/node/check_route_withdrawal_v1.mjs",
         "crates/wrp-protocol/src/connectivity.rs",
-        "tools/verify_zero_config_v1.mjs",
+        "conformance/node/check_zero_config_v1.mjs",
         "crates/wrp-node/src/connection/discovery.rs",
         "crates/wrp-store/src/publisher.rs",
         "crates/wrp-node/src/bin/wrp-zeroconf/node/publisher.rs",
         "crates/wrp-node/tests/zeroconf_cli/publisher.rs",
         "crates/wrp-node/src/clients/account_assets/diagnostics.rs",
         "tools/multihost/relay.py",
-        "docs/project/architecture/account-assets-comparison-20261222.json"
+        "specs/validation/runs/account-assets-comparison-20261222.json"
       ],
       "blocking_reason": "Persistent sequence allocation, signed withdrawal, partial confirmation and late directory reconciliation are covered by loopback tests. No acceptance for cross-device key reuse, operator independence or public deployment.",
       "acceptance_scenarios": [
@@ -321,10 +315,9 @@
       "implementation_status": "candidate",
       "test_status": "candidate",
       "evidence": [
-        "docs/project/global-p2p-network-v1.md",
-        "docs/project/zero-config-connectivity-v1.md",
-        "tools/zero_config_lab.py",
-        "tools/wrp_zeroconf.py",
+        "docs/current/architecture/network.md",
+        "tools/network/zero_config_lab.py",
+        "tools/network/wrp_zeroconf.py",
         "experiments/wrp-link/README.md",
         "experiments/wrp-link/src/transport.rs",
         "experiments/wrp-link/three-host-alpha2.json",
@@ -352,20 +345,20 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/domains/asset-object-world-interactions-v1.md",
-        "docs/project/v1-runtime-implementation-status.md",
-        "docs/project/replica-physical-20261222.json",
-        "docs/project/architecture/workshop-service.md",
-        "docs/project/architecture/workshop-journal-physical-20261222.json",
-        "docs/project/architecture/replica-comparison-20261222.json",
+        "docs/current/domains/assets.md",
+        "docs/current/acceptance.md",
+        "specs/validation/runs/replica-physical-20261222.json",
+        "docs/current/domains/agents.md",
+        "specs/validation/runs/workshop-journal-physical-20261222.json",
+        "specs/validation/runs/replica-comparison-20261222.json",
         "specs/assets/recovery.schema.json",
         "specs/assets/recovery-vectors.json",
-        "docs/project/architecture/client-journal.md",
-        "docs/project/architecture/account-assets.md",
-        "docs/project/architecture/account-assets-comparison-20261222.json",
+        "docs/current/runtime/client-recovery.md",
+        "specs/validation/runs/account-assets-comparison-20261222.json",
         "crates/wrp-replication/src/account_assets/admission.rs",
         "crates/wrp-node/src/services/account_assets/mod.rs",
-        "tools/multihost/account_assets.py"
+        "tools/multihost/account_assets.py",
+        "specs/validation/runs/account-assets-comparison-20261222-v4.json"
       ],
       "blocking_reason": "Ownership-independent location, authenticated account binding and all-service composition remain incomplete.",
       "acceptance_scenarios": [
@@ -389,11 +382,12 @@
       "implementation_status": "implemented_unverified",
       "test_status": "candidate",
       "evidence": [
-        "docs/project/release-design/applications.md",
-        "docs/project/architecture/account-assets.md",
-        "docs/project/architecture/account-assets-comparison-20261222.json",
+        "docs/current/architecture/worlds.md",
+        "docs/current/domains/assets.md",
+        "specs/validation/runs/account-assets-comparison-20261222.json",
         "crates/wrp-replication/src/account_assets/views.rs",
-        "crates/wrp-node/src/clients/account_assets/journal.rs"
+        "crates/wrp-node/src/clients/account_assets/journal.rs",
+        "specs/validation/runs/account-assets-comparison-20261222-v4.json"
       ],
       "blocking_reason": "There is no complete federated index, revocation-aware import or user-facing proof verification flow.",
       "acceptance_scenarios": [
@@ -415,16 +409,15 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/architecture/state.md",
-        "docs/project/release-design/core-contracts.md",
-        "docs/project/runtime/rust-transfer-coordinator.md",
+        "docs/current/architecture/state.md",
+        "docs/current/architecture/protocol.md",
         "crates/wrp-protocol/src/transfer_proof.rs",
         "crates/wrp-core/src/transfer.rs",
         "crates/wrp-replication/src/transfers.rs",
         "crates/wrp-replication/src/foundation_cluster_tests.rs",
-        "docs/project/evidence/transfer-coordinator-20261221.json",
+        "specs/validation/summaries/transfer-coordinator-20261221.json",
         "specs/transfers/receipt-v1-vectors.json",
-        "tools/verify_transfer_receipt_v1.mjs"
+        "conformance/node/check_transfer_receipt_v1.mjs"
       ],
       "blocking_reason": "The internal deterministic coordinator and candidate signed receipt profile are verified on three same-host IPv6 loopback voters. Persistent enrollment/revocation, external checkpoint authentication, inventory/capacity atomicity, crash-at-each-boundary multi-domain orchestration and public interoperation remain incomplete.",
       "acceptance_scenarios": [
@@ -447,10 +440,9 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/domains/social-and-messaging-v1.md",
-        "docs/project/runtime/rust-social-service-design.md",
-        "docs/project/replica-physical-20261222.json",
-        "docs/project/architecture/replica-comparison-20261222.json"
+        "docs/current/domains/social.md",
+        "specs/validation/runs/replica-physical-20261222.json",
+        "specs/validation/runs/replica-comparison-20261222.json"
       ],
       "blocking_reason": "Current replicated service and synthetic-message tests are not a public account-integrated social network. Account admission and independent-operator federation remain incomplete.",
       "acceptance_scenarios": [
@@ -472,8 +464,8 @@
       "implementation_status": "candidate",
       "test_status": "candidate",
       "evidence": [
-        "docs/project/domains/social-e2ee-v1.md",
-        "docs/project/release-design/applications.md"
+        "docs/current/domains/social.md",
+        "docs/current/architecture/worlds.md"
       ],
       "blocking_reason": "No integrated MLS library/profile, durable multi-device group state or release interoperability evidence.",
       "acceptance_scenarios": [
@@ -498,12 +490,11 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/domains/ai-agent-delegation-v1.md",
-        "docs/project/v1-runtime-implementation-status.md",
-        "docs/project/architecture/shared-agent.md",
+        "docs/current/domains/agents.md",
+        "docs/current/acceptance.md",
         "crates/wrp-core/src/agent/shared.rs",
         "crates/wrp-replication/src/agent/shared.rs",
-        "docs/project/architecture/shared-agent-local-20261222.json"
+        "specs/validation/runs/shared-agent-local-20261222.json"
       ],
       "blocking_reason": "A loopback shared-grant application persists approvals and late receipts. A separate three-host workshop exercises a fixed recipe with synthetic agents. Model execution, sandboxing and service-side authorization remain open.",
       "acceptance_scenarios": [
@@ -525,13 +516,11 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/domains/content-manifest-v1.md",
+        "docs/current/architecture/worlds.md",
         "crates/wrp-protocol/src/content.rs",
         "crates/wrp-protocol/examples/content_manifest_vector.rs",
         "specs/content/manifest-v1-vectors.json",
-        "tools/verify_content_manifest_v1.mjs",
-        "docs/project/worlds/playable-worlds-v1.md",
-        "docs/project/release-design/applications.md"
+        "conformance/node/check_content_manifest_v1.mjs"
       ],
       "blocking_reason": "内容清单完整性已实现并有独立向量验证。完整内容分发、发布者身份、许可真实性、资源解析器沙箱与生产导入流程仍未集成。",
       "acceptance_scenarios": [
@@ -555,10 +544,9 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/worlds/playable-worlds-v1.md",
-        "docs/project/runtime/rust-world-alpha-status.md",
-        "docs/project/replica-physical-20261222.json",
-        "docs/project/architecture/replica-comparison-20261222.json"
+        "docs/current/architecture/worlds.md",
+        "specs/validation/runs/replica-physical-20261222.json",
+        "specs/validation/runs/replica-comparison-20261222.json"
       ],
       "blocking_reason": "Existing Helios and Alpine are constrained procedural scenarios, not full planet/city, region handoff and public world runtime.",
       "acceptance_scenarios": [
@@ -581,14 +569,13 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/worlds/playable-worlds-v1.md",
+        "docs/current/architecture/worlds.md",
         "crates/wrp-world/src/pelagos.rs",
         "crates/wrp-replication/src/pelagos.rs",
         "crates/wrp-replication/src/foundation_cluster_tests.rs",
         "crates/wrp-node/src/bin/wrp-pelagos.rs",
         "crates/wrp-node/tests/pelagos_cli.rs",
         "specs/content/pelagos-v1.json",
-        "docs/project/worlds/pelagos-atoll-v1.md",
         "experiments/wrp-link/three-host-alpha2.json"
       ],
       "blocking_reason": "Link replays bounded Pelagos checkpoints. This does not cover migration of a live region, preservation of user edits across generator upgrades, or planetary and orbital city content.",
@@ -611,8 +598,8 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/worlds/playable-worlds-v1.md",
-        "docs/project/current-acceptance.md"
+        "docs/current/architecture/worlds.md",
+        "docs/current/acceptance.md"
       ],
       "blocking_reason": "Current browser alpha evidence does not include final shared world transactions, full responsive accessibility or all devices.",
       "acceptance_scenarios": [
@@ -635,8 +622,8 @@
       "implementation_status": "candidate",
       "test_status": "candidate",
       "evidence": [
-        "docs/project/first-distributed-design.md",
-        "docs/project/release-design/applications.md"
+        "docs/current/first-distributed-design.md",
+        "docs/current/architecture/worlds.md"
       ],
       "blocking_reason": "No public reference device instance; external action cannot provide universal exactly-once guarantees.",
       "acceptance_scenarios": [
@@ -658,16 +645,16 @@
       "implementation_status": "implemented_unverified",
       "test_status": "candidate",
       "evidence": [
-        "docs/project/release-design/operations-evolution.md",
-        "docs/project/operations/real-machine-validation-and-observability-v1.md",
+        "docs/current/release-design/README.md",
+        "docs/current/operations/real-machine-validation-and-observability-v1.md",
         "specs/validation/real-machine-run-v1.json",
-        "tools/collect_real_machine_preflight.ps1",
-        "docs/project/architecture/replica-comparison-20261222.json",
+        "tools/evidence/collect_real_machine_preflight.ps1",
+        "specs/validation/runs/replica-comparison-20261222.json",
         "tools/multihost/README.md",
         "tools/evidence/replica.py",
         "crates/wrp-node/src/clients/account_assets/diagnostics.rs",
         "tools/multihost/relay.py",
-        "docs/project/architecture/account-assets-comparison-20261222.json"
+        "specs/validation/runs/account-assets-comparison-20261222.json"
       ],
       "blocking_reason": "Unified fault-drill and long-soak report does not cover all capacity, archive, disk and rollback paths.",
       "acceptance_scenarios": [
@@ -690,8 +677,8 @@
       "implementation_status": "candidate",
       "test_status": "candidate",
       "evidence": [
-        "docs/project/release-design/operations-evolution.md",
-        "docs/project/runtime/membership-transition-v1.md"
+        "docs/current/release-design/README.md",
+        "docs/current/runtime/membership-transition-v1.md"
       ],
       "blocking_reason": "Unified freeze, migration tooling, independent review and change governance are incomplete.",
       "acceptance_scenarios": [
@@ -715,8 +702,9 @@
       "implementation_status": "implemented_unverified",
       "test_status": "candidate",
       "evidence": [
-        "docs/project/release-design/operations-evolution.md",
-        "docs/project/global-p2p-network-v1.md"
+        "docs/current/release-design/README.md",
+        "docs/current/architecture/network.md",
+        "specs/validation/runs/account-assets-comparison-20261222-v4.json"
       ],
       "blocking_reason": "No independent full-stack security review or finished compromised-root/malicious-member procedure.",
       "acceptance_scenarios": [
@@ -742,12 +730,10 @@
       "implementation_status": "implemented_unverified",
       "test_status": "candidate",
       "evidence": [
-        "docs/project/publication.md",
-        "docs/history/20261221/release-gap-review-20261221.md",
-        "docs/history/20261221/project-review-20261221.md",
-        "docs/project/operations/real-machine-validation-and-observability-v1.md",
+        "docs/current/release-design/artifact-procedure.md",
+        "docs/current/operations/real-machine-validation-and-observability-v1.md",
         "specs/validation/real-machine-run-v1.json",
-        "tools/collect_real_machine_preflight.ps1"
+        "tools/evidence/collect_real_machine_preflight.ps1"
       ],
       "blocking_reason": "No final release source freeze, public cross-implementation gate, global network report, signed reproducible package or whole-workspace completion.",
       "acceptance_scenarios": [

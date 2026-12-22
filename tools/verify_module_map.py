@@ -19,16 +19,16 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 MAP = "specs/architecture/module-map-v1.json"
-INDEX = "docs/project/architecture/module-index.md"
+INDEX = "docs/current/architecture/module-index.md"
 PLAN = "specs/architecture/v1.2.json"
 RELEASE = "specs/release/v1-design-plan.json"
-REPLICAS = "docs/project/replica-physical-20261222.json"
-COMPARISON = "docs/project/architecture/replica-comparison-20261222.json"
-ACCOUNT_ASSETS = "docs/project/architecture/account-assets-comparison-20261222-v4.json"
+REPLICAS = "specs/validation/runs/replica-physical-20261222.json"
+COMPARISON = "specs/validation/runs/replica-comparison-20261222.json"
+ACCOUNT_ASSETS = "specs/validation/runs/account-assets-comparison-20261222-v4.json"
 LINK = "experiments/wrp-link/three-host-alpha2.json"
-PAIR = "docs/project/architecture/workshop-pair-20261222.json"
-WORKSHOP = "docs/project/architecture/workshop-journal-physical-20261222.json"
-EARLIER_WORKSHOP = "docs/project/architecture/workshop-physical-20261222.json"
+PAIR = "specs/validation/runs/workshop-pair-20261222.json"
+WORKSHOP = "specs/validation/runs/workshop-journal-physical-20261222.json"
+EARLIER_WORKSHOP = "specs/validation/runs/workshop-physical-20261222.json"
 LAYERS = ("基础", "决定与恢复", "资源与计算", "应用", "接入与演进")
 ORIGINAL = {
     "Connection": "Link/WRP-Connection", "Identity": "ID", "Compute": "Calc",

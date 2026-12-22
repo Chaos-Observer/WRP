@@ -12,13 +12,13 @@ ROOT = Path(__file__).resolve().parents[2]
 # Also used without Git, from an archive containing only source inputs.
 ROOT_DIRECTORIES = {
     "docs", "crates", "specs", "tools", "conformance", "experiments",
-    "pilot", "wrp", "wrp_runtime", "wrp_lab",
+    "wrp", "wrp_runtime", "wrp_lab",
 }
 REQUIRED = {
     "README.md", "CONTRIBUTING.md", "Cargo.toml", "Cargo.lock",
-    "docs/README.md", "docs/project/first-distributed-design.md",
-    "docs/project/architecture/modules.md", "docs/project/architecture/module-index.md",
-    "docs/project/release-design/README.md", "specs/README.md",
+    "docs/README.md", "docs/current/first-distributed-design.md",
+    "docs/current/architecture/modules.md", "docs/current/architecture/module-index.md",
+    "docs/current/release-design/README.md", "specs/README.md",
     "specs/architecture/module-map-v1.json", "specs/release/v1-design-plan.json",
     "crates/wrp-node/README.md", "tools/README.md", "tools/verify.py",
     "conformance/README.md", "experiments/wrp-link/Cargo.toml",

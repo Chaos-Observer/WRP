@@ -2,12 +2,17 @@
 use std::io::Read;
 use wrp_protocol::content::Manifest;
 use wrp_world::pelagos::{generate, Intent, Survey};
+const USAGE: &str = "wrp-pelagos generate|replay SEED
+SEED is a canonical unsigned 32-bit decimal. Replay reads a JSON survey or intent array from stdin (8192 bytes maximum).";
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.len() == 1 && matches!(args[0].as_str(), "-h" | "--help") {
+        println!("{USAGE}");
+        return Ok(());
+    }
     if args.len() != 2 {
-        return Err(
-            "wrp-pelagos generate|replay SEED (replay reads a JSON intent array on stdin)".into(),
-        );
+        return Err(USAGE.into());
     }
     let seed = args[1].parse::<u32>()?;
     if seed.to_string() != args[1] {

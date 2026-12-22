@@ -5,7 +5,7 @@ import re
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[2]
-SUMMARIES = ROOT / "docs/project/evidence"
+SUMMARIES = ROOT / "specs/validation/summaries"
 LINK = re.compile(r"\]\(([^)\s]+)(?:\s+[^)]*)?\)")
 
 
@@ -44,7 +44,7 @@ def main():
     refs.update(item for row in release["requirements"] for item in row["evidence"])
     refs.update(release["baseline"])
     paths = {local(ROOT, name) for name in refs}
-    docs = [ROOT / "README.md", *sorted((ROOT / "docs/project/architecture").glob("*.md"))]
+    docs = [ROOT / "README.md", *sorted((ROOT / "docs/current/architecture").glob("*.md"))]
     for doc in docs:
         for target in LINK.findall(doc.read_text(encoding="utf-8")):
             name = target.split("#", 1)[0].split("?", 1)[0]

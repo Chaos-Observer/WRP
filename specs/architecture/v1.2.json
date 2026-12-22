@@ -6,29 +6,29 @@
   "dependency_semantics": "组件 dependencies 只约束代码导入。跨域运行时消息通过接口交互，不产生递归持锁。",
   "evidence_policy": "引用现有测试和归档仅支持标明范围的 partial。场景全部 planned，不能从结构通过推导功能通过。",
   "documents": [
-    "docs/project/architecture/README.md",
-    "docs/project/architecture/system.md",
-    "docs/project/architecture/protocol.md",
-    "docs/project/architecture/state.md",
-    "docs/project/architecture/personal.md",
-    "docs/project/architecture/worlds.md",
-    "docs/project/architecture/network.md",
-    "docs/project/architecture/delivery.md",
-    "docs/project/architecture/decisions.md",
-    "docs/project/architecture/implementation.md",
-    "docs/project/architecture/validation.md",
-    "docs/project/architecture/coverage.md",
-    "docs/project/architecture/scenarios.md",
-    "docs/project/architecture/call-contracts.md",
-    "docs/project/architecture/freeze.md",
-    "docs/project/runtime/response-proof-recovery.md"
+    "docs/current/architecture/modules.md",
+    "docs/current/architecture/system.md",
+    "docs/current/architecture/protocol.md",
+    "docs/current/architecture/state.md",
+    "docs/current/architecture/personal.md",
+    "docs/current/architecture/worlds.md",
+    "docs/current/architecture/network.md",
+    "docs/current/architecture/traceability.md",
+    "docs/current/acceptance.md",
+    "docs/current/runtime/client-recovery.md",
+    "docs/current/domains/agents.md",
+    "docs/current/domains/assets.md",
+    "docs/current/domains/social.md",
+    "docs/current/runtime/membership-transition-v1.md",
+    "docs/current/runtime/distributed-write-semantics-v1.md",
+    "docs/current/operations/node-guide.md"
   ],
   "components": [
     {
       "id": "C01",
       "title": "剖面与验证内核",
       "dependencies": [],
-      "document": "docs/project/architecture/system.md"
+      "document": "docs/current/architecture/system.md"
     },
     {
       "id": "C02",
@@ -36,7 +36,7 @@
       "dependencies": [
         "C01"
       ],
-      "document": "docs/project/architecture/system.md"
+      "document": "docs/current/architecture/system.md"
     },
     {
       "id": "C03",
@@ -46,7 +46,7 @@
         "C02",
         "C04"
       ],
-      "document": "docs/project/architecture/system.md"
+      "document": "docs/current/architecture/system.md"
     },
     {
       "id": "C04",
@@ -54,7 +54,7 @@
       "dependencies": [
         "C01"
       ],
-      "document": "docs/project/architecture/system.md"
+      "document": "docs/current/architecture/system.md"
     },
     {
       "id": "C05",
@@ -62,7 +62,7 @@
       "dependencies": [
         "C01"
       ],
-      "document": "docs/project/architecture/system.md"
+      "document": "docs/current/architecture/system.md"
     },
     {
       "id": "C06",
@@ -70,7 +70,7 @@
       "dependencies": [
         "C01"
       ],
-      "document": "docs/project/architecture/system.md"
+      "document": "docs/current/architecture/system.md"
     },
     {
       "id": "C07",
@@ -80,7 +80,7 @@
         "C03",
         "C06"
       ],
-      "document": "docs/project/architecture/system.md"
+      "document": "docs/current/architecture/system.md"
     },
     {
       "id": "C08",
@@ -91,7 +91,7 @@
         "C05",
         "C07"
       ],
-      "document": "docs/project/architecture/system.md"
+      "document": "docs/current/architecture/system.md"
     },
     {
       "id": "C09",
@@ -103,7 +103,7 @@
         "C06",
         "C07"
       ],
-      "document": "docs/project/architecture/system.md"
+      "document": "docs/current/architecture/system.md"
     },
     {
       "id": "C10",
@@ -115,7 +115,7 @@
         "C07",
         "C08"
       ],
-      "document": "docs/project/architecture/system.md"
+      "document": "docs/current/architecture/system.md"
     },
     {
       "id": "C11",
@@ -127,7 +127,7 @@
         "C07",
         "C08"
       ],
-      "document": "docs/project/architecture/system.md"
+      "document": "docs/current/architecture/system.md"
     },
     {
       "id": "C12",
@@ -139,7 +139,7 @@
         "C09",
         "C10"
       ],
-      "document": "docs/project/architecture/system.md"
+      "document": "docs/current/architecture/system.md"
     },
     {
       "id": "C13",
@@ -148,7 +148,7 @@
         "C01",
         "C06"
       ],
-      "document": "docs/project/architecture/system.md"
+      "document": "docs/current/architecture/system.md"
     },
     {
       "id": "C14",
@@ -156,7 +156,7 @@
       "dependencies": [
         "C13"
       ],
-      "document": "docs/project/architecture/system.md"
+      "document": "docs/current/architecture/system.md"
     },
     {
       "id": "C15",
@@ -166,7 +166,7 @@
         "C05",
         "C06"
       ],
-      "document": "docs/project/architecture/system.md"
+      "document": "docs/current/architecture/system.md"
     },
     {
       "id": "C16",
@@ -176,222 +176,254 @@
         "C04",
         "C05"
       ],
-      "document": "docs/project/architecture/system.md"
+      "document": "docs/current/architecture/system.md"
     }
   ],
   "interfaces": [
     {
       "id": "I01",
       "title": "resolve / negotiate",
-      "document": "docs/project/architecture/protocol.md"
+      "document": "docs/current/architecture/protocol.md"
     },
     {
       "id": "I02",
       "title": "identity / recover",
-      "document": "docs/project/architecture/protocol.md"
+      "document": "docs/current/architecture/protocol.md"
     },
     {
       "id": "I03",
       "title": "authorize / consume / revoke",
-      "document": "docs/project/architecture/protocol.md"
+      "document": "docs/current/architecture/protocol.md"
     },
     {
       "id": "I04",
       "title": "submit / lookup / resume",
-      "document": "docs/project/architecture/protocol.md"
+      "document": "docs/current/architecture/protocol.md"
     },
     {
       "id": "I05",
       "title": "subscribe / acknowledge",
-      "document": "docs/project/architecture/protocol.md"
+      "document": "docs/current/architecture/protocol.md"
     },
     {
       "id": "I06",
       "title": "checkpoint / restore",
-      "document": "docs/project/architecture/protocol.md"
+      "document": "docs/current/architecture/protocol.md"
     },
     {
       "id": "I07",
       "title": "put / get / retain",
-      "document": "docs/project/architecture/protocol.md"
+      "document": "docs/current/architecture/protocol.md"
     },
     {
       "id": "I08",
       "title": "reserve / craft / trade",
-      "document": "docs/project/architecture/protocol.md"
+      "document": "docs/current/architecture/protocol.md"
     },
     {
       "id": "I09",
       "title": "prepareTransfer / finalize / resolveTransfer",
-      "document": "docs/project/architecture/protocol.md"
+      "document": "docs/current/architecture/protocol.md"
     },
     {
       "id": "I10",
       "title": "contact / community / deliver",
-      "document": "docs/project/architecture/protocol.md"
+      "document": "docs/current/architecture/protocol.md"
     },
     {
       "id": "I11",
       "title": "draft / publish",
-      "document": "docs/project/architecture/protocol.md"
+      "document": "docs/current/architecture/protocol.md"
     },
     {
       "id": "I12",
       "title": "schedule / propose / executeJob",
-      "document": "docs/project/architecture/protocol.md"
+      "document": "docs/current/architecture/protocol.md"
     },
     {
       "id": "I13",
       "title": "input / observe / migrateRegion",
-      "document": "docs/project/architecture/protocol.md"
+      "document": "docs/current/architecture/protocol.md"
     },
     {
       "id": "I14",
       "title": "export / import / leave",
-      "document": "docs/project/architecture/protocol.md"
+      "document": "docs/current/architecture/protocol.md"
     },
     {
       "id": "I15",
       "title": "health / metrics / diagnose",
-      "document": "docs/project/architecture/protocol.md"
+      "document": "docs/current/architecture/protocol.md"
     },
     {
       "id": "I16",
       "title": "stageUpgrade / activate / retire",
-      "document": "docs/project/architecture/protocol.md"
+      "document": "docs/current/architecture/protocol.md"
     }
   ],
   "decisions": [
     {
       "id": "ADR01",
-      "document": "docs/project/architecture/decisions.md",
+      "document": "docs/current/architecture/traceability.md",
       "scenarios": [
         "A01",
         "A22"
-      ]
+      ],
+      "title": "最小核心与可选能力剖面",
+      "tradeoff": "覆盖多类世界，避免所有节点承担全功能，协商和兼容成本增加"
     },
     {
       "id": "ADR02",
-      "document": "docs/project/architecture/decisions.md",
+      "document": "docs/current/architecture/traceability.md",
       "scenarios": [
         "A04",
         "A12",
         "A23"
-      ]
+      ],
+      "title": "域内顺序、域间因果与显式事务",
+      "tradeoff": "保持唯一权利，分区可阻塞，没有全球统一顺序"
     },
     {
       "id": "ADR03",
-      "document": "docs/project/architecture/decisions.md",
+      "document": "docs/current/architecture/traceability.md",
       "scenarios": [
         "A02",
         "A03",
         "A21"
-      ]
+      ],
+      "title": "稳定主体加可选别名",
+      "tradeoff": "跨世界同一账户兼顾披露控制，资产链仍可能关联"
     },
     {
       "id": "ADR04",
-      "document": "docs/project/architecture/decisions.md",
+      "document": "docs/current/architecture/traceability.md",
       "scenarios": [
         "A08",
         "A11"
-      ]
+      ],
+      "title": "CFT 与 BFT 证明族分离",
+      "tradeoff": "不把三席实验用于恶意节点环境，成熟 BFT 集成单独完成"
     },
     {
       "id": "ADR05",
-      "document": "docs/project/architecture/decisions.md",
+      "document": "docs/current/architecture/traceability.md",
       "scenarios": [
         "A10"
-      ]
+      ],
+      "title": "IPv6/QUIC 优先与认证备用路径",
+      "tradeoff": "面向全球并保留局域网加速，中继、浏览器和移动需专项成本"
     },
     {
       "id": "ADR06",
-      "document": "docs/project/architecture/decisions.md",
+      "document": "docs/current/architecture/traceability.md",
       "scenarios": [
         "A12",
         "A23"
-      ]
+      ],
+      "title": "新跨域流程采用源域唯一终局",
+      "tradeoff": "明确取消与导出竞争，永久分区可能长期锁定，旧模式须隔离"
     },
     {
       "id": "ADR07",
-      "document": "docs/project/architecture/decisions.md",
+      "document": "docs/current/architecture/traceability.md",
       "scenarios": [
         "A04",
         "A15"
-      ]
+      ],
+      "title": "严格撤权按用途消耗顺序",
+      "tradeoff": "在 revoke 前已决定效果可完成，不承诺撤权追回既有履约"
     },
     {
       "id": "ADR08",
-      "document": "docs/project/architecture/decisions.md",
+      "document": "docs/current/architecture/traceability.md",
       "scenarios": [
         "A13",
         "A14"
-      ]
+      ],
+      "title": "成熟 E2EE 库和 MLS 候选",
+      "tradeoff": "避免自行设计密码协议，设备恢复与平台适配仍需评审"
     },
     {
       "id": "ADR09",
-      "document": "docs/project/architecture/decisions.md",
+      "document": "docs/current/architecture/traceability.md",
       "scenarios": [
         "A15",
         "A17"
-      ]
+      ],
+      "title": "生成候选与决定执行分离",
+      "tradeoff": "重放无需模型且权限可核验，需存储不可重现输出"
     },
     {
       "id": "ADR10",
-      "document": "docs/project/architecture/decisions.md",
+      "document": "docs/current/architecture/traceability.md",
       "scenarios": [
         "A05",
         "A16"
-      ]
+      ],
+      "title": "空间预测与持久结算分层",
+      "tradeoff": "提高体验且保留最终约束，用户必须看见预测和确认差异"
     },
     {
       "id": "ADR11",
-      "document": "docs/project/architecture/decisions.md",
+      "document": "docs/current/architecture/traceability.md",
       "scenarios": [
         "A09"
-      ]
+      ],
+      "title": "归档与去重一同演进",
+      "tradeoff": "控制资源增长且不复活旧操作，新归档能力需迁移与冷恢复"
     },
     {
       "id": "ADR12",
-      "document": "docs/project/architecture/decisions.md",
+      "document": "docs/current/architecture/traceability.md",
       "scenarios": [
         "A02",
         "A08",
         "A10"
-      ]
+      ],
+      "title": "显式信任候选与可替换发现",
+      "tradeoff": "目录不成为根，首次核验和换钥由参与者承担"
     },
     {
       "id": "ADR13",
-      "document": "docs/project/architecture/decisions.md",
+      "document": "docs/current/architecture/traceability.md",
       "scenarios": [
         "A02",
         "A22"
-      ]
+      ],
+      "title": "核心与门户保持两个仓库",
+      "tradeoff": "协议和门户独立发版，联测必须锁定双方提交并复核兼容性"
     },
     {
       "id": "ADR14",
-      "document": "docs/project/architecture/decisions.md",
+      "document": "docs/current/architecture/traceability.md",
       "scenarios": [
         "A04",
         "A07",
         "A08"
-      ]
+      ],
+      "title": "健康观察与共识证明分开",
+      "tradeoff": "保留故障和撤权边界，现有门控仍有全网线性化限制"
     },
     {
       "id": "ADR15",
-      "document": "docs/project/architecture/decisions.md",
+      "document": "docs/current/architecture/traceability.md",
       "scenarios": [
         "A19",
         "A20"
-      ]
+      ],
+      "title": "体验、规则、存储与线协议独立版本",
+      "tradeoff": "支持长期设备演进，需维护迁移、向量与历史解释"
     },
     {
       "id": "ADR16",
-      "document": "docs/project/architecture/decisions.md",
+      "document": "docs/current/architecture/traceability.md",
       "scenarios": [
         "A18",
         "A21",
         "A22"
-      ]
+      ],
+      "title": "能力声明与证据驱动发布",
+      "tradeoff": "只发布有范围和可重复输入的结果，必须单独承担跨机、升级和恢复验收成本"
     }
   ],
   "milestones": [
@@ -399,7 +431,7 @@
       "id": "M01",
       "title": "统一协议与接口候选",
       "dependencies": [],
-      "document": "docs/project/architecture/delivery.md"
+      "document": "docs/current/architecture/traceability.md"
     },
     {
       "id": "M02",
@@ -407,7 +439,7 @@
       "dependencies": [
         "M01"
       ],
-      "document": "docs/project/architecture/delivery.md"
+      "document": "docs/current/architecture/traceability.md"
     },
     {
       "id": "M03",
@@ -416,7 +448,7 @@
         "M01",
         "M02"
       ],
-      "document": "docs/project/architecture/delivery.md"
+      "document": "docs/current/architecture/traceability.md"
     },
     {
       "id": "M04",
@@ -425,7 +457,7 @@
         "M02",
         "M03"
       ],
-      "document": "docs/project/architecture/delivery.md"
+      "document": "docs/current/architecture/traceability.md"
     },
     {
       "id": "M05",
@@ -434,7 +466,7 @@
         "M02",
         "M03"
       ],
-      "document": "docs/project/architecture/delivery.md"
+      "document": "docs/current/architecture/traceability.md"
     },
     {
       "id": "M06",
@@ -446,7 +478,7 @@
         "M04",
         "M05"
       ],
-      "document": "docs/project/architecture/delivery.md"
+      "document": "docs/current/architecture/traceability.md"
     },
     {
       "id": "M07",
@@ -454,14 +486,14 @@
       "dependencies": [
         "M06"
       ],
-      "document": "docs/project/architecture/delivery.md"
+      "document": "docs/current/architecture/traceability.md"
     }
   ],
   "scenarios": [
     {
       "id": "A01",
       "title": "编码、剖面与必要扩展互通",
-      "document": "docs/project/architecture/protocol.md",
+      "document": "docs/current/architecture/protocol.md",
       "required_evidence_level": "L1",
       "legacy_acceptance": [
         "D01"
@@ -483,7 +515,7 @@
     {
       "id": "A02",
       "title": "无官方服务冷启动",
-      "document": "docs/project/architecture/system.md",
+      "document": "docs/current/architecture/system.md",
       "required_evidence_level": "L4",
       "legacy_acceptance": [
         "D02",
@@ -506,7 +538,7 @@
     {
       "id": "A03",
       "title": "设备恢复与身份迁移",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "required_evidence_level": "L2",
       "legacy_acceptance": [
         "D02"
@@ -528,7 +560,7 @@
     {
       "id": "A04",
       "title": "撤权与一次性用途的有序竞争",
-      "document": "docs/project/architecture/state.md",
+      "document": "docs/current/architecture/state.md",
       "required_evidence_level": "L1",
       "legacy_acceptance": [
         "D02",
@@ -552,7 +584,7 @@
     {
       "id": "A05",
       "title": "唯一物品和资源交易并发",
-      "document": "docs/project/architecture/state.md",
+      "document": "docs/current/architecture/state.md",
       "required_evidence_level": "L2",
       "legacy_acceptance": [
         "D05",
@@ -575,7 +607,7 @@
     {
       "id": "A06",
       "title": "多代理共享预算",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "required_evidence_level": "L2",
       "legacy_acceptance": [
         "D05",
@@ -598,7 +630,7 @@
     {
       "id": "A07",
       "title": "断连、回复丢失与部分安装",
-      "document": "docs/project/architecture/state.md",
+      "document": "docs/current/architecture/state.md",
       "required_evidence_level": "L2",
       "legacy_acceptance": [
         "D04",
@@ -621,7 +653,7 @@
     {
       "id": "A08",
       "title": "成员切换与退役",
-      "document": "docs/project/architecture/state.md",
+      "document": "docs/current/architecture/state.md",
       "required_evidence_level": "L2",
       "legacy_acceptance": [
         "D03",
@@ -644,7 +676,7 @@
     {
       "id": "A09",
       "title": "有界归档、冷恢复和去重",
-      "document": "docs/project/architecture/state.md",
+      "document": "docs/current/architecture/state.md",
       "required_evidence_level": "L5",
       "legacy_acceptance": [
         "D04",
@@ -667,7 +699,7 @@
     {
       "id": "A10",
       "title": "全球路径、移动与中继",
-      "document": "docs/project/architecture/network.md",
+      "document": "docs/current/architecture/network.md",
       "required_evidence_level": "L3",
       "legacy_acceptance": [
         "D03"
@@ -689,7 +721,7 @@
     {
       "id": "A11",
       "title": "独立运营者与故障模型",
-      "document": "docs/project/architecture/network.md",
+      "document": "docs/current/architecture/network.md",
       "required_evidence_level": "L4",
       "legacy_acceptance": [
         "D03",
@@ -712,7 +744,7 @@
     {
       "id": "A12",
       "title": "跨域交接、终局丢失与多跳",
-      "document": "docs/project/architecture/state.md",
+      "document": "docs/current/architecture/state.md",
       "required_evidence_level": "L4",
       "legacy_acceptance": [
         "D06"
@@ -734,7 +766,7 @@
     {
       "id": "A13",
       "title": "群组端到端加密与设备退出",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "required_evidence_level": "L4",
       "legacy_acceptance": [
         "D07"
@@ -756,7 +788,7 @@
     {
       "id": "A14",
       "title": "个人与消息托管迁移",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "required_evidence_level": "L4",
       "legacy_acceptance": [
         "D02",
@@ -779,7 +811,7 @@
     {
       "id": "A15",
       "title": "AI 工具隔离与外部履约",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "required_evidence_level": "L2",
       "legacy_acceptance": [
         "D08"
@@ -801,7 +833,7 @@
     {
       "id": "A16",
       "title": "区域边界与物理责任",
-      "document": "docs/project/architecture/worlds.md",
+      "document": "docs/current/architecture/worlds.md",
       "required_evidence_level": "L2",
       "legacy_acceptance": [
         "D05",
@@ -824,7 +856,7 @@
     {
       "id": "A17",
       "title": "程序生成、LOD 与用户修改",
-      "document": "docs/project/architecture/worlds.md",
+      "document": "docs/current/architecture/worlds.md",
       "required_evidence_level": "L1",
       "legacy_acceptance": [
         "D09"
@@ -846,7 +878,7 @@
     {
       "id": "A18",
       "title": "热点、准入与容量恢复",
-      "document": "docs/project/architecture/worlds.md",
+      "document": "docs/current/architecture/worlds.md",
       "required_evidence_level": "L5",
       "legacy_acceptance": [
         "D05",
@@ -869,7 +901,7 @@
     {
       "id": "A19",
       "title": "滚动升级与影子回放",
-      "document": "docs/project/architecture/delivery.md",
+      "document": "docs/current/architecture/traceability.md",
       "required_evidence_level": "L5",
       "legacy_acceptance": [
         "D11"
@@ -891,7 +923,7 @@
     {
       "id": "A20",
       "title": "停运、导出、分支与长期解释",
-      "document": "docs/project/architecture/delivery.md",
+      "document": "docs/current/architecture/traceability.md",
       "required_evidence_level": "L2",
       "legacy_acceptance": [
         "D11",
@@ -914,7 +946,7 @@
     {
       "id": "A21",
       "title": "隐私、指标与用户控制",
-      "document": "docs/project/architecture/network.md",
+      "document": "docs/current/architecture/network.md",
       "required_evidence_level": "L2",
       "legacy_acceptance": [
         "D12"
@@ -936,7 +968,7 @@
     {
       "id": "A22",
       "title": "独立客户端、安装与供应链",
-      "document": "docs/project/architecture/delivery.md",
+      "document": "docs/current/architecture/traceability.md",
       "required_evidence_level": "L2",
       "legacy_acceptance": [
         "D01",
@@ -960,7 +992,7 @@
     {
       "id": "A23",
       "title": "跨模块组合故障闭环",
-      "document": "docs/project/architecture/system.md",
+      "document": "docs/current/architecture/system.md",
       "required_evidence_level": "L4",
       "legacy_acceptance": [
         "D02",
@@ -988,7 +1020,7 @@
     {
       "id": "A24",
       "title": "内容缺失、篡改与保留",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "required_evidence_level": "L2",
       "legacy_acceptance": [
         "D06",
@@ -1014,7 +1046,7 @@
     {
       "id": "R01",
       "title": "协议编码与证明互通",
-      "document": "docs/project/architecture/protocol.md",
+      "document": "docs/current/architecture/protocol.md",
       "components": [
         "C01"
       ],
@@ -1058,7 +1090,7 @@
     {
       "id": "R02",
       "title": "能力扩展与兼容协商",
-      "document": "docs/project/architecture/protocol.md",
+      "document": "docs/current/architecture/protocol.md",
       "components": [
         "C01",
         "C16"
@@ -1079,7 +1111,7 @@
     {
       "id": "R03",
       "title": "域信任与治理边界",
-      "document": "docs/project/architecture/system.md",
+      "document": "docs/current/architecture/system.md",
       "components": [
         "C01",
         "C04",
@@ -1098,7 +1130,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "docs/v0.6/decentralization.md",
+          "path": "docs/current/first-distributed-design.md",
           "kind": "existing_contract",
           "scope": "现有去中心化约束，未完成新域清单全部消息。",
           "proves_full_requirement": false
@@ -1108,7 +1140,7 @@
     {
       "id": "R04",
       "title": "全球传输与地址无关身份",
-      "document": "docs/project/architecture/network.md",
+      "document": "docs/current/architecture/network.md",
       "components": [
         "C06"
       ],
@@ -1134,7 +1166,7 @@
     {
       "id": "R05",
       "title": "发现、中继与局域网加速",
-      "document": "docs/project/architecture/network.md",
+      "document": "docs/current/architecture/network.md",
       "components": [
         "C06",
         "C15"
@@ -1155,7 +1187,7 @@
     {
       "id": "R06",
       "title": "统一主体与可选别名",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "components": [
         "C02",
         "C12"
@@ -1184,7 +1216,7 @@
     {
       "id": "R07",
       "title": "多设备恢复与控制代次",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "components": [
         "C02"
       ],
@@ -1211,7 +1243,7 @@
     {
       "id": "R08",
       "title": "委托、用途与严格撤权",
-      "document": "docs/project/architecture/state.md",
+      "document": "docs/current/architecture/state.md",
       "components": [
         "C03",
         "C04"
@@ -1229,7 +1261,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "docs/project/domains/personal-service-contracts.md",
+          "path": "docs/current/architecture/personal.md",
           "kind": "existing_contract",
           "scope": "既有授权顺序模型和契约，跨域统一执行仍待实现。",
           "proves_full_requirement": false
@@ -1269,7 +1301,7 @@
     {
       "id": "R09",
       "title": "共享额度与资源计量",
-      "document": "docs/project/architecture/state.md",
+      "document": "docs/current/architecture/state.md",
       "components": [
         "C03",
         "C08",
@@ -1295,7 +1327,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "docs/project/architecture/shared-agent-local-20261222.json",
+          "path": "specs/validation/runs/shared-agent-local-20261222.json",
           "kind": "archived_run",
           "scope": "单机回环三副本核验根委托下的多任务共享额度、审批、撤销和迟到回执，未接外部工具。",
           "proves_full_requirement": false
@@ -1305,7 +1337,7 @@
     {
       "id": "R10",
       "title": "确定性多写入者协调",
-      "document": "docs/project/architecture/state.md",
+      "document": "docs/current/architecture/state.md",
       "components": [
         "C04",
         "C05"
@@ -1329,13 +1361,13 @@
           "proves_full_requirement": false
         },
         {
-          "path": "docs/project/evidence/mesh-2s-three-host-20261220.json",
+          "path": "specs/validation/summaries/mesh-2s-three-host-20261220.json",
           "kind": "archived_run",
           "scope": "当前 WRP-MESH-2S 候选在私网 IPv4 三台物理设备、12 个域和 36 个逻辑席位上的并发冲突决议、缺席追赶与替代协调者恢复。未验证 BFT、独立运营者、公网 IPv6 或全项目多写入者闭环。",
           "proves_full_requirement": false
         },
         {
-          "path": "docs/project/architecture/workshop-journal-physical-20261222.json",
+          "path": "specs/validation/runs/workshop-journal-physical-20261222.json",
           "kind": "archived_run",
           "scope": "工坊在固定互信三机上核验最后一份委托、唯一物品、切主和少数派拒绝，限单域。",
           "proves_full_requirement": false
@@ -1345,7 +1377,7 @@
     {
       "id": "R11",
       "title": "持久收件、待发箱与未知恢复",
-      "document": "docs/project/architecture/state.md",
+      "document": "docs/current/architecture/state.md",
       "components": [
         "C04",
         "C05",
@@ -1365,7 +1397,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "docs/project/evidence/mesh-lifecycle.json",
+          "path": "specs/validation/summaries/mesh-lifecycle.json",
           "kind": "archived_run",
           "scope": "上轮本机生命周期与未知恢复证据，仅其源码和剖面范围。",
           "proves_full_requirement": false
@@ -1425,13 +1457,13 @@
           "proves_full_requirement": false
         },
         {
-          "path": "docs/project/runtime/response-proof-recovery.md",
+          "path": "docs/current/runtime/client-recovery.md",
           "kind": "existing_contract",
           "scope": "Recovery and migration boundaries for the response proof adapter. It does not claim production replication.",
           "proves_full_requirement": false
         },
         {
-          "path": "docs/project/architecture/workshop-journal-physical-20261222.json",
+          "path": "specs/validation/runs/workshop-journal-physical-20261222.json",
           "kind": "archived_run",
           "scope": "Windows 原生客户端与私网三机工坊核验持久原键、撤权后查询和事件同步，不含跨服务投递。",
           "proves_full_requirement": false
@@ -1441,7 +1473,7 @@
     {
       "id": "R12",
       "title": "成员切换与退役",
-      "document": "docs/project/architecture/state.md",
+      "document": "docs/current/architecture/state.md",
       "components": [
         "C04",
         "C06"
@@ -1469,7 +1501,7 @@
     {
       "id": "R13",
       "title": "故障模型与 BFT 可插拔",
-      "document": "docs/project/architecture/network.md",
+      "document": "docs/current/architecture/network.md",
       "components": [
         "C01",
         "C04"
@@ -1489,7 +1521,7 @@
     {
       "id": "R14",
       "title": "有界历史、归档与去重",
-      "document": "docs/project/architecture/state.md",
+      "document": "docs/current/architecture/state.md",
       "components": [
         "C05"
       ],
@@ -1505,7 +1537,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "docs/v0.6/frame-retention.md",
+          "path": "docs/current/runtime/distributed-write-semantics-v1.md",
           "kind": "existing_contract",
           "scope": "旧帧剖面归档机制，不代表 MESH 长历史已集成。",
           "proves_full_requirement": false
@@ -1515,7 +1547,7 @@
     {
       "id": "R15",
       "title": "备份、防回滚与磁盘压力",
-      "document": "docs/project/architecture/network.md",
+      "document": "docs/current/architecture/network.md",
       "components": [
         "C05",
         "C15"
@@ -1536,7 +1568,7 @@
     {
       "id": "R16",
       "title": "内容可用性与许可分离",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "components": [
         "C07"
       ],
@@ -1555,7 +1587,7 @@
     {
       "id": "R17",
       "title": "可积累的个人资产库",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "components": [
         "C12",
         "C08"
@@ -1578,7 +1610,7 @@
     {
       "id": "R18",
       "title": "物品、库存、资源与制作",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "components": [
         "C08"
       ],
@@ -1604,7 +1636,7 @@
     {
       "id": "R19",
       "title": "原子交易与可选结算适配",
-      "document": "docs/project/architecture/state.md",
+      "document": "docs/current/architecture/state.md",
       "components": [
         "C08",
         "C04"
@@ -1625,7 +1657,7 @@
     {
       "id": "R20",
       "title": "跨域唯一权利交接",
-      "document": "docs/project/architecture/state.md",
+      "document": "docs/current/architecture/state.md",
       "components": [
         "C08",
         "C04",
@@ -1643,7 +1675,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "docs/v0.6/custody.md",
+          "path": "docs/current/architecture/state.md",
           "kind": "existing_contract",
           "scope": "旧 accept/reject 交接实验，与新源终局候选不能混用。",
           "proves_full_requirement": false
@@ -1659,7 +1691,7 @@
     {
       "id": "R21",
       "title": "社交、社区治理与关系",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "components": [
         "C09"
       ],
@@ -1679,7 +1711,7 @@
     {
       "id": "R22",
       "title": "成熟 E2EE 与多设备群组",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "components": [
         "C09",
         "C02"
@@ -1699,7 +1731,7 @@
     {
       "id": "R23",
       "title": "离线投递、屏蔽与托管迁移",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "components": [
         "C09",
         "C12"
@@ -1721,7 +1753,7 @@
     {
       "id": "R24",
       "title": "共同创作、版本与发布",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "components": [
         "C10",
         "C07"
@@ -1743,7 +1775,7 @@
     {
       "id": "R25",
       "title": "AI 委托、候选与任务生命周期",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "components": [
         "C10",
         "C03"
@@ -1762,13 +1794,13 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "docs/v0.6/agent-budget.md",
+          "path": "docs/current/domains/agents.md",
           "kind": "existing_contract",
           "scope": "预算委托实验不等于完整调度及执行平台。",
           "proves_full_requirement": false
         },
         {
-          "path": "docs/project/architecture/shared-agent-local-20261222.json",
+          "path": "specs/validation/runs/shared-agent-local-20261222.json",
           "kind": "archived_run",
           "scope": "代理共享预算内部应用在一台机器验证规则、回执和快照，不含模型、外部执行或跨域授权。",
           "proves_full_requirement": false
@@ -1778,7 +1810,7 @@
     {
       "id": "R26",
       "title": "沙箱、工具与现实副作用",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "components": [
         "C10",
         "C03"
@@ -1798,7 +1830,7 @@
     {
       "id": "R27",
       "title": "开放算力与来源可核验性",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "components": [
         "C10",
         "C07"
@@ -1819,7 +1851,7 @@
     {
       "id": "R28",
       "title": "层级时空与长期世界表示",
-      "document": "docs/project/architecture/worlds.md",
+      "document": "docs/current/architecture/worlds.md",
       "components": [
         "C11"
       ],
@@ -1839,7 +1871,7 @@
     {
       "id": "R29",
       "title": "物理交互与区域责任迁移",
-      "document": "docs/project/architecture/worlds.md",
+      "document": "docs/current/architecture/worlds.md",
       "components": [
         "C11",
         "C04"
@@ -1860,7 +1892,7 @@
     {
       "id": "R30",
       "title": "可扩展程序生成与编辑分层",
-      "document": "docs/project/architecture/worlds.md",
+      "document": "docs/current/architecture/worlds.md",
       "components": [
         "C11",
         "C10"
@@ -1880,7 +1912,7 @@
     {
       "id": "R31",
       "title": "容量、兴趣管理与背压",
-      "document": "docs/project/architecture/worlds.md",
+      "document": "docs/current/architecture/worlds.md",
       "components": [
         "C11",
         "C06",
@@ -1900,7 +1932,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "docs/project/evidence/mesh-scale-36.json",
+          "path": "specs/validation/summaries/mesh-scale-36.json",
           "kind": "archived_run",
           "scope": "历史多域逻辑节点实验，不能推导单区人口或公网容量。",
           "proves_full_requirement": false
@@ -1910,7 +1942,7 @@
     {
       "id": "R32",
       "title": "星港、社区与孪生三个参考实例",
-      "document": "docs/project/architecture/worlds.md",
+      "document": "docs/current/architecture/worlds.md",
       "components": [
         "C11",
         "C09",
@@ -1936,7 +1968,7 @@
     {
       "id": "R33",
       "title": "独立 SDK 与第三方客户端",
-      "document": "docs/project/architecture/protocol.md",
+      "document": "docs/current/architecture/protocol.md",
       "components": [
         "C13"
       ],
@@ -1955,7 +1987,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "docs/history/lab/mesh-source-install.md",
+          "path": "docs/current/operations/node-guide.md",
           "kind": "existing_contract",
           "scope": "MESH 源码安装入口，不覆盖未来全部统一接口。",
           "proves_full_requirement": false
@@ -1971,7 +2003,7 @@
     {
       "id": "R34",
       "title": "可替换门户与开放入口",
-      "document": "docs/project/architecture/system.md",
+      "document": "docs/current/architecture/system.md",
       "components": [
         "C14",
         "C13"
@@ -1994,7 +2026,7 @@
     {
       "id": "R35",
       "title": "规则、存储、协议与体验独立演进",
-      "document": "docs/project/architecture/delivery.md",
+      "document": "docs/current/architecture/traceability.md",
       "components": [
         "C16"
       ],
@@ -2021,7 +2053,7 @@
     {
       "id": "R36",
       "title": "停运、导出、分支与长期解释",
-      "document": "docs/project/architecture/delivery.md",
+      "document": "docs/current/architecture/traceability.md",
       "components": [
         "C16",
         "C05",
@@ -2044,7 +2076,7 @@
     {
       "id": "R37",
       "title": "隐私、观测与用户控制",
-      "document": "docs/project/architecture/network.md",
+      "document": "docs/current/architecture/network.md",
       "components": [
         "C15",
         "C12"
@@ -2064,7 +2096,7 @@
     {
       "id": "R38",
       "title": "可复现构建、供应链与许可证",
-      "document": "docs/project/architecture/delivery.md",
+      "document": "docs/current/architecture/traceability.md",
       "components": [
         "C15",
         "C16"
@@ -2081,7 +2113,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "docs/project/evidence/mesh-source-install.json",
+          "path": "specs/validation/summaries/mesh-source-install.json",
           "kind": "archived_run",
           "scope": "上轮本机干净源码安装，未含所有目标平台及新设计模块。",
           "proves_full_requirement": false
@@ -2105,7 +2137,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "tools/create_sbom.py",
+          "path": "tools/release/create_sbom.py",
           "kind": "existing_contract",
           "scope": "Deterministic SPDX 2.3 source inventory and declared optional dependencies. It is not a resolved lockfile, dependency vulnerability scan, build attestation or release artifact manifest.",
           "proves_full_requirement": false
@@ -2121,7 +2153,7 @@
     {
       "id": "R39",
       "title": "仓库、贡献、规约与发布治理",
-      "document": "docs/project/architecture/system.md",
+      "document": "docs/current/architecture/system.md",
       "components": [
         "C16",
         "C14"
@@ -2140,7 +2172,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "docs/project/publication.md",
+          "path": "docs/current/release-design/artifact-procedure.md",
           "kind": "existing_contract",
           "scope": "已有代码许可和发布范围声明，文档及素材许可仍需独立界定。",
           "proves_full_requirement": false
@@ -2150,7 +2182,7 @@
     {
       "id": "R40",
       "title": "无障碍、多端与持续体验",
-      "document": "docs/project/architecture/personal.md",
+      "document": "docs/current/architecture/personal.md",
       "components": [
         "C13",
         "C14"

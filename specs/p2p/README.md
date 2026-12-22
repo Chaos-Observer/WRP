@@ -40,7 +40,7 @@ The [public vector](peer-advertisement-v1-vector.json) uses a published determin
 ```powershell
 cargo +1.89.0 run -p wrp-protocol --example peer_advertisement_vector --locked
 cargo +1.89.0 test -p wrp-protocol --locked
-node tools/verify_peer_advertisement_v1.mjs
+node conformance/node/check_peer_advertisement_v1.mjs
 ```
 
 This profile freezes announcement signing bytes only. The existing JSON frame transport and other planned v1 signed records require their own explicit encoding and interoperability profiles.

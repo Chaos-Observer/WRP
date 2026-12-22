@@ -3,7 +3,7 @@
 //! The module validates advertisement shape, candidate address classes, budgets
 //! and deterministic ordering, and computes a deterministic CBOR digest for the
 //! signed route-record candidate described in
-//! `docs/project/zero-config-connectivity-v1.md` §6.
+//! `docs/current/architecture/network.md`.
 //!
 //! Signatures and route withdrawals are checked independently. The operator
 //! supplies enrollment and policy. Neither proof establishes reachability,

@@ -30,8 +30,8 @@ def inventory(root):
                      and '__pycache__' not in p.parts and p.suffix not in ('.pyc', '.pyo'))
     portal = root.parent / 'WRP-Platform'
     if portal.is_dir():
-        files.update(portal / name for name in ('AGENTS.md', 'README.md', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'tsconfig.node.json', 'vite.config.ts', 'vitest.config.ts', 'playwright.config.ts', 'index.html', '.gitignore'))
-        for folder in ('src', 'browser-tests'):
+        files.update(portal / name for name in ('AGENTS.md', 'README.md', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'tsconfig.node.json', 'vite.config.ts', 'playwright.production.config.ts', 'playwright.config.ts', 'index.html', '.gitignore'))
+        for folder in ('src', 'tests/browser', 'tools', 'public', 'deploy'):
             files.update(p for p in (portal / folder).rglob('*') if p.is_file() and p.suffix not in ('.tsbuildinfo', '.map'))
     inventory = {}
     for path in sorted(files):
