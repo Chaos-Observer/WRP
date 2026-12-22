@@ -1,6 +1,6 @@
 # W3-C1 控制容量评审
 
-[规约](../../v0.6/control-capacity.md)将一次撤权所需的日志、状态和封存空间纳入普通业务准入。实现包括[通用容量组件](../../../wrp/capacity.py)、[实验适配器](../../../conformance/capacity_wire.py)、[Python 场景](../../../conformance/check_control_capacity.py)、[公开向量](../../../specs/v0.6/control-capacity-1.json)和 [Node.js 独立复算](../../../conformance/check_chunks.mjs)。
+[规约](../../v0.6/control-capacity.md)将一次撤权所需的日志、状态和封存空间纳入普通业务准入。实现包括[通用容量组件](../../../wrp/capacity.py)、[实验适配器](../../../conformance/capacity_wire.py)、[Python 场景](../../../conformance/check_control_capacity.py)、[公开向量](../../../specs/v0.6/control-capacity-1.json)和 [Node.js 独立复算](../../../conformance/node/check_chunks.mjs)。
 
 ## 签名轨迹
 

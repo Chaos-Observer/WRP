@@ -7,7 +7,7 @@
 - [W3 规约](../../v0.6/chunks.md)定义独立配置域、二进制清单、块摘要、完整正文摘要、传输中断、安装和库存耗尽行为。
 - [通用分块归档](../../../wrp/chunks.py)提供有界的内容寻址存储和 missing-only 续传机制，不依赖网络或业务模块。
 - [业务适配器](../../../conformance/chunk_wire.py)将 E1 的七张表转换为有长度前缀的规范记录流，接入现有多数证明与封存锚点。
-- [Python 验证](../../../conformance/check_chunks.py)、[Node.js 验证](../../../conformance/check_chunks.mjs)与 [IPv6 传输检查](../../../conformance/check_chunk_transport.py)分别提供故障、独立复算和真实套接字证据。
+- [Python 验证](../../../conformance/recovery/check_chunks.py)、[Node.js 验证](../../../conformance/node/check_chunks.mjs)与 [IPv6 传输检查](../../../conformance/scenarios/check_chunk_transport.py)分别提供故障、独立复算和真实套接字证据。
 - [固定向量](../../../specs/v0.6/chunks-1.json)包含完整业务记录、清单和签名证明。
 
 本轮自主选择了 8 KiB 块、1 MiB 正文和 16 份清单库存作为实验参数。它们帮助检验边界，不构成世界容量规划或长期兼容承诺。W3 保持独立版本域，没有默默放宽 W2 的限制。
@@ -37,9 +37,9 @@
 运行完整源目录中的以下命令。
 
 ~~~sh
-python conformance/check_chunks.py
-node conformance/check_chunks.mjs
-python conformance/check_chunk_transport.py
+python conformance/recovery/check_chunks.py
+node conformance/node/check_chunks.mjs
+python conformance/scenarios/check_chunk_transport.py
 python tools/verify.py --quick
 python tools/verify.py
 python tools/pack_recovery.py

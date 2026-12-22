@@ -1,6 +1,6 @@
 # 从多人交互反推 WRP 并发要求
 
-这是设计提案。可复跑的[实验](../../../conformance/check_interaction_study.py)和原始结果（本地 `artifacts/interaction-study/results.json`）覆盖部分规则。执行 python conformance/check_interaction_study.py。
+这是设计提案。可复跑的[实验](../../../conformance/scenarios/check_interaction_study.py)和原始结果（本地 `artifacts/interaction-study/results.json`）覆盖部分规则。执行 python conformance/scenarios/check_interaction_study.py。
 
 ## 写入与冲突
 

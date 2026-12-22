@@ -15,7 +15,7 @@ WRP 的核心目标是让一个持续演进的世界状态能被授权参与者�
 
 ## 当前证据
 
-[操作决定轨迹](../../conformance/check_decisions.py)对照 Python SQLite 和 Node.js 内存实现的 21 条回执。Python 另验决定裁剪后重新打开、并发重试与进程退出。适用范围见[规约 R1 至 R10](../v0.6/replay.md)。
+[操作决定轨迹](../../conformance/scenarios/check_decisions.py)对照 Python SQLite 和 Node.js 内存实现的 21 条回执。Python 另验决定裁剪后重新打开、并发重试与进程退出。适用范围见[规约 R1 至 R10](../v0.6/replay.md)。
 
 参阅[按能力整理的证据索引](../project/capabilities.md)。[重试判定](../v0.6/replay.md) R1 至 R5 的分类器与跨实例证据分开记录。
 
@@ -23,12 +23,12 @@ WRP 的核心目标是让一个持续演进的世界状态能被授权参与者�
 
 ```powershell
 python -B conformance/check_v04.py
-python -B conformance/check_handoff.py
-python -B conformance/check_durability.py
-python -B conformance/check_release.py
-python -B conformance/check_governance.py
-python -B conformance/check_continuity.py
-python -B conformance/check_capacity.py
+python -B conformance/models/check_handoff.py
+python -B conformance/scenarios/check_durability.py
+python -B conformance/review/check_release.py
+python -B conformance/models/check_governance.py
+python -B conformance/models/check_continuity.py
+python -B conformance/review/check_capacity.py
 ```
 
 | 验证面 | 已通过的本地证据 | 证据能支持的结论 | 不能据此宣称 |
@@ -41,20 +41,20 @@ python -B conformance/check_capacity.py
 | 连续性与输入映射 | `check_continuity.py` 覆盖 2 次格式转换、3 个输入映射和 4 类拒绝 | 样例中的旧状态转换与不支持输入行为明确 | 任意未来客户端仍能表达所有历史含义 |
 | 容量算术与边界 | `check_capacity.py` 覆盖广播、邻域、混合、AI、边界及非法输入 | 容量估算脚本的公式和输入边界按样例运行 | 实际可容纳人数、延迟、成本或硬件容量保证 |
 | 核心场景有限模型 | `check_handoff.py` | 对“发布新版本、撤销代理、冻结旧端、开启新端、重复完成、争用采用”这一组有限事件进行穷举 | v0.5 全部接口、所有授权模式或所有故障组合均已验证 |
-| 舱板拆装与回收 | [check_panel_lifecycle.py](../../conformance/check_panel_lifecycle.py) | 同舱复装后迟到的拆卸请求、换舱、重复回收、后续制造、整组重启、历史页原子拒收 | 真实材料损耗、跨账户资产与多机分区 |
-| 甲板工坊 | [check_orbit_workshop.py](../../conformance/check_orbit_workshop.py) | 制作与安装共用签名历史，安装回复丢失后接管重试，重启核对库存与位置，拒绝无效和重复消耗 | 账户间交易、跨世界转移、三维渲染、硬件断电 |
+| 舱板拆装与回收 | [check_panel_lifecycle.py](../../conformance/orbit/check_panel_lifecycle.py) | 同舱复装后迟到的拆卸请求、换舱、重复回收、后续制造、整组重启、历史页原子拒收 | 真实材料损耗、跨账户资产与多机分区 |
+| 甲板工坊 | [check_orbit_workshop.py](../../conformance/orbit/check_orbit_workshop.py) | 制作与安装共用签名历史，安装回复丢失后接管重试，重启核对库存与位置，拒绝无效和重复消耗 | 账户间交易、跨世界转移、三维渲染、硬件断电 |
 | 本地轨道城入口 | [操作指南](../history/lab/orbit-node.md)、[check_orbit_cluster.py](../../conformance/check_orbit_cluster.py) | 全部子进程关闭后重新打开同一目录，验证历史、过期请求、双开保护、主协调端意外退出与接续 | 跨主机、证书轮换、三维显示、待办队列整合 |
-| 甲板自动选主 | [check_deck_election.py](../../conformance/check_deck_election.py) 和[任期规约](../v0.6/orbit-handoff.md) | 两个协调端通过三个独立成员观察心跳，主进程退出后接任、旧端重入、二次接任、失去多数后停写 | 跨主机分区、双候选同时启动、恶意成员、公网时延指标 |
+| 甲板自动选主 | [check_deck_election.py](../../conformance/orbit/check_deck_election.py) 和[任期规约](../v0.6/orbit-handoff.md) | 两个协调端通过三个独立成员观察心跳，主进程退出后接任、旧端重入、二次接任、失去多数后停写 | 跨主机分区、双候选同时启动、恶意成员、公网时延指标 |
 | 无本地日志的甲板接管 | [check_deck_handoff.py](../../conformance/check_deck_handoff.py) 和[任期规约](../v0.6/orbit-handoff.md) | 多数保存后丢回执、空目录恢复、旧任期隔离、成员重启、拒绝跨任期拼票 | 自动选主、跨主机物理故障、未送达成员的本地请求 |
-| 监督进程重启 | [check_deck_journal.py](../../conformance/check_deck_journal.py) | 三处进程退出后按持久请求恢复，重复提交最后一次改建，三个归档成员布局一致，拒绝冲突配置与损坏记录 | 多机选主、整盘回退、多个并发请求和硬件断电 |
-| 甲板协调进程接管 | [check_deck_supervisor.py](../../conformance/check_deck_supervisor.py) | 投票后或归档后退出，重试原改建、核对结果并继续施工，失去多数时停写 | 监督进程重启、异地选主和多主隔离 |
-| 轨道城改建归档 | [check_deck_archive.py](../../conformance/check_deck_archive.py) 与[恢复规约](../v0.6/orbit-archive.md) | 丢失协调端数据库、替换在线成员、补齐旧副本、单成员保存不足和部分写入重试 | 自动选主、跨主机磁盘、并发写者和无界历史 |
+| 监督进程重启 | [check_deck_journal.py](../../conformance/orbit/check_deck_journal.py) | 三处进程退出后按持久请求恢复，重复提交最后一次改建，三个归档成员布局一致，拒绝冲突配置与损坏记录 | 多机选主、整盘回退、多个并发请求和硬件断电 |
+| 甲板协调进程接管 | [check_deck_supervisor.py](../../conformance/orbit/check_deck_supervisor.py) | 投票后或归档后退出，重试原改建、核对结果并继续施工，失去多数时停写 | 监督进程重启、异地选主和多主隔离 |
+| 轨道城改建归档 | [check_deck_archive.py](../../conformance/orbit/check_deck_archive.py) 与[恢复规约](../v0.6/orbit-archive.md) | 丢失协调端数据库、替换在线成员、补齐旧副本、单成员保存不足和部分写入重试 | 自动选主、跨主机磁盘、并发写者和无界历史 |
 | 轨道城独立签署进程 | [check_deck_vote.py](../../conformance/check_deck_vote.py) | 三个 IPv6 回环签署进程使用双向 TLS，落盘后丢回执、成员重启、分支拒绝和成员去重 | 不同设备、公开网络、提案端接管、完整历史多副本 |
-| 轨道城签名检查点 | [check_deck_store.py](../../conformance/check_deck_store.py) 与[恢复规约](../v0.6/orbit-checkpoint.md) | 固定三成员中的两人确认、拒绝冲突历史、提交前后进程退出、切换来源和独立位置拒绝旧副本 | 真实跨机投票、恶意成员容错、全盘回退防护、物理断电 |
+| 轨道城签名检查点 | [check_deck_store.py](../../conformance/orbit/check_deck_store.py) 与[恢复规约](../v0.6/orbit-checkpoint.md) | 固定三成员中的两人确认、拒绝冲突历史、提交前后进程退出、切换来源和独立位置拒绝旧副本 | 真实跨机投票、恶意成员容错、全盘回退防护、物理断电 |
 | 轨道城甲板 | [对等加密读取与复算](../v0.6/orbit-peer.md) | 两种语言对照四组布局，双向 TLS 1.3 回环同步，恢复后补一条改建并拒收不一致记录 | 跨主机、QUIC、多写者、持久防回滚或真实三维设施安全 |
-| 个人工坊 | [check_workshop.py](../../conformance/check_workshop.py) 和 [离线安装检查](../../tools/check_wheel.py) | 多进程访问本地库存、重试、争用、撤销退料和工坊隔离，安装后 CLI 与 Python API 共用状态 | 设备认证、统一账户、跨机接管或公网可达 |
+| 个人工坊 | [check_workshop.py](../../conformance/review/check_workshop.py) 和 [离线安装检查](../../tools/check_wheel.py) | 多进程访问本地库存、重试、争用、撤销退料和工坊隔离，安装后 CLI 与 Python API 共用状态 | 设备认证、统一账户、跨机接管或公网可达 |
 | 本地运行演示 | `wrp_lab.test_harbor --browser` 与 `wrp_lab.test_lab` | 四进程原型的浏览器同步、写者交接、旧写者隔离、账本样例恢复和基本页面安全检查可运行 | 浏览器原型已经实现 v0.5 身份、社交、资产库、分布式 QUIC 或跨世界协议 |
-| 物品交互语义 | `conformance/check_items.py` 的本地状态样例；`conformance/check_item_durability.py` 的 SQLite 进程中断与双连接竞争 | 单域移动的操作去重、目标容量和中断后恢复在该参考样例中成立 | 制作、复杂资源守恒、跨域交易、多机接管或生产级物品服务 |
+| 物品交互语义 | `conformance/check_items.py` 的本地状态样例；`conformance/scenarios/check_item_durability.py` 的 SQLite 进程中断与双连接竞争 | 单域移动的操作去重、目标容量和中断后恢复在该参考样例中成立 | 制作、复杂资源守恒、跨域交易、多机接管或生产级物品服务 |
 | 线协议候选剖面 | [v0.6 核心互操作剖面](../v0.6/core-profile.md)、check_core_vector.py、check_core_vector.mjs、check_wire.mjs | 双语言验证 Move、Craft 和 Receipt 编码及签名样例，复核限定 CBOR 子集、越界与畸形输入 | 尚未覆盖全部消息、密钥发现、恢复、握手和独立运行时 |
 | 单域制作与恢复 | [制作实验](../v0.6/craft-recovery.md)、check_craft.py | Node.js 重签命令并验证 Python 返回的签名回执，验证 7 个进程中断点、材料争用、取消竞争、撤权与原决定重放 | 单主体、单配方、单机，未覆盖跨节点复制、多主体授权或外部费用 |
 | 制作状态机对照与复制 | [双实现与三副本实验](../v0.6/replication.md) | 双语言逐步对照 158 步，另以 3 个 Python 进程验证 7 个日志位置和全体重启 | 未验证跨主机网络、独立选主、跨语言复制或外部服务去重 |
@@ -69,7 +69,7 @@ python -B conformance/check_capacity.py
 
 后续[自动选举与接管](../v0.6/automatic-failover.md)已由三个真实设备直接交换签名消息，完成写者进程退出、恢复已接受预留、撤权退款、应用层隔离和重新加入。独立本地测试另验外发接收端的持久栅栏、短历史拒绝、漏发和重复派发。完整本地入口共通过 20 项检查。
 
-[节点接管契约](../v0.6/authority-recovery.md)配套的 [有限模型](../../conformance/check_authority_model.py)单独覆盖三成员多数交集、外发去重与写者隔离、短历史和撤权顺序。模型没有实现自动选主或网络分区，不纳入三主机实测结果。
+[节点接管契约](../v0.6/authority-recovery.md)配套的 [有限模型](../../conformance/models/check_authority_model.py)单独覆盖三成员多数交集、外发去重与写者隔离、短历史和撤权顺序。模型没有实现自动选主或网络分区，不纳入三主机实测结果。
 
 [副本直连与重新加入](../v0.6/peer-recovery.md)已验证关闭本地副本后两台 Ubuntu 直接完成四项决议，重开数据库并由本地副本验签重放。提案方预先指定，控制主机保持在线。
 

@@ -146,7 +146,7 @@ signature = Ed25519.Sign(private_key, signing_input)
 
 当前最小候选向量为 [`core-command-1.json`](../../specs/v0.6/core-command-1.json)，由 [`check_core_vector.py`](../../conformance/check_core_vector.py) 检验 body 的确定性编码、摘要、签名输入、Ed25519 签名和篡改拒绝。该向量使用公开测试私钥，只用于一致性测试，绝不可用于真实身份或服务。
 
-新增向量需标明剖面修订和生成器版本。[Node.js 检查器](../../conformance/check_core_vector.mjs)独立验证 Move 向量。[Craft 与 Receipt 向量](../../specs/v0.6/craft-exchange-1.json)进一步覆盖完整帧及双向签名。两种语言已独立实现[制作状态机并逐步对照](replication.md)。能力链、密钥发现、跨主机撤销与其他类型消息仍待验证。
+新增向量需标明剖面修订和生成器版本。[Node.js 检查器](../../conformance/node/check_core_vector.mjs)独立验证 Move 向量。[Craft 与 Receipt 向量](../../specs/v0.6/craft-exchange-1.json)进一步覆盖完整帧及双向签名。两种语言已独立实现[制作状态机并逐步对照](replication.md)。能力链、密钥发现、跨主机撤销与其他类型消息仍待验证。
 
 ## 12. 实现顺序
 

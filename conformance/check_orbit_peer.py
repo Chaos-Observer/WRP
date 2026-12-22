@@ -80,7 +80,7 @@ def refused(*exceptions):
 
 
 def independent(manifest, deck):
-    path = Path(__file__).with_name('orbit_grid.mjs')
+    path = Path(__file__).resolve().parent / 'node' / 'orbit_grid.mjs'
     page = deck.page(Deck(manifest).cursor())
     result = subprocess.check_output(['node', str(path)], input=canonical([manifest,page]), timeout=15)
     assert json.loads(result) == [deck.cursor(), digest(sorted(deck.edges))]

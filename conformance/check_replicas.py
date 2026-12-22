@@ -106,7 +106,7 @@ def compare(root, steps):
     py=root/'python.db'
     initialize(py)
     def start():
-        return subprocess.Popen(['node',str(HERE/'craft_node.mjs'),str(root/'node.db')],
+        return subprocess.Popen(['node',str(HERE / 'node' / 'craft_node.mjs'),str(root/'node.db')],
                                 stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
     def send(proc, step):
         proc.stdin.write(json.dumps(step)+'\n')

@@ -14,7 +14,7 @@ Windows 和两台 Linux 主机分别保管见证密钥和持久化日志。Windo
 第二帧落盘后，一台 Linux 见证进程强制退出，本机丢弃另一份回复。新写入者从含该远端见证的多数恢复前两帧。三机在第三任期确认最终历史。独立核验器用已知业务期望比对 13 份签名输入、6 份多数证书、14 个见证签名和全部回执。签名记录可核验业务和提交历史，故障时刻及主机角色由测试驱动提供。
 
 ~~~text
-node conformance/audit_frames.mjs artifacts/frames/certificates.json 03593a3710a790403b18ab5a6083efef3919a97f15071515740c46585fc9046e
+node conformance/node/audit_frames.mjs artifacts/frames/certificates.json 03593a3710a790403b18ab5a6083efef3919a97f15071515740c46585fc9046e
 ~~~
 
 本轮并行运行 73 项本地回归，另复核 wheel 安装、源包清单和解压后的三机证书。席位轮转只定义同一输入集的固定裁决顺序。还需验证真实网络中的封帧截止时间、代理刷请求、跨域交易、回滚和持续帧率。

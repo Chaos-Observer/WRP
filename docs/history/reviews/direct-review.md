@@ -24,7 +24,7 @@ Windows 上的写入进程和 Linux 甲确认第二笔消费后，写入进程�
 新批次签名覆盖组配置、任期 4 的接管证书、32 字节随机挑战和后续三条操作。最后一笔扣款由乙在核验接管证书后生成。签名证明批次与证书的绑定，生成时序另由代码和实验记录支持。Node.js 重放操作并检查九份证书、二十个见证签名和批次签名。日志和证书不单独证明物理拓扑。
 
 ~~~text
-node conformance/audit_direct.mjs artifacts/direct/certificates.json 9d35a749c6a2659ba71311fb60ab21e38874c579f39165dc1afd8c67b1de12f6
+node conformance/node/audit_direct.mjs artifacts/direct/certificates.json 9d35a749c6a2659ba71311fb60ab21e38874c579f39165dc1afd8c67b1de12f6
 python conformance/check_direct.py
 python conformance/ssh_direct.py artifacts/direct/wrp-recovery-v0.6-lab.zip user@hostA SHA256:pinA user@hostB SHA256:pinB new-result.json
 ~~~

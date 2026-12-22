@@ -2,7 +2,7 @@
 
 后续的 [FS1-R2 规约](../../v0.6/frame-retention.md)增加安装和清理前的双归档复核。故障恢复实测与独立复核包（本地 `artifacts/frame-retention/review.md`）记录新增场景。本页复核包仍对应 FS1-R1。
 
-[规约](../../v0.6/frame-archive.md) · [实现](../../../conformance/frame_archive.py) · [实验驱动](../../../conformance/check_frame_archive.py) · 证据（本地 `artifacts/frame-archive/evidence.json`） · 复核包（本地 `artifacts/frame-archive/wrp-recovery-v0.6-lab.zip`）
+[规约](../../v0.6/frame-archive.md) · [实现](../../../conformance/frame_archive.py) · [实验驱动](../../../conformance/recovery/check_frame_archive.py) · 证据（本地 `artifacts/frame-archive/evidence.json`） · 复核包（本地 `artifacts/frame-archive/wrp-recovery-v0.6-lab.zip`）
 
 旧段的操作号上界只能阻止重复执行。此次实验把完整封存证书和起始快照保存在独立归档中，可依据原始签名指令重放并查证历史结果。即使投票见证清理了旧段业务记录，归档仍可供落后的订阅端逐段追赶。
 
@@ -18,8 +18,8 @@
 独立 Node.js 核验覆盖 11 次发布、11 组游标及对应后缀、3 个后继配置和最终活动段。11 组响应体合计 8027 字节，仅计固定轨迹的编码结果。端到端传输实验使用本机 IPv6 回环与双向 TLS 1.3。无跨机带宽或长期可用性结论。
 
 ~~~text
-node conformance/audit_frame_stream.mjs artifacts/frame-archive/evidence.json cb0141294b68c06bc24f098e1dba254d805a87cf78865fa3f6070deae8e80bd1
-node conformance/audit_frame_archive.mjs artifacts/frame-archive/evidence.json cb0141294b68c06bc24f098e1dba254d805a87cf78865fa3f6070deae8e80bd1
+node conformance/node/audit_frame_stream.mjs artifacts/frame-archive/evidence.json cb0141294b68c06bc24f098e1dba254d805a87cf78865fa3f6070deae8e80bd1
+node conformance/node/audit_frame_archive.mjs artifacts/frame-archive/evidence.json cb0141294b68c06bc24f098e1dba254d805a87cf78865fa3f6070deae8e80bd1
 ~~~
 
 场景日志（本地 `artifacts/frame-archive/scenario.log`） · 本地回归（本地 `artifacts/frame-archive/regression.log`） · 离线复核（本地 `artifacts/frame-archive/offline.log`） · 平台联调（本地 `artifacts/frame-archive/platform.log`） · 构建摘要（本地 `artifacts/frame-archive/build.log`）

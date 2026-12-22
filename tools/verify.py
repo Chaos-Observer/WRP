@@ -1,4 +1,4 @@
-"""Run the local WRP evidence suite. No remote hosts, persistent services or credentials."""
+"""Run local WRP evidence checks. No remote hosts, persistent services or credentials."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import importlib.util
@@ -9,63 +9,92 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+SUITE = ROOT / "conformance"
+QUICK_NODE = ("core_vector", "wire", "budget", "escrow", "witness", "segments")
+# This process requires the temporary TLS endpoint created by its Python peer.
+PAIRED_NODE = {"node/check_craft_session.mjs": "scenarios/check_craft_session.py"}
+
+
+def plan(quick, node):
+    """Return repository-relative names and argv, also usable on a Git-free export."""
+    python = sys.executable
+    jobs = {}
+
+    def add(script, *args):
+        path = script.relative_to(ROOT).as_posix()
+        if path in jobs or not script.is_file():
+            raise ValueError(f"duplicate or missing check {path}")
+        command = node if script.suffix == ".mjs" else python
+        jobs[path] = [command, str(script), *args]
+
+    if quick:
+        add(SUITE / "check_core_vector.py")
+        add(SUITE / "check_handshake.py", "--vectors")
+        for name in QUICK_NODE:
+            add(SUITE / "node" / f"check_{name}.mjs")
+        return jobs
+
+    for script in sorted(SUITE.rglob("check_*.py")):
+        add(script)
+    for script in sorted(SUITE.rglob("check_*.mjs")):
+        if script.relative_to(SUITE).as_posix() not in PAIRED_NODE:
+            add(script)
+    for peer, driver in PAIRED_NODE.items():
+        if not (SUITE / peer).is_file() or "conformance/" + driver not in jobs:
+            raise ValueError(f"missing paired check {peer} or {driver}")
+    for script in sorted((ROOT / "tools").glob("verify_*.mjs")):
+        add(script)
+    for script in ("verify_module_map.py", "test_module_map.py", "verify_release_design.py"):
+        add(ROOT / "tools" / script)
+    add(SUITE / "peer_recovery.py")
+    jobs["wrp_lab.test_lab"] = [python, "-m", "wrp_lab.test_lab"]
+    return jobs
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--quick', action='store_true', help='check the core wire fixtures only')
-    parser.add_argument('--jobs', type=int, default=1, help='parallel local checks, 1 to 8')
+    parser.add_argument("--quick", action="store_true", help="check the core wire fixtures only")
+    parser.add_argument("--list", action="store_true", help="show jobs without invoking them")
+    parser.add_argument("--jobs", type=int, default=1, choices=range(1, 9))
     args = parser.parse_args()
-    if not 1 <= args.jobs <= 8:
-        parser.error('--jobs must be between 1 and 8')
-    node = shutil.which('node')
+    node = shutil.which("node")
+    jobs = plan(args.quick, node or "node")
+    if args.list:
+        print(*jobs, sep="\n")
+        return
     if not node:
-        parser.error('Node.js 24 required')
-    python = sys.executable
+        parser.error("Node.js 24 required")
     if not args.quick:
-        required_modules = {'cbor2': 'cbor2', 'cryptography': 'cryptography', 'jsonschema': 'jsonschema'}
-        missing = [package for module, package in required_modules.items()
+        missing = [module for module in ("cbor2", "cryptography", "jsonschema")
                    if importlib.util.find_spec(module) is None]
         if missing:
-            parser.error('full suite dependencies are missing: ' + ', '.join(missing) +
+            parser.error("full suite dependencies are missing: " + ", ".join(missing) +
                          '. Install them with `python -m pip install ".[test]"`')
-    suite = ROOT / 'conformance'
-    scripts = ['check_core_vector.py'] if args.quick else sorted(p.name for p in suite.glob('check_*.py'))
-    jobs = [[python, str(suite / name)] for name in scripts]
-    if args.quick:
-        jobs.append([python, str(suite / "check_handshake.py"), "--vectors"])
-    jobs.extend([node, str(suite / name)] for name in ('check_core_vector.mjs', 'check_wire.mjs', 'check_budget.mjs',
-                                                     'check_escrow.mjs', 'check_witness.mjs', 'check_segments.mjs'))
-    if not args.quick:
-        jobs.extend([[node, str(suite / 'check_chunks.mjs')], [node, str(suite / 'check_ordered.mjs')], [node, str(suite / 'check_receipts.mjs')],
-                     [python, str(suite / 'peer_recovery.py')], [python, '-m', 'wrp_lab.test_lab']])
-    env = dict(os.environ, PYTHONUTF8='1', PYTHONDONTWRITEBYTECODE='1')
-    env.pop('PYTHONOPTIMIZE', None)
-    if args.jobs == 1:
-        for job in jobs:
-            print('Running', Path(job[1]).name if job[-1] == "--vectors" else Path(job[-1]).name, flush=True)
-            subprocess.run(job, cwd=ROOT, env=env, timeout=180, check=True)
-    else:
-        def execute(job):
-            try:
-                result = subprocess.run(job, cwd=ROOT, env=env, timeout=240,
-                                        capture_output=True, text=True, encoding='utf8', errors='replace')
-                return job, result.returncode, result.stdout + result.stderr
-            except subprocess.TimeoutExpired as exc:
-                return job, 124, 'TIMEOUT after 240 seconds\n' + str(exc)
-        failed = []
-        with ThreadPoolExecutor(args.jobs) as workers:
-            for job, code, output in workers.map(execute, jobs):
-                name = Path(job[-1]).name
-                print('Running', name, flush=True)
-                print(output, end='' if output.endswith('\n') else '\n', flush=True)
-                print('exit_code', code, flush=True)
-                if code:
-                    failed.append(name)
-        if failed:
-            raise SystemExit('FAIL: ' + ', '.join(failed))
-    print(f'PASS: {len(jobs)} local checks')
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
+    env.pop("PYTHONOPTIMIZE", None)
+
+    def execute(item):
+        name, argv = item
+        try:
+            result = subprocess.run(argv, cwd=ROOT, env=env, timeout=240, capture_output=True,
+                                    text=True, encoding="utf8", errors="replace")
+            return name, result.returncode, result.stdout + result.stderr
+        except subprocess.TimeoutExpired as exc:
+            return name, 124, "TIMEOUT after 240 seconds\n" + str(exc)
+
+    # Keep one paired-result log format for serial and concurrent evidence.
+    failed = []
+    with ThreadPoolExecutor(args.jobs) as workers:
+        for name, code, output in workers.map(execute, jobs.items()):
+            print("Running", name, flush=True)
+            print(output, end="" if output.endswith("\n") else "\n", flush=True)
+            print("exit_code", code, flush=True)
+            if code:
+                failed.append(name)
+    if failed:
+        raise SystemExit("FAIL: " + ", ".join(failed))
+    print(f"PASS: {len(jobs)} local checks")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

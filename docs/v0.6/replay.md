@@ -14,7 +14,7 @@
 
 [向量](../../specs/v0.6/replay-1.json)中的 lookup 每行依次为条款、请求摘要代号、原摘要代号、是否能证明缺失和预期分支。sequence 每行依次为条款、操作键别名、请求内容别名、预期决定和累计成功效果数。别名只为构造实验输入。首次终态拒绝后，测试释放已占用材料或增加目标容量，再重试相同键，最后换新键。接受和拒绝代号用于对照业务决定，不能当作线协议状态。
 
-执行 `python conformance/check_replay.py`。制作使用 SQLite 并重新打开工坊，移动使用内存模型。两者引用同一个 Python 分类器，覆盖 R1、R2、R3、R5 的实例行为。该脚本单独验证 R4 分类器分支。下述扩展另行验证实际裁剪和跨语言行为。
+执行 `python conformance/scenarios/check_replay.py`。制作使用 SQLite 并重新打开工坊，移动使用内存模型。两者引用同一个 Python 分类器，覆盖 R1、R2、R3、R5 的实例行为。该脚本单独验证 R4 分类器分支。下述扩展另行验证实际裁剪和跨语言行为。
 
 ## 可移植重试轨迹 wrp-replay-trace/1
 
@@ -35,7 +35,7 @@
 - ["prune",position] 对实验日志中不大于该位置的已记录决定裁剪，不返回回执。此处位置按单日志从 1 连续分配，包含终态业务拒绝。跨域共享序号仅为测试便利。
 - 回复为 [状态,原决定位置或 null,是否重放,累计成功效果数]。只有重取原决定时重放标记才为 true。最后一列由测试器在本地观测，不是返回给远程用户的字段。
 
-第三方实现可从标准输入读取 trace 数组并在标准输出写入 JSON 数组。参见 [Node.js 内存实现](../../conformance/replay_adapter.mjs) 与 [Python 适配和故障验证](../../conformance/check_decisions.py)。运行 `python conformance/check_decisions.py`，验证 21 条回执。Python 额外验证裁剪后重开、业务试写后进程退出、四线程八次同键提交。两端复核行为语义，尚未验证跨语言交换持久化文件、密钥管理或多机复制。
+第三方实现可从标准输入读取 trace 数组并在标准输出写入 JSON 数组。参见 [Node.js 内存实现](../../conformance/node/replay_adapter.mjs) 与 [Python 适配和故障验证](../../conformance/scenarios/check_decisions.py)。运行 `python conformance/scenarios/check_decisions.py`，验证 21 条回执。Python 额外验证裁剪后重开、业务试写后进程退出、四线程八次同键提交。两端复核行为语义，尚未验证跨语言交换持久化文件、密钥管理或多机复制。
 
 ## 框架接入
 

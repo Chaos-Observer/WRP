@@ -39,4 +39,4 @@ keep_blocks    = ⋃ { manifest(root).blocks | root ∈ keep_manifests }
 
 本版沿用固定诚实见证组、受信业务写者和可靠持久存储假设。可选 [W3-G1](active-guard.md) 核对活动日志与独立保护库。保留元数据和独立保护库自身仍需外部防回退保护。局部记录损坏检查无法发现一致回退。长期未封存的候选、遗留读者保留及控制操作容量仍有耗尽风险。可选 [W3-C1](control-capacity.md) 为新建库提供分级容量限制。归档链和旧日志文件会随时间增长。回收仅释放可复用的数据库页，文件大小可能保持不变。每次回收需要重验封存链，耗时随历史增长。
 
-运行 `python conformance/check_retention.py` 检查多数和少数接管、缺失候选、断块、过期请求、读者与删除竞争、容量边界、重启和事务中断。运行 `node conformance/check_chunks.mjs` 复核原 W3 编码与证明。Node.js 验证范围限于 W3 线格式和状态复算。
+运行 `python conformance/check_retention.py` 检查多数和少数接管、缺失候选、断块、过期请求、读者与删除竞争、容量边界、重启和事务中断。运行 `node conformance/node/check_chunks.mjs` 复核原 W3 编码与证明。Node.js 验证范围限于 W3 线格式和状态复算。

@@ -18,7 +18,7 @@ Windows 和两台 Linux 设备使用私有 IPv4 双向 TLS。Windows 的管理�
 独立审计从七条签名操作重建完整快照，核对三份报告并拒绝三份相同的错误快照。以下根来自当次运行，新实验每次生成新密钥。
 
 ~~~text
-node conformance/audit_direct.mjs artifacts/resilience/certificates.json 0250c64832716891c4b0c297324e2bf38610d6fc93bb4ec089156f3bc27c98bd
+node conformance/node/audit_direct.mjs artifacts/resilience/certificates.json 0250c64832716891c4b0c297324e2bf38610d6fc93bb4ec089156f3bc27c98bd
 ~~~
 
 本轮按 tools/verify.py 的任务列表并行运行 69 项检查。解压包单独核对清单和心跳故障场景。Python wheel 在隔离环境中检查安装、接口与文件内容。

@@ -23,7 +23,7 @@
 ## 独立复核
 
 ~~~text
-node conformance/audit_frame_stream.mjs artifacts/frame-stream/evidence.json ddc489dcc8445226587be13b32e9733e6e76c68cbe7e4b51955b6f638eb57e8a
+node conformance/node/audit_frame_stream.mjs artifacts/frame-stream/evidence.json ddc489dcc8445226587be13b32e9733e6e76c68cbe7e4b51955b6f638eb57e8a
 ~~~
 
 场景日志（本地 `artifacts/frame-stream/scenario.log`） · 全量回归（本地 `artifacts/frame-stream/regression.log`） · 解压后的并行复核（本地 `artifacts/frame-stream/offline.log`） · 安装包验证（本地 `artifacts/frame-stream/wheel.log`） · 可重复构建（本地 `artifacts/frame-stream/build.log`）

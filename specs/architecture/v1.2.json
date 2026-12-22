@@ -1124,7 +1124,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "conformance/check_paths.py",
+          "path": "conformance/scenarios/check_paths.py",
           "kind": "existing_test",
           "scope": "路径实验不能替代当前候选公网跨网络验收。",
           "proves_full_requirement": false
@@ -1235,7 +1235,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "conformance/check_read_permit_model.py",
+          "path": "conformance/models/check_read_permit_model.py",
           "kind": "existing_test",
           "scope": "单请求诚实授权与数据服务读取许可的有限模型，未集成运行时。",
           "proves_full_requirement": false
@@ -1247,7 +1247,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "conformance/check_read_permit_contract.py",
+          "path": "conformance/models/check_read_permit_contract.py",
           "kind": "existing_test",
           "scope": "Recipient, device, query, snapshot, filter, validity, byte limit and digest mismatch cases only.",
           "proves_full_requirement": false
@@ -1323,7 +1323,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "conformance/check_mesh_writers.py",
+          "path": "conformance/mesh/check_mesh_writers.py",
           "kind": "existing_test",
           "scope": "MESH 三席多写入者实验仍有已声明活性边界。",
           "proves_full_requirement": false
@@ -1371,7 +1371,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "conformance/check_call_contract.py",
+          "path": "conformance/models/check_call_contract.py",
           "kind": "existing_test",
           "scope": "候选结果结构、证据回调和单调合并，不含源剖面证明验证。",
           "proves_full_requirement": false
@@ -1383,7 +1383,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "conformance/check_read_permit_contract.py",
+          "path": "conformance/models/check_read_permit_contract.py",
           "kind": "existing_test",
           "scope": "Logical replay scope and binding checks; excludes crash-safe persistence and response delivery.",
           "proves_full_requirement": false
@@ -1395,7 +1395,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "conformance/check_read_permit_store.py",
+          "path": "conformance/models/check_read_permit_store.py",
           "kind": "existing_test",
           "scope": "Post-commit process exit, failed insert rollback, competing writers and stored payload corruption checks in a local SQLite process.",
           "proves_full_requirement": false
@@ -1407,7 +1407,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "conformance/check_read_permit_replica.py",
+          "path": "conformance/models/check_read_permit_replica.py",
           "kind": "existing_test",
           "scope": "Two-of-three signed response certificate, altered record, signer, threshold, payload and durable install negatives; no independent operator or BFT claim.",
           "proves_full_requirement": false
@@ -1419,7 +1419,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "conformance/check_read_permit_replica.py",
+          "path": "conformance/models/check_read_permit_replica.py",
           "kind": "existing_test",
           "scope": "Certificate persistence, schema-1 migration, rollback, process-exit recovery, cross-roster replay rejection and stored-proof tamper checks on one host.",
           "proves_full_requirement": false
@@ -1459,7 +1459,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "conformance/check_mesh_dynamic_cli.py",
+          "path": "conformance/mesh/check_mesh_dynamic_cli.py",
           "kind": "existing_test",
           "scope": "固定可信候选集中的三席 2T 轮换，非开放成员机制。",
           "proves_full_requirement": false
@@ -1649,7 +1649,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "conformance/check_transfer_source_final_model.py",
+          "path": "conformance/models/check_transfer_source_final_model.py",
           "kind": "existing_test",
           "scope": "单事务诚实域的有限状态模型，不含证明验证、永久存储丢失、多跳或运行时集成。",
           "proves_full_requirement": false
@@ -2011,7 +2011,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "conformance/check_governance.py",
+          "path": "conformance/models/check_governance.py",
           "kind": "existing_test",
           "scope": "既有治理模型，未验证未来统一运行时滚动升级。",
           "proves_full_requirement": false
@@ -2099,7 +2099,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "conformance/check_verification_evidence.py",
+          "path": "conformance/review/check_verification_evidence.py",
           "kind": "existing_test",
           "scope": "Checks evidence parser rejection of incomplete, duplicate, failed and source-changing runs.",
           "proves_full_requirement": false
@@ -2111,7 +2111,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "conformance/check_sbom.py",
+          "path": "conformance/review/check_sbom.py",
           "kind": "existing_test",
           "scope": "Checks deterministic report structure, SHA-256 file inventory, declared dependency boundaries and generated-file exclusion.",
           "proves_full_requirement": false

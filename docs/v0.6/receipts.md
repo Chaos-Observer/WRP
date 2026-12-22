@@ -43,4 +43,4 @@ receipt = CBOR([certificate_bytes, row_bytes, [sibling_hash, ...]])
 
 每份归档保留每项 49 字节及每段证书，另有 SQLite 页、索引和备份成本。存储随历史线性增长。查询会验证整个相关段，工作量上限为 1,024 行，返回单条行和对数长度的证明。原请求可能包含同批其他意图，勿向外公开整批。回执可被持有人转交，公开样例只使用测试密钥。归档加密、跨机修复、密钥轮换、自动协商和删除政策仍待设计。
 
-[固定样例](../../specs/v0.6/receipts-1.json)与[原始轨迹](../../specs/v0.6/ordered-1.json)可用 python conformance/check_receipts.py 和 node conformance/check_receipts.mjs 复核。Python 检查在临时目录中强制退出两个写入子进程。
+[固定样例](../../specs/v0.6/receipts-1.json)与[原始轨迹](../../specs/v0.6/ordered-1.json)可用 python conformance/recovery/check_receipts.py 和 node conformance/node/check_receipts.mjs 复核。Python 检查在临时目录中强制退出两个写入子进程。

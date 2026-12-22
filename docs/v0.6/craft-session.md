@@ -12,7 +12,7 @@
 
 ## 验证
 
-运行 `python conformance/check_craft_session.py`。Python 和 Node.js 校验[固定五帧向量](../../specs/v0.6/craft-session-1.json)。frames_hex 依次存放 Hello、Select、Finish、Command、Receipt，不带长度前缀。公开测试种子与 H1 相同。仅在修订样例时使用 `--generate`。
+运行 `python conformance/scenarios/check_craft_session.py`。Python 和 Node.js 校验[固定五帧向量](../../specs/v0.6/craft-session-1.json)。frames_hex 依次存放 Hello、Select、Finish、Command、Receipt，不带长度前缀。公开测试种子与 H1 相同。仅在修订样例时使用 `--generate`。
 
 随后在本机 ::1 上用双向 TLS 1.3 建立五个连接，双方分别提议 2048 和 1024 字节。第一个连接提交后丢回执，第二个连接重发旧帧，第三个连接重签重试，第四个连接更换配方，第五个连接在取消读取权限后重试。检查原决定仍位于 1，预留阶段只有一条事件和一条待发记录。恢复实验读取权限后，由本地结算器完成一块舱板并核对库存守恒。
 

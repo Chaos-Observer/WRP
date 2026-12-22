@@ -223,7 +223,7 @@ WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack
 
 ## 当前源码三机私网验证
 
-本轮在本机 Windows、Ubuntu ARM64 与 Ubuntu x86_64 三台物理设备上运行当前 `WRP-MESH-2S` 源码。12 个隔离域各有 3 个逻辑见证席位，共完成 36 个状态决定。试验覆盖冲突投票确定性决议、每域一个席位缺席后追赶、替代协调者恢复，以及三席最终状态根一致。见[三机摘要](evidence/mesh-2s-three-host-20261220.json)。原始本机目录为 `artifacts/three-host-current-20261220T145036Z/`，原报告格式由 [check_multihost_evidence.py](../../conformance/check_multihost_evidence.py) 校验。另见[当时的本机回归摘要](evidence/mesh-regression-20261220.json)。
+本轮在本机 Windows、Ubuntu ARM64 与 Ubuntu x86_64 三台物理设备上运行当前 `WRP-MESH-2S` 源码。12 个隔离域各有 3 个逻辑见证席位，共完成 36 个状态决定。试验覆盖冲突投票确定性决议、每域一个席位缺席后追赶、替代协调者恢复，以及三席最终状态根一致。见[三机摘要](evidence/mesh-2s-three-host-20261220.json)。原始本机目录为 `artifacts/three-host-current-20261220T145036Z/`，原报告格式由 [check_multihost_evidence.py](../../conformance/review/check_multihost_evidence.py) 校验。另见[当时的本机回归摘要](evidence/mesh-regression-20261220.json)。
 
 传输为同一私有网络上的 IPv4 直连与 TLS 1.3 双向认证。两台远端设备未观察到公网 IPv6 地址。本结果不证明公网 IPv6、跨 ISP、QUIC、NAT 穿越、中继、运营者独立或拜占庭容错。首次 SSH 主机指纹在本次会话中固定，未获带外确认。远程试验使用临时部署并按正常路径清理。
 
@@ -273,19 +273,19 @@ WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack
 
 客户端遇到发送失败、回复中断、超时或非法响应后废弃连接，后续调用直接失败，不重连或重放请求。结构正确的业务拒绝允许继续使用连接。未知请求结果仍由原签名请求、操作键和持久化日志解决。
 
-新增[生命周期测试](../../conformance/check_mesh_lifecycle.py)覆盖脚本化累计期限、真实 IPv6 双向 TLS 的慢速头和正文、普通客户端回复超时、八条 TLS 会话与原始握手连接停止，以及节点持久化资产发行后丢失回复的恢复。重开日志并建立新连接后，只保留一项资产、一条决定。最终证据见[生命周期验证摘要](evidence/mesh-lifecycle.json)。测试仅在本机运行，没有新增物理多机或公网证据，未制作或发布分发包。
+新增[生命周期测试](../../conformance/mesh/check_mesh_lifecycle.py)覆盖脚本化累计期限、真实 IPv6 双向 TLS 的慢速头和正文、普通客户端回复超时、八条 TLS 会话与原始握手连接停止，以及节点持久化资产发行后丢失回复的恢复。重开日志并建立新连接后，只保留一项资产、一条决定。最终证据见[生命周期验证摘要](evidence/mesh-lifecycle.json)。测试仅在本机运行，没有新增物理多机或公网证据，未制作或发布分发包。
 
 ## 2T 动态成员健康门控增量
 
 本轮打通固定可信候选集与已提交成员轮换。运行时只向本地已提交成员发起健康查询。预先显式固定的候选继任者在旧名单中不得服务普通请求，只能在旧成员健康多数一致时为包含自身的轮换提案投票。成员轮换安装后健康名单随日志状态自动切换，退役席位无法继续提供应用服务，保留已签名多数决定的安装收敛通道。
 
-新增四个独立 2T CLI 节点、四套席位数据库和 TLS 身份，在 IPv6 回环验证完整生命周期。单元门控还验证旧成员缺席、已退役席位、非继任投票与多数写入条件。规则细节见[动态成员与健康门控](../v0.6/mesh-continuity.md)，独立测试见[四席 CLI 场景](../../conformance/check_mesh_dynamic_cli.py)。本机进程不是独立运营者证据，证书固定候选名单须由运营者在轮换前显式准备。
+新增四个独立 2T CLI 节点、四套席位数据库和 TLS 身份，在 IPv6 回环验证完整生命周期。单元门控还验证旧成员缺席、已退役席位、非继任投票与多数写入条件。规则细节见[动态成员与健康门控](../v0.6/mesh-continuity.md)，独立测试见[四席 CLI 场景](../../conformance/mesh/check_mesh_dynamic_cli.py)。本机进程不是独立运营者证据，证书固定候选名单须由运营者在轮换前显式准备。
 
 ## 多写入者占位后的结果恢复增量
 
 本轮补齐 prepared 请求被另一写入者占位后，原签名请求在更后位置确认的恢复路径。客户端逐条验证至固定 head，核对状态根、成员代次与来源身份，再原子导入完整后缀并解决原请求。已有 certified 决定继续固定原位置与 body。恢复过程只读远端，不会改写、重签或重提请求。
 
-新增 [占位恢复测试](../../conformance/check_mesh_displaced.py)覆盖三剖面、单条与分页读取、非空历史前缀、资产去重、AI 预算和身份代次单次变更。未确认、同键冲突、过期编辑、设备失效、AI 撤权、后缀损坏和断连均保留原请求。新增九次真实恢复进程退出，与原十八次恢复退出合计二十七次。三进程 2T IPv6 CLI 和干净源码安装也加入该场景。
+新增 [占位恢复测试](../../conformance/mesh/check_mesh_displaced.py)覆盖三剖面、单条与分页读取、非空历史前缀、资产去重、AI 预算和身份代次单次变更。未确认、同键冲突、过期编辑、设备失效、AI 撤权、后缀损坏和断连均保留原请求。新增九次真实恢复进程退出，与原十八次恢复退出合计二十七次。三进程 2T IPv6 CLI 和干净源码安装也加入该场景。
 
 本轮证据保存在占位恢复验证记录（本地 `artifacts/mesh-displacement/verification.json`）。旧证据继续保留其版本范围。未开展新的远端测试，没有新增公网、多物理主机或独立运营者证据，继续暂停分发包制作。
 
@@ -315,7 +315,7 @@ WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack
 - 先监听再按需连接，允许逐席启动。健康连接逐次认证并关闭，对端重启后可自动重新建立连接。
 - 三个独立 CLI 进程使用不同节点证书，在 IPv6 回环验证授权登记、落后席位撤权、非法安装拒绝、合法追赶与重启恢复。
 
-规约与边界见[持续运行增量](../v0.6/mesh-continuity.md)。实现见[传输与门控](../../wrp_runtime/mesh_transport.py)、[CLI](../../wrp_runtime/mesh_cli.py)，测试见[门控单元场景](../../conformance/check_mesh_freshness.py)与[独立进程场景](../../conformance/check_mesh_freshness_cli.py)。
+规约与边界见[持续运行增量](../v0.6/mesh-continuity.md)。实现见[传输与门控](../../wrp_runtime/mesh_transport.py)、[CLI](../../wrp_runtime/mesh_cli.py)，测试见[门控单元场景](../../conformance/mesh/check_mesh_freshness.py)与[独立进程场景](../../conformance/mesh/check_mesh_freshness_cli.py)。
 
 ## 验证层级
 
@@ -325,7 +325,7 @@ WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack
 | 独立源码安装 | [安装说明](../history/lab/mesh-source-install.md)与本轮交付证据 | 干净虚拟环境中通过 wrp-mesh 入口运行，历史实验模块仍有额外依赖 |
 | 当前源码三物理主机 | [12 域、36 席、36 决定](evidence/mesh-2s-three-host-20261220.json) | 当前 MESH-2S 候选在一组私网 IPv4、双向 TLS 环境中的冲突决议、缺席追赶和替代协调者恢复 |
 | 历史三物理主机 | 12 域、36 席、48 决定（本地 `artifacts/mesh-continuity/transport-no-ca-three-host.json`） | 此前版本的私网 IPv4 双向 TLS、多域进展与协调者恢复 |
-| 本次三进程 2T | [独立进程测试](../../conformance/check_mesh_freshness_cli.py)及核心日志 | 一台 Windows 上三个独立节点，IPv6 回环，独立数据库与证书 |
+| 本次三进程 2T | [独立进程测试](../../conformance/mesh/check_mesh_freshness_cli.py)及核心日志 | 一台 Windows 上三个独立节点，IPv6 回环，独立数据库与证书 |
 | 全球公网和多运营者 | 尚未验收 | 本机回环和私网三主机均不能替代跨 ISP、独立运营者与移动网络证据 |
 
 本轮已使用经首次观察后固定的 SSH 主机指纹连接两台远端设备。指纹尚未通过独立渠道确认，故证据记录其 TOFU 限制。新三机证据使用私网 IPv4，不代表公网 IPv6 或独立运营者验收。

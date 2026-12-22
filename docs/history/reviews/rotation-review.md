@@ -15,7 +15,7 @@ Windows 写入进程保留连接并暂停心跳。两台 Linux 见证通过私�
 独立验证器检查十个成功任期的接纳请求及见证承诺，核对 22 份多数证书和 47 个投票签名，重建三份快照。删除中间任期、调换顺序、修改签名及同时篡改三份终态均被拒绝。
 
 ~~~text
-node conformance/audit_direct.mjs artifacts/rotation/certificates.json 653c5f4f1ddb6b0814e7970bf33682e8652fcb8aed44cf299675054d867bc442
+node conformance/node/audit_direct.mjs artifacts/rotation/certificates.json 653c5f4f1ddb6b0814e7970bf33682e8652fcb8aed44cf299675054d867bc442
 ~~~
 
 按 tools/verify.py 的任务列表并行运行 70 项本地检查。压缩包清单及源码已核对，解压后独立复核三机证据。管理进程和 SSH 会话保持在线。成员固定，轮换由实验安排，不能据此推断动态成员更替或反复断电后的可用性。

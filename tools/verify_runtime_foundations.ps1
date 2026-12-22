@@ -67,6 +67,8 @@ try {
     Invoke-WrpVerificationCheck 'rust-clippy' 'cargo' @("+$Toolchain", 'clippy', '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings')
     Invoke-WrpVerificationCheck 'rust-workspace' 'cargo' @("+$Toolchain", 'test', '--workspace', '--locked')
     Invoke-WrpVerificationCheck 'account-process-acceptance' 'python' @('tools/verify_account_region.py', (Join-Path $env:CARGO_TARGET_DIR 'debug'))
+    Invoke-WrpVerificationCheck 'route-record-node' 'node' @('tools/verify_zero_config_v1.mjs')
+    Invoke-WrpVerificationCheck 'route-withdrawal-node' 'node' @('tools/verify_route_withdrawal_v1.mjs')
     Invoke-WrpVerificationCheck 'peer-vector-node' 'node' @('tools/verify_peer_advertisement_v1.mjs')
     Invoke-WrpVerificationCheck 'transfer-receipt-node' 'node' @('tools/verify_transfer_receipt_v1.mjs')
     Invoke-WrpVerificationCheck 'content-manifest-vector-node' 'node' @('tools/verify_content_manifest_v1.mjs')

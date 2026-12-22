@@ -44,4 +44,4 @@ python tools/check_wheel.py artifacts/wrp_workshop-0.1.0a1-py3-none-any.whl
 python -m pip install --no-index --no-deps artifacts/wrp_workshop-0.1.0a1-py3-none-any.whl
 ~~~
 
-运行 python conformance/check_workshop.py 验证本地操作。签名实验与工坊共用库存事务，但请求格式、身份和数据库各自独立。仅在本机磁盘使用，勿将正在运行的数据库文件放入文件同步服务。版本号 0.1.0a1 仅标识这个包。
+运行 python conformance/review/check_workshop.py 验证本地操作。签名实验与工坊共用库存事务，但请求格式、身份和数据库各自独立。仅在本机磁盘使用，勿将正在运行的数据库文件放入文件同步服务。版本号 0.1.0a1 仅标识这个包。

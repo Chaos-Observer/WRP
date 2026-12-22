@@ -2,7 +2,7 @@
 
 本规约给[甲板实验](orbit-peer.md)增加一种可选的只读同步方式。读端首次通过事先配置的可信来源取得甲板清单、三把不同的成员公钥和配置代次。授权的网络端点可以更换，判断历史是否有效时始终以该配置为准。测试假定成员遵守签署规则、长期保存投票位置，故障类型限于进程停止、重启和连接丢失。
 
-[实现](../../conformance/deck_store.py)与[端到端验证](../../conformance/check_deck_store.py)使用 Python 3.10+、cryptography 和有 IPv6 回环、TLS 1.3、ALPN 的环境。执行 `python conformance/check_deck_store.py`。所有密钥与目录按次创建并清理。
+[实现](../../conformance/deck_store.py)与[端到端验证](../../conformance/orbit/check_deck_store.py)使用 Python 3.10+、cryptography 和有 IPv6 回环、TLS 1.3、ALPN 的环境。执行 `python conformance/orbit/check_deck_store.py`。所有密钥与目录按次创建并清理。
 
 ## 消息规则
 

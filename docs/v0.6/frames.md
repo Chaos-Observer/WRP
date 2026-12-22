@@ -20,7 +20,7 @@ frame = CBOR([tick, sorted_unique_packet_bytes])
 ~~~text
 python conformance/check_frames.py
 python conformance/ssh_frames.py kit.zip user@hostA SHA256:pinA user@hostB SHA256:pinB evidence.json
-node conformance/audit_frames.mjs evidence.json expectedRoot
+node conformance/node/audit_frames.mjs evidence.json expectedRoot
 ~~~
 
 三机环境与 [M1](membership.md) 一致。独立验证器只针对本组固定预期动作及结果，检查输入签名、证书前缀、状态和回执字节。席位轮转无法保证跨帧公平，未验证输入遗漏、真实玩家延迟、跨域原子交易、回滚、物理引擎或实时帧率。

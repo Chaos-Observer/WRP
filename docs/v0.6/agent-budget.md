@@ -38,7 +38,7 @@
 | 入口 | 覆盖范围 |
 | --- | --- |
 | `python conformance/check_budget.py` | 固定向量、随机签名、三进程争用和提交后退出、八线程同键重试、写入前到期与 64 位整数上界 |
-| `node conformance/check_budget.mjs` | 独立验签并逐步计算相同的 39 步串行轨迹，使用 BigInt 表示数量 |
+| `node conformance/node/check_budget.mjs` | 独立验签并逐步计算相同的 39 步串行轨迹，使用 BigInt 表示数量 |
 | `python conformance/ssh_identity.py --budget user@host SHA256:pin` | Windows 生成测试委托与请求，Ubuntu 启动三个并发写进程，共用一个 SQLite 日志。每次查询和重试都使用新的解释器 |
 
 [固定向量](../../specs/v0.6/agent-budget-1.json)中的 steps 每项为 [实验请求, 预期结果]。init 和 audit 为控制动作，不属于对外协议。固定时间为 1800000000000 毫秒。账户和代理公开测试种子分别为字节 01、02、03、04 各重复 32 次。固定向量将三笔初始请求串行化以稳定顺序。随机场景将三步合为一次并发竞争，共 37 步，允许任一代理先成功。实验结果由测试通道返回，未定义通用签名回执。

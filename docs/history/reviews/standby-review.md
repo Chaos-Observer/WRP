@@ -20,7 +20,7 @@ Windows 主写入进程在第二笔 8 单位消费获得两票后、发布结果
 独立复核命令如下。新运行使用新的随机密钥，根随之变化。
 
 ~~~text
-node conformance/audit_standby.mjs artifacts/standby/certificates.json ba1f2ce54fe0dd6e1e973aa92160932d189f936773087312d6f7618a34fe04ab
+node conformance/node/audit_standby.mjs artifacts/standby/certificates.json ba1f2ce54fe0dd6e1e973aa92160932d189f936773087312d6f7618a34fe04ab
 ~~~
 
 本轮复核了 9 份证书、20 份签名和 3 个改动样例。解压源包后验证文件清单并运行备用接管、原三进程投票和归档接续场景。完整回归未重跑。

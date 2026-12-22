@@ -85,7 +85,7 @@ def exercise(tmp,stack,host='::1',remote=None,fault='exit'):
 def check(data,path):
     with path.open('x',encoding='utf8') as f:
         json.dump(data,f,indent=2)
-    subprocess.run(['node',str(HERE/'audit_direct.mjs'),str(path),data['root']],check=True)
+    subprocess.run(['node',str(HERE / 'node' / 'audit_direct.mjs'),str(path),data['root']],check=True)
     print('PASS: direct',data['network'],data['root'],data['events'])
 
 

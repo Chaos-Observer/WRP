@@ -61,8 +61,8 @@ grant_hash 使用原始摘要字节。代理标识使用 wrp:agent: 加代理原
 
 ~~~sh
 python conformance/check_segments.py
-python conformance/check_segment_safety.py
-node conformance/check_segments.mjs
+python conformance/recovery/check_segment_safety.py
+node conformance/node/check_segments.mjs
 ~~~
 
 [固定向量](../../specs/v0.6/segments-1.json) 每段 48 条，切点为 48、96、144。第二次封存模拟落盘后丢回复，换多数接管。最后一次恢复从 144 重放两条，确认发往 C 的转移并再执行一次被拒绝的请求，到达 148。三地合计可用 72、预留 28、在途 0。参考 [归档实现](../../wrp/segments.py)、[协议适配](../../conformance/segment_wire.py) 与 [复核记录](../history/reviews/segments-review.md)。

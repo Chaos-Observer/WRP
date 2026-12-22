@@ -12,7 +12,7 @@
 
 ~~~text
 python conformance/ssh_standby.py kit.zip user@hostA SHA256:pinA user@hostB SHA256:pinB result.json
-node conformance/audit_standby.mjs result.json expectedRoot
+node conformance/node/audit_standby.mjs result.json expectedRoot
 ~~~
 
 实验覆盖一次主进程退出、暂时无法形成多数和一次回归。未覆盖首个心跳前失联、备用节点自身重启、持续多轮自动故障转移、整机掉电或中转服务消失。脚本控制网络隔离、回归与故障时刻。超时是实验参数。

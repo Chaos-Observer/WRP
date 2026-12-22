@@ -123,7 +123,7 @@ async def exchange(folder):
 
     async with await asyncio.start_server(serve, '::1', 0, ssl=tls, ssl_handshake_timeout=5) as server:
         port = server.sockets[0].getsockname()[1]
-        child = await asyncio.create_subprocess_exec('node', str(Path(__file__).with_suffix('.mjs')),
+        child = await asyncio.create_subprocess_exec('node', str(Path(__file__).resolve().parent / 'node' / 'check_handshake.mjs'),
                                                      str(folder), str(port), server_pin)
         try:
             status = await asyncio.wait_for(child.wait(), 12)
@@ -145,7 +145,7 @@ if __name__ == '__main__':
         assert vector() == json.loads(VECTOR.read_text(encoding='utf8'))
         negative()
         if sys.argv[1:] == ['--vectors']:
-            subprocess.run(['node', str(Path(__file__).with_suffix('.mjs'))], check=True, timeout=10)
+            subprocess.run(['node', str(Path(__file__).resolve().parent / 'node' / 'check_handshake.mjs')], check=True, timeout=10)
             print('PASS: H1 policy and signed vectors in Python and Node.js')
             sys.exit(0)
         with TemporaryDirectory() as folder:

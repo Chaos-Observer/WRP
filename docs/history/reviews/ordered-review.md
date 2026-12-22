@@ -24,7 +24,7 @@
 
 ~~~sh
 python conformance/check_ordered.py
-node conformance/check_ordered.mjs
+node conformance/node/check_ordered.mjs
 python tools/report_ordered.py
 ~~~
 

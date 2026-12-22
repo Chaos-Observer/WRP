@@ -10,10 +10,10 @@
 
 ~~~text
 python -B conformance/check_mesh.py
-python -B conformance/check_mesh_recovery.py
-python -B conformance/check_mesh_writers.py
-python -B conformance/check_mesh_agent.py
-python -B conformance/check_mesh_cli.py
+python -B conformance/mesh/check_mesh_recovery.py
+python -B conformance/mesh/check_mesh_writers.py
+python -B conformance/mesh/check_mesh_agent.py
+python -B conformance/mesh/check_mesh_cli.py
 python -B conformance/mesh_quic.py
 python -B tools/mesh_load.py 新的结果文件.json
 ~~~
@@ -26,7 +26,7 @@ mesh_quic.py 另需 aioquic。最后一项要求输出文件尚不存在。三�
 
 世界剖面 WRP-MESH-2T 增加经多数确认的客户端传输密钥授权。三机实验中本地预核对后安装证书，授权列表在所有见证席提交并安装后生效。操作、节点本地生效点和离线副本边界见[持续运行增量](mesh-continuity.md#世界状态中的-tls-访问授权)。
 
-独立运行示例见 [三个进程测试](../../conformance/check_mesh_cli.py)。该测试使用临时自签名节点证书和临时凭据，移除 CA 文件后测试仍可通过。实际节点无需 CA。每个运营者生成自签名 TLS 节点证书，并通过独立渠道交换证书和核对 SPKI 公钥 SHA-256 固定值。实验角色名为 writer.test 和 reader.test。客户端 peers.json 的每项格式为 [主机, 整数端口, 服务器 SPKI 公钥固定值, 本地已核验的服务器证书路径]。服务端用 --client-keys 指定客户端 SPKI 公钥固定值 JSON，用 --client-certs 指定这些客户端自签名证书文件 JSON。客户端与服务端都逐一信任显式证书，再核对公钥。TLS 不读取 CA 文件。CA 签发权不在此路径的信任根内。若替换公钥或证书，需在独立渠道审查证书和新公钥，再更新两侧配置。公开签名意图的 Ed25519 世界密钥与 TLS 传输密钥分离。不得部署测试私钥。默认仅监听 ::1，端口由系统分配。
+独立运行示例见 [三个进程测试](../../conformance/mesh/check_mesh_cli.py)。该测试使用临时自签名节点证书和临时凭据，移除 CA 文件后测试仍可通过。实际节点无需 CA。每个运营者生成自签名 TLS 节点证书，并通过独立渠道交换证书和核对 SPKI 公钥 SHA-256 固定值。实验角色名为 writer.test 和 reader.test。客户端 peers.json 的每项格式为 [主机, 整数端口, 服务器 SPKI 公钥固定值, 本地已核验的服务器证书路径]。服务端用 --client-keys 指定客户端 SPKI 公钥固定值 JSON，用 --client-certs 指定这些客户端自签名证书文件 JSON。客户端与服务端都逐一信任显式证书，再核对公钥。TLS 不读取 CA 文件。CA 签发权不在此路径的信任根内。若替换公钥或证书，需在独立渠道审查证书和新公钥，再更新两侧配置。公开签名意图的 Ed25519 世界密钥与 TLS 传输密钥分离。不得部署测试私钥。默认仅监听 ::1，端口由系统分配。
 
 1. 每个见证、主体及恢复设备分别运行 `python -m wrp_runtime.mesh_cli identity 自己的密钥.pem`。交互输入保护口令，交换输出的公钥，私钥不交给协调者。
 2. 共同确认初始计划。plan.json 是数组，依次为 WRP-MESH-2、世界 ID、主体公钥、恢复公钥、三席不同公钥数组和对等域映射。无对等域时最后一项为空对象。映射值为目标域按席位排列的三把公钥。域名及成员组合须独占，不能给同名异构域复用签发组。

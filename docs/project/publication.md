@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | 协议 | 独立实现可以构造和核验同一消息 | [核心消息](../v0.6/core-profile.md)、[向量](../../specs/v0.6) | 字段注册表、[单次制作会话](../v0.6/craft-session.md)之外的业务流集成、[身份检查点](../v0.6/identity-checkpoint.md)的多权威互认、扩展兼容性 |
 | 规约与兼容测试 | 每个能力有前提、错误、恢复和证据 | [物品](../v0.6/asset-interaction.md)、[接管](../v0.6/authority-recovery.md)、[一致性脚本](../../conformance) | 公布逐项适用的测试编号、版本与未覆盖项 |
-| 运行框架 | 开发者可接入自己的世界和存储 | [分段归档](../../wrp/segments.py)、[分块归档](../../wrp/chunks.py)、[见证日志](../../wrp/witness.py)、[共享预算](../../wrp/budget.py)、[区域额度](../../wrp/escrow.py)、[Python 实验](../../wrp_lab/README.md)、[Node.js 制作域](../../conformance/craft_node.mjs) | 稳定配置接口、独立运行及自动恢复 |
+| 运行框架 | 开发者可接入自己的世界和存储 | [分段归档](../../wrp/segments.py)、[分块归档](../../wrp/chunks.py)、[见证日志](../../wrp/witness.py)、[共享预算](../../wrp/budget.py)、[区域额度](../../wrp/escrow.py)、[Python 实验](../../wrp_lab/README.md)、[Node.js 制作域](../../conformance/node/craft_node.mjs) | 稳定配置接口、独立运行及自动恢复 |
 | SDK 和 CLI | 世界作者可以使用稳定库和诊断命令 | [个人工坊 0.1.0a1](workshop.md) 提供本地 Python API、CLI 和 wheel 构建 | 独立消费者工程、能力发现、兼容声明、发布包复测 |
 | 代表实例 | 能复现各层的实际约束 | 下表四项 | 独立打包、数据许可、可重复演示 |
 | 官网与贡献入口 | 一处找到规范、版本、源代码和证据 | [首页](../../README.md)、[贡献指引](../../CONTRIBUTING.md) | 域名、HTTPS、版本归档、发布签名及负责方 |

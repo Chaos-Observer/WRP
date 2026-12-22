@@ -33,7 +33,7 @@ H 为 SHA-256。输入使用 F2 的编码与签名域，绑定稳定的 origin�
 ~~~text
 python conformance/check_frame_stream.py
 python conformance/check_frame_stream.py new-fixture.json
-node conformance/audit_frame_stream.mjs new-fixture.json expectedOrigin
+node conformance/node/audit_frame_stream.mjs new-fixture.json expectedOrigin
 ~~~
 
 Node.js 复核器使用独立预期动作，核验固定四帧轨迹的签名、完整封帧、W2 配置链、三份快照和最终状态。expectedOrigin 应由独立可信渠道取得。自生成实验的密钥只在临时目录或进程内存在。

@@ -135,5 +135,5 @@ python tools/verify_architecture.py
 python tools/verify_release_design.py
 python tools/verify_module_map.py
 python tools/test_module_map.py
-python conformance/check_portable_catalogs.py
+python conformance/review/check_portable_catalogs.py
 ```

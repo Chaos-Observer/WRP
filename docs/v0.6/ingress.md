@@ -32,9 +32,9 @@ proof  = CBOR([term, history, votes])
 
 ~~~text
 python conformance/check_ingress.py
-python conformance/check_ingress_recovery.py
+python conformance/recovery/check_ingress_recovery.py
 python conformance/ssh_ingress.py kit.zip user@hostA SHA256:pinA user@hostB SHA256:pinB evidence.json
-node conformance/audit_ingress.mjs evidence.json expectedRoot
+node conformance/node/audit_ingress.mjs evidence.json expectedRoot
 ~~~
 
 Node.js 复核器使用固定场景预期值。接管矩阵遍历三个旧多数、三个新多数、接纳或封帧两种中断位置，以及零、一、两份落盘。单份落盘固定写至旧多数中的较小编号。三机驱动使用 SSH 传输，强制中止已落盘的一个见证进程，并丢弃另一份响应。

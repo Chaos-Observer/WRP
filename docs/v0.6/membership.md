@@ -22,7 +22,7 @@ H 为 SHA-256。两类 Ed25519 签名分别对 ASCII 域 WRP-M1-OWNER 或 WRP-M1
 ~~~text
 python conformance/check_membership.py
 python conformance/ssh_membership.py kit.zip user@hostA SHA256:pinA user@hostB SHA256:pinB output.json
-node conformance/audit_membership.mjs output.json expectedRoot
+node conformance/node/audit_membership.mjs output.json expectedRoot
 ~~~
 
 本实验每个配置沿用 W1 日志边界，演示一次交接。保留旧历史和新日志，尚未与分段回收、动态扩缩容或长期自动发现集成。授权来自实验所有者，未实现社区治理。

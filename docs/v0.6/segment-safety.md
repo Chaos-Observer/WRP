@@ -1,6 +1,6 @@
 # W2 安全恢复补充规约
 
-本补充保持 W2 的字节格式与固定向量，增加写者准入、恢复锚点和安装重试的约束。适用于[分段封存规约](segments.md)中的诚实固定成员。实现见 [RecoveryAnchor](../../wrp/segments.py)、[协议适配器](../../conformance/segment_wire.py)，检查见 [check_segment_safety.py](../../conformance/check_segment_safety.py)。
+本补充保持 W2 的字节格式与固定向量，增加写者准入、恢复锚点和安装重试的约束。适用于[分段封存规约](segments.md)中的诚实固定成员。实现见 [RecoveryAnchor](../../wrp/segments.py)、[协议适配器](../../conformance/segment_wire.py)，检查见 [check_segment_safety.py](../../conformance/recovery/check_segment_safety.py)。
 
 ## 1. 可恢复性属于写入准入条件
 
@@ -55,7 +55,7 @@ RecoveryAnchor 是单独配置和初始化的本地 SQLite 文件，保存创世
 
 ## 4. 验证矩阵
 
-运行 python conformance/check_segment_safety.py，所有数据和子进程都在临时目录内。脚本的八个退出点使用子进程 os._exit，退出码 74。操作系统重启和断电不在本次测试内。
+运行 python conformance/recovery/check_segment_safety.py，所有数据和子进程都在临时目录内。脚本的八个退出点使用子进程 os._exit，退出码 74。操作系统重启和断电不在本次测试内。
 
 | 编号 | 退出位置或输入 | 期望 |
 | --- | --- | --- |

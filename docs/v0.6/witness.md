@@ -70,8 +70,8 @@ n 是操作数量。每份证明由 2 至 3 个同类签名行组成，必须来
 
 本地随机场景和[固定向量](../../specs/v0.6/witness-1.json)通过 `python conformance/check_witness.py` 执行。固定种子为重复 32 次的单字节值，账户、代理、区域 A 至 C 依次为 1 至 5，两个写者为 7、8，三个见证为 10 至 12。禁止在实际部署中使用。packets 保存 31 组 [成员下标, 请求 hex, 响应 hex]，没有返回的响应不在其中。certificates 按顺序保存 11 份可验证的多数证明及历史。
 
-`node conformance/check_witness.mjs` 独立复算配置、写者签名、承诺、采用选择、追加父证明、各历史根、最终区域状态和无效证明。另运行 `node conformance/check_escrow.mjs` 复算 E1 的 56 步。Node.js 是离线复核实现，未参与在线选举。
+`node conformance/node/check_witness.mjs` 独立复算配置、写者签名、承诺、采用选择、追加父证明、各历史根、最终区域状态和无效证明。另运行 `node conformance/node/check_escrow.mjs` 复算 E1 的 56 步。Node.js 是离线复核实现，未参与在线选举。
 
-`python conformance/check_witness_model.py` 枚举三个见证、四个任期、每任期最多一笔追加的收件组合。共 45315 次状态转移，3022 个不同最终状态。反向选择旧候选的错误规则在两任期内出现反例。模型只检查已确认前缀保留，未穷举同时发生的选举、磁盘损坏或网络时序。
+`python conformance/models/check_witness_model.py` 枚举三个见证、四个任期、每任期最多一笔追加的收件组合。共 45315 次状态转移，3022 个不同最终状态。反向选择旧候选的错误规则在两任期内出现反例。模型只检查已确认前缀保留，未穷举同时发生的选举、磁盘损坏或网络时序。
 
 双机命令为 `python conformance/ssh_identity.py --witness user@host SHA256:pin`，需核对 SSH 指纹和 [I1 环境](identity.md)。本轮 Windows 保存写者和见证 0、2，Ubuntu 独立保存见证 1 的密钥和日志。远端在撤权落盘后、返回投票前强制退出，重启后参与接管，临时目录已清理。双机使用私有 IPv4 SSH 通道。三份日志只分布在两个物理故障域，不能承诺任意一台主机失效后仍有多数。

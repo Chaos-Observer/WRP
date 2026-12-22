@@ -12,7 +12,7 @@
 python conformance/check_orbit_peer.py
 ~~~
 
-[固定向量](../../specs/v0.6/orbit-grid-1.json)保存生成输入、从零开始的完整响应和最终走廊摘要。[Python 实现](../../conformance/orbit_generation.py)生成状态，[Node.js 实现](../../conformance/orbit_grid.mjs)独立计算初始拓扑并重放修改。外部实现可先对照初始摘要，再逐步核对每次修改及最终边集。固定向量的对象外壳便于阅读，不在线上传输。
+[固定向量](../../specs/v0.6/orbit-grid-1.json)保存生成输入、从零开始的完整响应和最终走廊摘要。[Python 实现](../../conformance/orbit_generation.py)生成状态，[Node.js 实现](../../conformance/node/orbit_grid.mjs)独立计算初始拓扑并重放修改。外部实现可先对照初始摘要，再逐步核对每次修改及最终边集。固定向量的对象外壳便于阅读，不在线上传输。
 
 ## 生成与版本
 

@@ -16,7 +16,7 @@ from craft_domain import RECIPE, connect, initialize, lookup, resolve, submit
 HERE = Path(__file__).resolve().parent
 SPECS = HERE.parent / 'specs' / 'v0.6'
 GOLD = SPECS / 'craft-exchange-1.json'
-NODE = ['node', str(HERE / 'check_wire.mjs')]
+NODE = ['node', str(HERE / 'node' / 'check_wire.mjs')]
 OP = 'craft-01'
 BODY = dict(actor=ACTOR, domain=DOMAIN, world=WORLD, action='Craft',
             operation=OP, recipe=RECIPE, epoch=1)

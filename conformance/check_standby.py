@@ -193,7 +193,7 @@ def scenario(remotes=None):
 def check(data,path):
     with path.open('x',encoding='utf8') as f:
         json.dump(data,f,indent=2)
-    subprocess.run(['node',str(HERE/'audit_standby.mjs'),str(path),data['root']],check=True)
+    subprocess.run(['node',str(HERE / 'node' / 'audit_standby.mjs'),str(path),data['root']],check=True)
     print('PASS: standby automatic recovery, blocked minority, stale leader refused, 3 matching logs',data['root'])
 
 

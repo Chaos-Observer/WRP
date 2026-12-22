@@ -1,6 +1,6 @@
 # W1 与 O1 三机投票实测
 
-证书记录（本地 `artifacts/live-votes/certificates.json`） · [三机驱动](../../../conformance/ssh_live_votes.py) · [独立核验](../../../conformance/audit_live_votes.mjs)
+证书记录（本地 `artifacts/live-votes/certificates.json`） · [三机驱动](../../../conformance/ssh_live_votes.py) · [独立核验](../../../conformance/node/audit_live_votes.mjs)
 
 每次运行生成新的见证密钥和空白 SQLite 日志。三个见证分别在本机和两台 Linux 设备执行。见证在签署前验证代理签名并重放业务，写入者须取得至少两份不同见证的投票。写入者角色和调度均在本机，由两个不同密钥交替承担。远端使用固定主机指纹的私有 IPv4 SSH 通道。测试目录已清理。
 
@@ -14,7 +14,7 @@
 在仓库根运行以下命令核对本次三机证书。最后一个参数是实测时记录的终态根。重新运行会生成新配置和新根。
 
 ~~~text
-node conformance/audit_live_votes.mjs artifacts/live-votes/certificates.json 4af1ffd1bba22f45d052762419bbf25b618ca4c0ac8545ac61e39c437f880385
+node conformance/node/audit_live_votes.mjs artifacts/live-votes/certificates.json 4af1ffd1bba22f45d052762419bbf25b618ca4c0ac8545ac61e39c437f880385
 python conformance/check_live_votes.py
 python conformance/ssh_live_votes.py artifacts/live-votes/wrp-recovery-v0.6-lab.zip user@hostA SHA256:pinA user@hostB SHA256:pinB output.json
 ~~~

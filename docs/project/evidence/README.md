@@ -16,4 +16,4 @@
 
 `source_sha256` 针对原始报告的文件字节。交接协调器对应原目录中的 `verification.json`。pilot 摘要中 `observations.sha256` 才是压缩包本身的摘要。摘要不附带私有日志和设备配置。拥有原报告的复核者可核对来源并比较摘录，单靠一个散列值无法验证运行过程或发布人身份。
 
-在仓库根目录执行 `python conformance/check_portable_catalogs.py` 可以检查清单、主要文档链接和摘要结构。要复核现行 Rust 实现，请查看[模块索引](../architecture/module-index.md)与[工坊复验说明](../architecture/workshop-service.md)。
+在仓库根目录执行 `python conformance/review/check_portable_catalogs.py` 可以检查清单、主要文档链接和摘要结构。要复核现行 Rust 实现，请查看[模块索引](../architecture/module-index.md)与[工坊复验说明](../architecture/workshop-service.md)。

@@ -230,5 +230,5 @@ if __name__ == '__main__':
         out = Path(sys.argv[1]) if len(sys.argv) == 2 else Path(tmp)/'fixture.json'
         with out.open('x', encoding='utf8') as f:
             json.dump(data,f,indent=2)
-        subprocess.run(['node', str(Path(__file__).with_name('audit_frame_stream.mjs')),
+        subprocess.run(['node', str(Path(__file__).resolve().parent / 'node' / 'audit_frame_stream.mjs'),
                         str(out), data['origin']], timeout=15, check=True)

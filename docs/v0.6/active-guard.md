@@ -44,10 +44,10 @@ G1-05　绑定新活动日志并比对保护记录，验证已接受候选后才
 
 G1-06　发现不一致时先停止相关成员，保留原始文件及恢复日志，核对独立可信记录的新鲜度。无法确认哪份材料可信时保持停机。不得根据两份相符的旧备份自行认定已知最新位置。
 
-[Node.js 核对工具](../../conformance/audit_active.mjs)使用 node:sqlite，只接收两个已停止写入且已完成 SQLite 故障恢复的离线副本。它分别打开两个文件，运行期间文件必须保持静止。参数中的三个 32 字节值采用小写十六进制，位置用十进制整数。成员和游标须来自可信配置及独立验证过的归档链。
+[Node.js 核对工具](../../conformance/node/audit_active.mjs)使用 node:sqlite，只接收两个已停止写入且已完成 SQLite 故障恢复的离线副本。它分别打开两个文件，运行期间文件必须保持静止。参数中的三个 32 字节值采用小写十六进制，位置用十进制整数。成员和游标须来自可信配置及独立验证过的归档链。
 
 ~~~sh
-node conformance/audit_active.mjs LOG GUARD GENESIS_HEX MEMBER_HEX CONFIG_HEX POSITION
+node conformance/node/audit_active.mjs LOG GUARD GENESIS_HEX MEMBER_HEX CONFIG_HEX POSITION
 ~~~
 
 工具以字符串返回 promised、accepted 和位置，保留 64 位精度。匹配时返回退出码 0 和包含 match、条数、字节数、历史根的 JSON。不匹配或读取失败时返回非零退出码。核对不签名、不修复、不检查远端多数证明，也不重建业务快照。
@@ -57,7 +57,7 @@ G1-07　确知保护库可信而活动日志缺失时，受信宿主可以调用
 ## 5. 验证与边界
 
 - [框架实现](../../wrp/active_guard.py)提供位置、受保护见证和离线重建。[副本适配器](../../conformance/active_guard_wire.py)绑定签名入口与归档生命周期。
-- `python conformance/check_active_guard.py` 验证旧备份、日志分歧、共享保护记录、离线重建、十二个强制退出点、跨段接管及 C1 签名向量。
-- `python conformance/check_guard_audit.py` 核对 Python 写出的两份静止文件和 Node.js 重新计算的结果。
+- `python conformance/recovery/check_active_guard.py` 验证旧备份、日志分歧、共享保护记录、离线重建、十二个强制退出点、跨段接管及 C1 签名向量。
+- `python conformance/scenarios/check_guard_audit.py` 核对 Python 写出的两份静止文件和 Node.js 重新计算的结果。
 
 本实验假设固定诚实见证、受信业务写者、独占签名密钥和可靠的本地存储。两份文件及归档一起回退到相容的旧版本时，G1 无从自行知晓更新的决定。两个独立副本若各带一份旧保护库，不能获得这里共享写锁的保证。硬件计数器、独立运营的保护服务、跨机原子存储、真实断电及拜占庭故障均未验证。

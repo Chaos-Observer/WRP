@@ -22,7 +22,7 @@ page   = CBOR([cursor, latestTerm, suffix, votes])
 本实验使用单段内的完整历史作为持久化单位。网络返回后缀，内存重放和磁盘写入仍针对整段。只保护本地数据库连续有效期间的单调性。完整旧数据库恢复、跨组轮换、W2 换段和断开后的实时新鲜度需要外部锚点或额外证明。历史证书本身不能证明当前还有多数在线，也不能保证发送者没有隐瞒较新的提交。传输实验使用 IPv6 回环。
 
 ~~~text
-python conformance/check_subscription.py
+python conformance/scenarios/check_subscription.py
 ~~~
 
 Python 驱动在临时目录签发测试证书、创建真实见证日志并执行本地故障实验。Node.js 核验 55 组差量，逐字节比对重建后的 W1 证书。该核验器只复查续接与投票层，F2 业务裁决由独立场景另外验证。

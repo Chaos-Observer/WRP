@@ -21,6 +21,6 @@
 
 本版为可实施的总体设计候选。现有实现和测试继续以[当前验收状态](project/current-acceptance.md)及其源码范围为准。统一新线协议字节格式、成熟 E2EE 与 BFT 集成、有界 MESH 归档、全球公网和独立运营者证据等尚未全部具备。设计结构检查通过不意味着这些能力已完成，继续暂停分发包制作。
 
-[机器清单](../specs/architecture/v1.2.json)可通过 `python tools/verify_architecture.py` 核对。`python conformance/check_architecture.py` 检查正常目录和错误变体。该测试已由现有完整验证器自动发现。
+[机器清单](../specs/architecture/v1.2.json)可通过 `python tools/verify_architecture.py` 核对。`python conformance/review/check_architecture.py` 检查正常目录和错误变体。该测试已由现有完整验证器自动发现。
 
 历史 [v1.1](history/proposals/WRP-整体架构设计-v1.1.md)和[首版分布式设计](project/first-distributed-design.md)保留原内容，作为来源与实验约束。

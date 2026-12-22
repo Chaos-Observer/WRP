@@ -1,6 +1,6 @@
 # WRP 长历史同步与重启检查
 
-本实验扩展[固定三成员接管](authority-recovery.md)。实现入口为[选举节点](../../conformance/election_node.py)、[历史同步模块](../../conformance/history_sync.py)和[长历史回归](../../conformance/check_history.py)。仅覆盖受信成员崩溃与恢复，消息格式为实验内部版本。部署时三个实验节点需要同时更新。原有 Craft 签名字节不变。
+本实验扩展[固定三成员接管](authority-recovery.md)。实现入口为[选举节点](../../conformance/election_node.py)、[历史同步模块](../../conformance/history_sync.py)和[长历史回归](../../conformance/scenarios/check_history.py)。仅覆盖受信成员崩溃与恢复，消息格式为实验内部版本。部署时三个实验节点需要同时更新。原有 Craft 签名字节不变。
 
 ## 每次只补齐缺口
 
@@ -32,7 +32,7 @@
 
 ## 可复现实验
 
-运行 `python conformance/check_history.py`。测试在单个进程内创建三个独立数据库和三个 IPv6 回环 TCP 服务。用测试密钥构造 512 条同一签名制作请求的已决证书和一条完工记录，考察重复投递与长历史。随后由没有历史的 B 发起竞选，实际经 TCP 从 A 拉取各页，C 从已保存的第一页继续追赶。
+运行 `python conformance/scenarios/check_history.py`。测试在单个进程内创建三个独立数据库和三个 IPv6 回环 TCP 服务。用测试密钥构造 512 条同一签名制作请求的已决证书和一条完工记录，考察重复投递与长历史。随后由没有历史的 B 发起竞选，实际经 TCP 从 A 拉取各页，C 从已保存的第一页继续追赶。
 
 | 指标 | 本轮观察 |
 | --- | ---: |

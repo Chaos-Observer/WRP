@@ -28,4 +28,4 @@
 
 持久请求场景需模拟节点已执行而回复丢失，确认原连接不能继续发送，换用新连接与相同原请求恢复后只产生一条决定。所有测试首先使用本机套接字，不扩大为公网、独立物理主机或独立运营者证据。
 
-实现见[传输服务](../../wrp_runtime/mesh_transport.py)，验证见[连接生命周期测试](../../conformance/check_mesh_lifecycle.py)。
+实现见[传输服务](../../wrp_runtime/mesh_transport.py)，验证见[连接生命周期测试](../../conformance/mesh/check_mesh_lifecycle.py)。

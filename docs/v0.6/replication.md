@@ -24,7 +24,7 @@ python conformance/ssh_quorum.py "user1@[IPv6_B]" SHA256:pin1 "user2@[IPv6_C]" S
 
 | 实验 | 由谁运行 | 可复核的结果 |
 | --- | --- | --- |
-| [双实现对照](../../conformance/check_replicas.py) | [Python](../../conformance/craft_domain.py) 与 [Node.js](../../conformance/craft_node.mjs) 各自拥有独立的 SQLite 库、表结构、校验与决议逻辑 | 38 步定向用例及 120 步固定种子随机用例，逐步比较结果、余额、授权代次、决定摘要、任务、产物、事件、待发记录。定向用例包含 6 次 Node.js 进程退出 |
+| [双实现对照](../../conformance/check_replicas.py) | [Python](../../conformance/craft_domain.py) 与 [Node.js](../../conformance/node/craft_node.mjs) 各自拥有独立的 SQLite 库、表结构、校验与决议逻辑 | 38 步定向用例及 120 步固定种子随机用例，逐步比较结果、余额、授权代次、决定摘要、任务、产物、事件、待发记录。定向用例包含 6 次 Node.js 进程退出 |
 | [三副本恢复](../../conformance/check_quorum.py) | 三个独立 Python 子进程，各自持有一份持久投票日志和本地制作视图 | 7 个日志位置，2 次多数接受后丢失通知。隔离少数、旧提案、乱序、重复、节点重启和全体重启后核对结果 |
 
 在项目根目录用 Python 3.10+、cryptography 40+ 与 Node.js 24 运行。Node.js 参考实现使用内置 node:sqlite，检查脚本需要启用断言。测试仅在临时目录内使用公开夹具和固定时钟。

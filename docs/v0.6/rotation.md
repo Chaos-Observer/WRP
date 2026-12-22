@@ -17,9 +17,9 @@
 证据的 adoptions 字段按时间顺序保存成功任期的原始 W1 写入者签名请求，每份请求包括见证承诺。验证方按任期核验写入密钥、成员、签名、历史长度、根和签署顺序，核对本实验承诺者与接纳投票者集合一致。该集合相等条件只用于复核本实验。固定信任依据由运行方单独保存的终态根提供。
 
 ~~~text
-python conformance/check_rotation.py
+python conformance/scenarios/check_rotation.py
 python conformance/ssh_direct.py kit.zip user@hostA SHA256:pinA user@hostB SHA256:pinB evidence.json rotate
-node conformance/audit_direct.mjs evidence.json expectedRoot
+node conformance/node/audit_direct.mjs evidence.json expectedRoot
 ~~~
 
 实验使用固定成员和限定的消费轨迹。接管后轮换时刻由测试程序指定。尚未覆盖成员增删、任意多轮掉电、长日志分段交接和公网延迟条件。

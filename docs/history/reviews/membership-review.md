@@ -15,7 +15,7 @@
 独立审计验证所有者签名、交接凭证、孤立旧签名、七份新组证书和三份快照。进程退出与设备拓扑由脚本记录支持。重跑时使用新的密钥和根。
 
 ~~~text
-node conformance/audit_membership.mjs artifacts/membership/certificates.json b5173da7ae809de2c09066109267fe4cccb8134d92f34c4cf2491714d07aecd6
+node conformance/node/audit_membership.mjs artifacts/membership/certificates.json b5173da7ae809de2c09066109267fe4cccb8134d92f34c4cf2491714d07aecd6
 ~~~
 
 本地执行 71 项回归，另验证 Python wheel 隔离安装和解压后的审计器。框架提供停写事务，协议签名和集成测试由参考适配器提供。该实验只切换一个席位，允许短暂停写。若已有部分见证锁定且其余节点不能对同一历史完成确认，系统可能停在交接中。持久化文件的可信性、固定信任根和所有者授权是前提。

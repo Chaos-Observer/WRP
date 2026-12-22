@@ -9,7 +9,7 @@
 [导出工具](../../../tools/project_ingress.py)读取固定证据与单独提供的最终历史根。每个 snapshots 元素对应一份证书。term 与操作 id 是十进制字符串，避免浏览器舍入。entries 为日志长度，closed 为已封闭帧数，signers 是本证书的见证席位。owners 中 -1 表示无主。operations 的 ADMITTED 只表示已接纳，其他取值为 F1 已裁决结果。报告仅用于比对，状态全部来自签名历史重放。
 
 ~~~text
-python conformance/check_projection.py
+python conformance/scenarios/check_projection.py
 python tools/project_ingress.py artifacts/ingress/certificates.json 604186e68dc801ef8baa34d3c9d12970c90ba2c8fa46bb13fe0cb7c3721250aa
 ~~~
 

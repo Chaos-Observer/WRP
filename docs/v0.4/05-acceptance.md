@@ -4,7 +4,7 @@
 
 ## 1. 可重复的本地检查
 
-新增[单写者持久化实验](09-evolution.md)，运行 `python conformance/check_durability.py` 检查 INV-02、INV-03 和 INV-05 在单机合成场景中的部分性质。
+新增[单写者持久化实验](09-evolution.md)，运行 `python conformance/scenarios/check_durability.py` 检查 INV-02、INV-03 和 INV-05 在单机合成场景中的部分性质。
 
 在仓库根目录使用 Python 3.10 或更高版本运行下列命令，无第三方依赖。
 
@@ -53,15 +53,15 @@ python conformance/check_v04.py
 
 | 编号 | 阶段 | 证据 |
 | --- | --- | --- |
-| CAP-01 | P0 | 负载模型可复算，覆盖零个体、邻居数封顶、旁观与 AI 负载，运行 `python conformance/check_capacity.py` |
+| CAP-01 | P0 | 负载模型可复算，覆盖零个体、邻居数封顶、旁观与 AI 负载，运行 `python conformance/review/check_capacity.py` |
 | CAP-02 | P1a | 三进程和三设备分别采集移动负载、热点分布、时延、丢包和带宽，记录首个未通过档位或已测下界 |
 | CAP-03 | P1a | 同时申请最后一席、重复续约和旁观升级不超卖，拒绝与排队有明确回执 |
 | CAP-04 | P2 | 切分、合并、断连和旧节点复活后归属唯一，预留与原回执完整，撤销通道持续可用 |
 | CAP-05 | P3/P5 | 混合真人、AI 与公共流，复测恢复、单位成本、体感及可运营上限 |
 
-跨代兼容另设三项实验。P0 用[旧车站检查](../../conformance/check_continuity.py)验证数据转换与输入映射。P3 按[体验演进规约](11-experience.md)用不同设备和辅助技术完成真实任务。P4 至 P6 按[长期延续规约](10-longevity.md)由独立团队离线恢复并演练治理交接。三项结果分别报告。
+跨代兼容另设三项实验。P0 用[旧车站检查](../../conformance/models/check_continuity.py)验证数据转换与输入映射。P3 按[体验演进规约](11-experience.md)用不同设备和辅助技术完成真实任务。P4 至 P6 按[长期延续规约](10-longevity.md)由独立团队离线恢复并演练治理交接。三项结果分别报告。
 
-采用[治理配置](12-governance.md)时，P0 运行 `python conformance/check_governance.py` 验证单域判定。P2 在真实节点上复现并发激活、审批撤销、旧节点重连及生效前后崩溃。P4 由独立实现核对同一决议链、切换位置、拒绝理由与旧版本导出路径。
+采用[治理配置](12-governance.md)时，P0 运行 `python conformance/models/check_governance.py` 验证单域判定。P2 在真实节点上复现并发激活、审批撤销、旧节点重连及生效前后崩溃。P4 由独立实现核对同一决议链、切换位置、拒绝理由与旧版本导出路径。
 
 采用[跨领域更新规约](13-release.md)时，按 GOV-01 至 GOV-06 分项记录证据。用[评审单](release-review.md)记录决定与未完成事项。单机提交实验不能替代多机演练。
 

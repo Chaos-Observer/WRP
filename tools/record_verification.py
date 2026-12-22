@@ -81,10 +81,6 @@ def main():
     parser.add_argument('--jobs', type=int, default=4, choices=range(1, 9))
     parser.add_argument('--quick', action='store_true')
     args = parser.parse_args()
-    # Even jobs=1 uses the verifier's paired-result output format via a worker pool.
-    # The ordinary verifier currently prints paired exit codes only with jobs>1.
-    if args.jobs == 1:
-        parser.error('evidence capture requires --jobs 2 through 8')
     output = args.output.resolve()
     if output == ROOT or ROOT in output.parents and not (ROOT / 'artifacts') in output.parents:
         parser.error('in-checkout reports must be placed under artifacts')

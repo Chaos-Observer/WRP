@@ -75,7 +75,7 @@ W3-06 要求未完成传输不推进封存游标，不释放业务成功回执�
 
 损坏块可用正确内容修复。损坏的清单、归档链或锚点不能由一个未验证的网络响应重置。
 
-[IPv6 检查](../../conformance/check_chunk_transport.py)使用测试专用的内容读取服务和固定根授权，通过 ::1 上的 TLS 1.3 双向认证、证书指纹与独立 ALPN 传输。接收方先验证整条紧凑封存头链，再固定目标清单根。测试覆盖未授权客户端、错误服务端指纹、错误根、非法索引、超长帧、截断连接与重连续传。
+[IPv6 检查](../../conformance/scenarios/check_chunk_transport.py)使用测试专用的内容读取服务和固定根授权，通过 ::1 上的 TLS 1.3 双向认证、证书指纹与独立 ALPN 传输。接收方先验证整条紧凑封存头链，再固定目标清单根。测试覆盖未授权客户端、错误服务端指纹、错误根、非法索引、超长帧、截断连接与重连续传。
 
 该服务的请求形式只用于验证。尚未形成公共 W3 网络消息注册表、H1 协商或流调度规范。它不提供公网发现、NAT 穿透或 QUIC。完整块作为 CBOR 字节串时，消息正文为 8,195 字节，外层长度再增加 4 字节。不能在协商出的 8,192 字节正文上限下直接使用此编码。
 
@@ -108,9 +108,9 @@ SQLite 文件大小、空闲页、日志文件、磁盘故障和多租户总额�
 运行以下命令。
 
 ~~~sh
-python conformance/check_chunks.py
-node conformance/check_chunks.mjs
-python conformance/check_chunk_transport.py
+python conformance/recovery/check_chunks.py
+node conformance/node/check_chunks.mjs
+python conformance/scenarios/check_chunk_transport.py
 python tools/verify.py
 ~~~
 

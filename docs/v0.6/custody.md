@@ -31,9 +31,9 @@ evidence = [issue,history]
 在 WRP 根目录运行以下命令。Python 创建和核对固定测试向量，Node.js 使用独立验证代码核验同一份链。测试私钥只由公开的固定测试材料生成。三机记录采用各设备临时生成的独立密钥，复核文件仅含公钥与签名。
 
 ~~~text
-python -B conformance/check_custody.py
-python -B conformance/check_custody_checkpoint.py
-node conformance/custody_audit.mjs artifacts/design-fw1/three-host.json
+python -B conformance/scenarios/check_custody.py
+python -B conformance/scenarios/check_custody_checkpoint.py
+node conformance/node/custody_audit.mjs artifacts/design-fw1/three-host.json
 python -B tools/model_federated_transfer.py
 python -B tools/model_delegation.py
 ~~~

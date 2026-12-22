@@ -11,6 +11,6 @@
 
 ## 复核
 
-运行 `python conformance/check_ipv6.py` 验证地址拒绝、远程入口拒绝与本机 IPv6 TCP。运行 `python conformance/check_election.py` 复核三个本机进程的 IPv6 回环选举与恢复。
+运行 `python conformance/scenarios/check_ipv6.py` 验证地址拒绝、远程入口拒绝与本机 IPv6 TCP。运行 `python conformance/check_election.py` 复核三个本机进程的 IPv6 回环选举与恢复。
 
 跨网实测需要三台主机均有可互达的全球单播 IPv6，另需双方确认的 SSH 主机指纹、可用 IPv6 SSH 和受限的测试端口策略。参数写法见[接管实验](automatic-failover.md)。仅在允许的隔离测试环境使用公开夹具。当前副本签名不提供传输保密，不应将实验监听器对任意公网来源开放。

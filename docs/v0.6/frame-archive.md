@@ -37,10 +37,10 @@ config 为当前 W2 段配置。start 为该段起始累计业务位置。term�
 完整保留空间随历史增长。完整链检查随封存段数增长。单机归档无法证明独立多副本耐久性，整库回退仍需外部锚点。只允许向获准阅读整个测试区域的对端提供完整证书，尚未实现个人权限裁剪、历史隐私策略、跨组轮换或公网验证。
 
 ~~~text
-python conformance/check_frame_archive.py
-python conformance/check_frame_archive.py evidence.json
-node conformance/audit_frame_stream.mjs evidence.json expectedOrigin
-node conformance/audit_frame_archive.mjs evidence.json expectedOrigin
+python conformance/recovery/check_frame_archive.py
+python conformance/recovery/check_frame_archive.py evidence.json
+node conformance/node/audit_frame_stream.mjs evidence.json expectedOrigin
+node conformance/node/audit_frame_archive.mjs evidence.json expectedOrigin
 ~~~
 
 两份独立核验器使用同一份材料和外部固定的 origin。第一份检查四帧裁决及三份封存快照，第二份检查各次发布的前缀、见证签名、游标和传输后缀。故障时刻、存储和 TLS 条件来自测试驱动。

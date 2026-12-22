@@ -44,4 +44,4 @@ C1 保留逻辑配额。没有预分配磁盘空间，也未限制 SQLite 页、
 
 - [通用容量检查和归档](../../wrp/capacity.py)与[认证适配器](../../conformance/capacity_wire.py)分别负责逻辑容量和证明验证。
 - `python conformance/check_control_capacity.py` 复核三任期轨迹、并发库存、合成状态上限和[固定向量](../../specs/v0.6/control-capacity-1.json)。
-- `node conformance/check_chunks.mjs` 独立复算普通准入边界、封存前缀和多数签名、快照及恢复后的拒绝。该程序不复现 Python 的 SQLite 并发。
+- `node conformance/node/check_chunks.mjs` 独立复算普通准入边界、封存前缀和多数签名、快照及恢复后的拒绝。该程序不复现 Python 的 SQLite 并发。

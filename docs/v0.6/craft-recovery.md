@@ -47,9 +47,9 @@ stateDiagram-v2
 | Command | action, actor, world, domain, operation, recipe, epoch | 仅接受 Craft 和已配置的主体、世界及域。epoch 为 1 到 2^63−1 的整数，禁止布尔值。operation 与 recipe 使用 1 至 128 字节可见 ASCII，不含空格。未知字段拒绝 |
 | Receipt | correlation_id, operation, request_digest, status, state, position | 关联本次发送号、原业务键、规范命令 body 的 SHA-256 小写十六进制摘要。核验签名与受众后才能采纳决定。初始提交状态与后续任务状态分别读取 |
 
-[Python 编解码器](../../conformance/core_wire.py)与 [Node.js 编解码器](../../conformance/check_wire.mjs)分别读写同一剖面。[制作域](../../conformance/craft_domain.py)持有业务状态。Node.js 在新发送号下重新签名，Python 进程提交并返回新关联回执，Node.js 验签并检查原位置。进程间以标准输入输出传送帧的十六进制表示，签名覆盖原始字节。
+[Python 编解码器](../../conformance/core_wire.py)与 [Node.js 编解码器](../../conformance/node/check_wire.mjs)分别读写同一剖面。[制作域](../../conformance/craft_domain.py)持有业务状态。Node.js 在新发送号下重新签名，Python 进程提交并返回新关联回执，Node.js 验签并检查原位置。进程间以标准输入输出传送帧的十六进制表示，签名覆盖原始字节。
 
-运行 `python conformance/check_craft.py` 需要 Python 3.10 以上、cryptography 40 以上和可执行的 Node.js，建议使用当前受支持的 LTS。测试使用临时目录。独立运行 `node conformance/check_wire.mjs` 可复核静态向量。
+运行 `python conformance/check_craft.py` 需要 Python 3.10 以上、cryptography 40 以上和可执行的 Node.js，建议使用当前受支持的 LTS。测试使用临时目录。独立运行 `node conformance/node/check_wire.mjs` 可复核静态向量。
 
 | 失败位置 | 恢复时应观察到 | 恢复动作 |
 | --- | --- | --- |

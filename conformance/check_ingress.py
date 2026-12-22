@@ -164,7 +164,7 @@ def boundaries():
 def audit(data, path):
     with path.open('x', encoding='utf8') as f:
         json.dump(data, f, indent=2)
-    subprocess.run(['node', str(HERE/'audit_ingress.mjs'), str(path), data['root']], check=True)
+    subprocess.run(['node', str(HERE / 'node' / 'audit_ingress.mjs'), str(path), data['root']], check=True)
     print('PASS: F2 admission recovery and complete close', data['root'])
 
 

@@ -8,10 +8,10 @@
 4. 实验中的 silent 保留原 TLS 连接并在已知帧边界上恢复已暂停的客户端。partial 注入长度 120 的正文，仅送出 1 字节，然后重连。exit 在多数接受第二笔消费后强制结束主进程。
 
 ~~~text
-python conformance/check_liveness.py
+python conformance/scenarios/check_liveness.py
 python conformance/check_direct.py
 python conformance/ssh_direct.py kit.zip user@hostA SHA256:pinA user@hostB SHA256:pinB evidence.json silent
-node conformance/audit_direct.mjs evidence.json expectedRoot
+node conformance/node/audit_direct.mjs evidence.json expectedRoot
 ~~~
 
 三机参数见 [C2](archive-sync.md)。实验使用 1.6 秒期限、三次初始心跳和固定业务。该期限未按公网延迟调优。故障注入发生在已确认的投票之后。任意时刻的断连、备用进程重启、管理机离线与成员变更仍需验证。状态重建针对该固定轨迹，核验者必须独立获得可信终态根。

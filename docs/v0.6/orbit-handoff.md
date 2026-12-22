@@ -19,7 +19,7 @@
 
 ## 自动选主扩展
 
-[候选端](../../conformance/deck_election.py)与[故障演练](../../conformance/check_deck_election.py)沿用上述协议，增加两个只用于判断存活状态的请求。运行 `python conformance/check_deck_election.py`。每个候选端有自己的客户端证书、工作目录和 SQLite 任期记录。两个候选端各运行一个进程，三个成员各运行一个进程。测试控制器负责提供固定地址、分配角色和注入故障，任期由候选端在运行时选择。
+[候选端](../../conformance/deck_election.py)与[故障演练](../../conformance/orbit/check_deck_election.py)沿用上述协议，增加两个只用于判断存活状态的请求。运行 `python conformance/orbit/check_deck_election.py`。每个候选端有自己的客户端证书、工作目录和 SQLite 任期记录。两个候选端各运行一个进程，三个成员各运行一个进程。测试控制器负责提供固定地址、分配角色和注入故障，任期由候选端在运行时选择。
 
 | 请求 | 含义 |
 | --- | --- |

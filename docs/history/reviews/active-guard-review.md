@@ -13,7 +13,7 @@
 | 连续运行 | 重跑 R1 的 32 次封存和 33 条业务决定，包含丢失两份回执的多数接管及少数候选替换。重跑 C1 三任期场景，签名轨迹与原向量逐项一致 |
 | 跨语言核对 | Node.js 以只读方式打开 Python 生成的两份静止文件，复算 W1 历史根，识别旧副本、错误成员和不同内容。最大承诺任期 9,223,372,036,854,775,807 完整保留，读取前后文件哈希一致 |
 
-运行 `python conformance/check_active_guard.py` 和 `python conformance/check_guard_audit.py` 可独立复核。详见[故障检查](../../../conformance/check_active_guard.py)、[只读工具](../../../conformance/audit_active.mjs)和[跨语言检查](../../../conformance/check_guard_audit.py)。运行 `python tools/verify.py` 执行全量回归。
+运行 `python conformance/recovery/check_active_guard.py` 和 `python conformance/scenarios/check_guard_audit.py` 可独立复核。详见[故障检查](../../../conformance/recovery/check_active_guard.py)、[只读工具](../../../conformance/node/audit_active.mjs)和[跨语言检查](../../../conformance/scenarios/check_guard_audit.py)。运行 `python tools/verify.py` 执行全量回归。
 
 ## 交付与范围
 

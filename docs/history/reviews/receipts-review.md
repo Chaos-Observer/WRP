@@ -17,9 +17,9 @@
 
 ## 可复核证据
 
-在仓库根运行 python conformance/check_receipts.py。测试使用三份本地 SQLite 数据和单独的保护库，从同一创世运行原 O1 轨迹。测试在真实关闭投票入口模拟找不到历史，检查保护记录没有前进。另行在写入后提交前、提交后返回前强制退出进程，重启后分别验证可补写和幂等。关闭后破坏或删除本地归档行，再从第二个副本核验。该实验没有自动修复损坏的副本。
+在仓库根运行 python conformance/recovery/check_receipts.py。测试使用三份本地 SQLite 数据和单独的保护库，从同一创世运行原 O1 轨迹。测试在真实关闭投票入口模拟找不到历史，检查保护记录没有前进。另行在写入后提交前、提交后返回前强制退出进程，重启后分别验证可补写和幂等。关闭后破坏或删除本地归档行，再从第二个副本核验。该实验没有自动修复损坏的副本。
 
-运行 node conformance/check_receipts.mjs，独立重放 [O1](ordered-review.md) 全部操作，使用逐层合并方式从快照重建两棵树，计算所有回执的长度，并检查六个签名样例和 18 项改动。解压离线包后也可运行 python verify.py。依赖版本见包内说明。
+运行 node conformance/node/check_receipts.mjs，独立重放 [O1](ordered-review.md) 全部操作，使用逐层合并方式从快照重建两棵树，计算所有回执的长度，并检查六个签名样例和 18 项改动。解压离线包后也可运行 python verify.py。依赖版本见包内说明。
 
 [框架归档库](../../../wrp/receipts.py)提供存取与路径算法，wheel 中的调用方须自行提供可信证书核验器。[参考适配器](../../../conformance/receipt_wire.py)与实验签名密钥仅用于一致性验证。
 
