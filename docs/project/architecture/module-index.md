@@ -109,11 +109,11 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 执行密钥用途隔离、对端校验和资源限制。传输认证不授予业务权限。
 
-**当前边界**　三机互信组用双向 TLS 与固定证书绑定。仅覆盖既定信任起点。
+**当前边界**　三机互信组用双向 TLS 与固定证书绑定。路由发布和撤销签名在本机独立验证，不授予账户权限。
 
 **下一项验收**　轮换和撤销成员凭据，旧会话不能继续写入。模拟信任根更换，其他域不越权。
 
-[`crates/wrp-transport-quic/src/lib.rs`](../../../crates/wrp-transport-quic/src/lib.rs) · [`crates/wrp-protocol/src/lib.rs`](../../../crates/wrp-protocol/src/lib.rs)
+[`crates/wrp-transport-quic/src/lib.rs`](../../../crates/wrp-transport-quic/src/lib.rs) · [`crates/wrp-protocol/src/lib.rs`](../../../crates/wrp-protocol/src/lib.rs) · [`crates/wrp-protocol/src/connectivity/withdrawal.rs`](../../../crates/wrp-protocol/src/connectivity/withdrawal.rs)
 
 对应三机记录　[`world/authenticated-description-1`](../../../docs/project/replica-physical-20261222.json) · [`social/checked-social-description-1`](../../../docs/project/replica-physical-20261222.json)
 
@@ -131,11 +131,11 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 发现候选端点，认证、选路、迁移与重连。Link 是使用接口的客户端。
 
-**当前边界**　Link 有三机自动与强制公共中继记录。固定成员 QUIC 服务另有独立选路实现。
+**当前边界**　Link 有三机自动与强制公共中继记录。固定成员 QUIC 另有选路实现。目录重启与租约恢复只在本机验证。
 
 **下一项验收**　跨运营商及 UDP 受限网络中切换直连和独立中继，主体、权限和原操作键保持一致。
 
-[`crates/wrp-node/src/connection/discovery.rs`](../../../crates/wrp-node/src/connection/discovery.rs) · [`crates/wrp-node/src/connection/turn_relay.rs`](../../../crates/wrp-node/src/connection/turn_relay.rs) · [`experiments/wrp-link/src/transport.rs`](../../../experiments/wrp-link/src/transport.rs)
+[`crates/wrp-node/src/connection/discovery.rs`](../../../crates/wrp-node/src/connection/discovery.rs) · [`crates/wrp-node/src/connection/turn_relay.rs`](../../../crates/wrp-node/src/connection/turn_relay.rs) · [`crates/wrp-node/src/connection/tunnel/host.rs`](../../../crates/wrp-node/src/connection/tunnel/host.rs) · [`crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs`](../../../crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs) · [`experiments/wrp-link/src/transport.rs`](../../../experiments/wrp-link/src/transport.rs)
 
 对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`link/relay-only`](../../../experiments/wrp-link/three-host-alpha2.json) · [`world/ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route`](../../../docs/project/replica-physical-20261222.json)
 

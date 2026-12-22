@@ -20,6 +20,7 @@ pub(super) struct NodeArgs {
     pub(super) revoke_seq: String,
     pub(super) signing_key: Option<String>,
     pub(super) refresh_seconds: u64,
+    pub(super) sequence: u64,
 }
 
 pub(super) struct TunnelHostArgs {
@@ -89,6 +90,7 @@ fn parse_node_args(args: &[String]) -> Result<NodeArgs, String> {
         revoke_seq: "1".into(),
         signing_key: std::env::var("WRP_ZEROCONF_SIGNING_KEY").ok(),
         refresh_seconds: 300,
+        sequence: 1,
     };
     let take = |index: &mut usize, name: &str| -> Result<String, String> {
         *index += 1;
@@ -110,6 +112,13 @@ fn parse_node_args(args: &[String]) -> Result<NodeArgs, String> {
             "--secret" => parsed.secret = take(&mut index, "--secret")?,
             "--revoke-seq" => parsed.revoke_seq = take(&mut index, "--revoke-seq")?,
             "--signing-key" => parsed.signing_key = Some(take(&mut index, "--signing-key")?),
+            "--sequence" => {
+                parsed.sequence = take(&mut index, "--sequence")?
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or("invalid --sequence")?;
+            }
             "--refresh-seconds" => {
                 let value = take(&mut index, "--refresh-seconds")?;
                 parsed.refresh_seconds = value

@@ -102,7 +102,7 @@ fn signed_candidates(candidates: &[Value]) -> Result<Vec<Candidate>, String> {
 
 pub(super) fn build_advertisement(
     signer: &Signer,
-    seq: u32,
+    seq: u64,
     candidates: &[Value],
     now: u64,
 ) -> Result<Advertisement, String> {
@@ -127,7 +127,7 @@ pub(super) fn build_advertisement(
 pub(super) fn registration_message(
     signer: Option<&Signer>,
     node_id: &str,
-    seq: u32,
+    seq: u64,
     candidates: &[Value],
 ) -> Result<Value, String> {
     let now = epoch_seconds();
@@ -144,4 +144,14 @@ pub(super) fn registration_message(
         "expires_at": (now + DEFAULT_TTL_SECONDS).to_string(),
         "candidates": candidates,
     }))
+}
+
+impl Signer {
+    pub(super) fn withdrawal(
+        &self,
+        through: u64,
+    ) -> Result<wrp_protocol::connectivity::withdrawal::Withdrawal, String> {
+        wrp_protocol::connectivity::withdrawal::Withdrawal::issue(&self.seed, through)
+            .map_err(|error| error.to_string())
+    }
 }

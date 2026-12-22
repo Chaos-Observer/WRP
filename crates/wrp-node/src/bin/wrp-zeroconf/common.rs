@@ -89,7 +89,10 @@ pub(super) fn resolve_list(text: &str) -> Result<Vec<SocketAddr>, String> {
     for part in text.split(',') {
         let part = part.trim();
         if !part.is_empty() {
-            out.push(resolve_socket(part)?);
+            let address = resolve_socket(part)?;
+            if !out.contains(&address) {
+                out.push(address);
+            }
         }
     }
     Ok(out)
@@ -100,7 +103,7 @@ pub(super) fn hex_encode(bytes: &[u8]) -> String {
 }
 
 pub(super) fn hex_decode(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) {
+    if !text.is_ascii() || !text.len().is_multiple_of(2) {
         return None;
     }
     (0..text.len())

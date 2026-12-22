@@ -76,7 +76,11 @@ pub(super) fn allocate(
     else {
         return vec![(error(Some(session), "unattached"), addr)];
     };
-    if !state.attached.contains_key(initiator) || !state.attached.contains_key(peer) {
+    if initiator == peer {
+        return vec![(error(Some(session), "invalid"), addr)];
+    }
+    state.prune(Instant::now());
+    if state.endpoint(initiator) != Some(addr) || state.endpoint(peer).is_none() {
         return vec![(error(Some(session), "unattached"), addr)];
     }
     let quota = msg
@@ -87,10 +91,10 @@ pub(super) fn allocate(
     if quota == 0 {
         return vec![(error(Some(session), "quota"), addr)];
     }
-    if state.sessions.contains_key(session) {
+    if state.sessions.contains_key(session) || state.tunnels.contains_key(session) {
         return vec![(error(Some(session), "session"), addr)];
     }
-    if state.sessions.len() >= MAX_SESSIONS {
+    if state.sessions.len() + state.tunnels.len() >= MAX_SESSIONS {
         return vec![(error(Some(session), "quota"), addr)];
     }
     state.sessions.insert(
@@ -141,9 +145,12 @@ pub(super) fn data(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Val
     } else {
         return vec![(error(Some(session_id), "session"), addr)];
     };
-    if state.attached.get(sender) != Some(&addr) {
+    if state.endpoint(sender) != Some(addr) {
         return vec![(error(Some(session_id), "forbidden"), addr)];
     }
+    let Some(target_addr) = state.endpoint(&target) else {
+        return vec![(error(Some(session_id), "unattached"), addr)];
+    };
     let size = serde_json::to_vec(payload)
         .map(|bytes| bytes.len())
         .unwrap_or(usize::MAX);
@@ -157,9 +164,6 @@ pub(super) fn data(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Val
         return vec![(error(Some(session_id), "quota"), addr)];
     }
     session.bytes += size as u64;
-    let Some(target_addr) = state.attached.get(&target).copied() else {
-        return vec![(error(Some(session_id), "unattached"), addr)];
-    };
     vec![(
         json!({"type": "data", "session": session_id, "from": sender, "payload": payload}),
         target_addr,
@@ -182,7 +186,13 @@ pub(super) fn open_tunnel(
     if initiator == peer {
         return vec![(error(Some(session), "invalid"), addr)];
     }
-    if state.attached.get(initiator) != Some(&addr) || !state.attached.contains_key(peer) {
+    state.prune(Instant::now());
+    let Some(peer_control) = state.endpoint(peer) else {
+        return vec![(error(Some(session), "unattached"), addr)];
+    };
+    if state.endpoint(initiator) != Some(addr)
+        || (msg["require_listener"] == true && state.listener(peer).is_none())
+    {
         return vec![(error(Some(session), "unattached"), addr)];
     }
     let quota = msg
@@ -194,7 +204,6 @@ pub(super) fn open_tunnel(
         return vec![(error(Some(session), "quota"), addr)];
     }
     let now = Instant::now();
-    state.tunnels.retain(|_, tunnel| now < tunnel.expires);
     if state.tunnels.contains_key(session) || state.sessions.contains_key(session) {
         return vec![(error(Some(session), "session"), addr)];
     }
@@ -223,16 +232,22 @@ pub(super) fn open_tunnel(
         return vec![(error(Some(session), "quota"), addr)];
     };
     let expires = now + Duration::from_secs(MAX_SESSION_TTL_SECONDS);
+    if std::thread::Builder::new()
+        .spawn(move || run_tunnel(client_socket, peer_socket, quota, expires))
+        .is_err()
+    {
+        return vec![(error(Some(session), "quota"), addr)];
+    }
     state.tunnels.insert(
         session.to_owned(),
         TunnelEntry {
             peer: peer.to_owned(),
+            peer_control,
             client_port: client_addr.port(),
             peer_port: peer_addr.port(),
             expires,
         },
     );
-    std::thread::spawn(move || run_tunnel(client_socket, peer_socket, quota, expires));
     let mut replies = vec![(
         json!({
             "type": "tunnel_opened",
@@ -243,7 +258,7 @@ pub(super) fn open_tunnel(
         }),
         addr,
     )];
-    if let Some(listener) = state.tunnel_listeners.get(peer) {
+    if let Some(listener) = state.listener(peer) {
         replies.push((
             json!({
                 "type": "tunnel_offer",
@@ -252,7 +267,7 @@ pub(super) fn open_tunnel(
                 "peer_port": peer_addr.port(),
                 "ttl_seconds": MAX_SESSION_TTL_SECONDS,
             }),
-            *listener,
+            listener,
         ));
     }
     replies
@@ -269,7 +284,7 @@ pub(super) fn join_tunnel(
     let Some(node) = valid_id(msg.get("node_id")) else {
         return vec![(error(Some(session), "forbidden"), addr)];
     };
-    if state.attached.get(node) != Some(&addr) {
+    if state.endpoint(node) != Some(addr) {
         return vec![(error(Some(session), "forbidden"), addr)];
     }
     if state
@@ -283,7 +298,7 @@ pub(super) fn join_tunnel(
     let Some(tunnel) = state.tunnels.get(session) else {
         return vec![(error(Some(session), "session"), addr)];
     };
-    if tunnel.peer != node {
+    if tunnel.peer != node || tunnel.peer_control != addr {
         return vec![(error(Some(session), "forbidden"), addr)];
     }
     vec![(
@@ -292,7 +307,7 @@ pub(super) fn join_tunnel(
             "session": session,
             "client_port": tunnel.client_port,
             "peer_port": tunnel.peer_port,
-            "ttl_seconds": MAX_SESSION_TTL_SECONDS,
+            "ttl_seconds": tunnel.expires.saturating_duration_since(Instant::now()).as_secs().max(1),
         }),
         addr,
     )]
@@ -302,13 +317,16 @@ fn run_tunnel(client_socket: UdpSocket, peer_socket: UdpSocket, quota: u64, expi
     let mut client_addr: Option<SocketAddr> = None;
     let mut peer_addr: Option<SocketAddr> = None;
     let mut bytes: u64 = 0;
-    let mut buffer = [0u8; 4096];
+    let mut buffer = [0u8; 4097];
     while Instant::now() < expires && bytes < quota {
         if let Ok((size, from)) = client_socket.recv_from(&mut buffer) {
+            if size == 0 || size >= buffer.len() || size as u64 > quota - bytes {
+                continue;
+            }
             if client_addr.is_none() {
                 client_addr = Some(from);
             }
-            if client_addr == Some(from) && size > 1 && size <= buffer.len() {
+            if client_addr == Some(from) && size > 1 {
                 if let Some(target) = peer_addr {
                     bytes = bytes.saturating_add(size as u64);
                     let _ = peer_socket.send_to(&buffer[..size], target);
@@ -316,10 +334,13 @@ fn run_tunnel(client_socket: UdpSocket, peer_socket: UdpSocket, quota: u64, expi
             }
         }
         if let Ok((size, from)) = peer_socket.recv_from(&mut buffer) {
+            if size == 0 || size >= buffer.len() || size as u64 > quota - bytes {
+                continue;
+            }
             if peer_addr.is_none() {
                 peer_addr = Some(from);
             }
-            if peer_addr == Some(from) && size > 1 && size <= buffer.len() {
+            if peer_addr == Some(from) && size > 1 {
                 if let Some(target) = client_addr {
                     bytes = bytes.saturating_add(size as u64);
                     let _ = client_socket.send_to(&buffer[..size], target);

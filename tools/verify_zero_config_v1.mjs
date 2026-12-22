@@ -1,6 +1,6 @@
 // Independent Node.js verification for wrp-zero-config/1 route-record vectors.
-// No dependency on the Rust implementation. Structural/digest checks only:
-// signature verification, enrollment and reachability are outside this script.
+// Covers canonical bytes, digest, candidate order and Ed25519 signatures.
+// Route withdrawals have separate vectors. Enrollment and reachability need live checks.
 import { readFileSync } from 'node:fs'
 import { createHash, createPublicKey, verify as cryptoVerify } from 'node:crypto'
 import { isIPv4 } from 'node:net'

@@ -18,7 +18,7 @@ ring = "0.17"
 serde = { version = "1.0", features = ["derive"] }
 turn = "=0.17.4"
 util = { package = "webrtc-util", version = "=0.17.4", default-features = false, features = ["conn", "vnet"] }
-serde_json = "1.0"
+serde_json = { version = "1.0", features = ["raw_value"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "signal", "net"] }
 wrp-core = { path = "../wrp-core" }
 wrp-store = { path = "../wrp-store" }
@@ -32,6 +32,7 @@ wrp-world-store = { path = "../wrp-world-store" }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 
 [dev-dependencies]
+tempfile = "=3.27.0"
 rusqlite = { version = "=0.41.0", default-features = false, features = ["bundled"] }
 rcgen = "=0.13.2"
 

@@ -5,10 +5,10 @@
 //! signed route-record candidate described in
 //! `docs/project/zero-config-connectivity-v1.md` §6.
 //!
-//! Signature verification, enrollment checks, network probing, NAT traversal and
-//! relay sessions are outside this module. Structural validation here only
-//! rejects malformed or policy-violating records; it grants no business
-//! authority and proves no reachability.
+//! Signatures and route withdrawals are checked independently. The operator
+//! supplies enrollment and policy. Neither proof establishes reachability,
+//! NAT traversal, relay availability or account permissions.
+pub mod withdrawal;
 use ring::signature::{Ed25519KeyPair, UnparsedPublicKey, ED25519};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -241,6 +241,32 @@ fn candidate_sort(a: &Candidate, b: &Candidate) -> Ordering {
 }
 
 impl Advertisement {
+    /// Check the signature, time window and any duplicated projection fields of
+    /// a lookup reply or an offline invite. Ownership of the signing key and
+    /// authorization for the requested service remain local policy decisions.
+    pub fn verify_record(
+        record: &serde_json::Value,
+        now: u64,
+        max_future_skew: u64,
+    ) -> Result<Self, Error> {
+        let raw = record.get("advertisement").ok_or(Error::Encoding)?;
+        let ad: Self = serde_json::from_value(raw.clone()).map_err(|_| Error::Encoding)?;
+        if record.get("node_id") != Some(&raw["node_id"])
+            || ["seq", "issued_at", "expires_at", "candidates"]
+                .iter()
+                .any(|key| record.get(key).is_some_and(|field| field != &raw[*key]))
+        {
+            return Err(Error::Identity);
+        }
+        let issued = decimal(&ad.issued_at).ok_or(Error::Timestamp)?;
+        let expires = decimal(&ad.expires_at).ok_or(Error::Timestamp)?;
+        if expires <= now || issued > now.saturating_add(max_future_skew) {
+            return Err(Error::Timestamp);
+        }
+        ad.verify_signature()?;
+        Ok(ad)
+    }
+
     pub fn decode_json(bytes: &[u8]) -> Result<Self, Error> {
         if bytes.is_empty() || bytes.len() > MAX_ADVERTISEMENT_BYTES {
             return Err(Error::Budget);

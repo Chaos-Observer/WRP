@@ -1,54 +1,26 @@
 //! Rendezvous admission, records and signed revocation propagation.
+mod commit;
+mod leases;
 mod relay;
 mod store;
 #[cfg(test)]
 mod tests;
+mod wire;
 use crate::common::{
     candidate_ok, decimal, epoch_seconds, error, resolve_socket, valid_id, valid_window,
-    DEFAULT_TTL_SECONDS, MAX_ATTACHED, MAX_CANDIDATES, MAX_CONTROL_BYTES, MAX_RECORDS, PROFILE,
+    MAX_ATTACHED, MAX_CANDIDATES, MAX_CONTROL_BYTES, PROFILE,
 };
+use commit::{apply_revocation, registration};
 use relay::{allocate, data, join_tunnel, open_tunnel, turn_listen, turn_permit};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
-use store::{load_records, load_revocations, persist_records, persist_revocations};
-use wrp_protocol::connectivity::Advertisement;
+use std::time::Instant;
+use wrp_protocol::connectivity::{withdrawal::Withdrawal, Advertisement};
 
-const ATTACH_LEASE_SECONDS: u64 = 30;
-const RATE_LIMIT_PER_SECOND: f64 = 100.0;
-const RATE_LIMIT_BURST: f64 = 200.0;
-const MAX_RATE_BUCKETS: usize = 1024;
-
-struct RateLimiter {
-    buckets: BTreeMap<std::net::IpAddr, (Instant, f64)>,
-}
-
-impl RateLimiter {
-    fn new() -> Self {
-        Self {
-            buckets: BTreeMap::new(),
-        }
-    }
-    fn allow(&mut self, ip: std::net::IpAddr) -> bool {
-        let now = Instant::now();
-        if !self.buckets.contains_key(&ip) && self.buckets.len() >= MAX_RATE_BUCKETS {
-            return false;
-        }
-        let bucket = self.buckets.entry(ip).or_insert((now, RATE_LIMIT_BURST));
-        let elapsed = now.duration_since(bucket.0).as_secs_f64();
-        bucket.1 = (bucket.1 + elapsed * RATE_LIMIT_PER_SECOND).min(RATE_LIMIT_BURST);
-        bucket.0 = now;
-        if bucket.1 < 1.0 {
-            false
-        } else {
-            bucket.1 -= 1.0;
-            true
-        }
-    }
-}
+use leases::{Attachment, RateLimiter};
 
 struct Session {
     a: String,
@@ -60,6 +32,7 @@ struct Session {
 
 struct TunnelEntry {
     peer: String,
+    peer_control: SocketAddr,
     client_port: u16,
     peer_port: u16,
     expires: Instant,
@@ -71,9 +44,7 @@ struct State {
     records: BTreeMap<String, Value>,
     record_sources: BTreeMap<String, SocketAddr>,
     revocations: BTreeMap<String, u64>,
-    attached: BTreeMap<String, SocketAddr>,
-    attached_seen: BTreeMap<String, Instant>,
-    tunnel_listeners: BTreeMap<String, SocketAddr>,
+    attached: BTreeMap<String, Attachment>,
     turn_control: BTreeMap<String, (SocketAddr, Instant)>,
     sessions: BTreeMap<String, Session>,
     tunnels: BTreeMap<String, TunnelEntry>,
@@ -82,54 +53,66 @@ struct State {
     propagate: Vec<SocketAddr>,
 }
 
-fn apply_revocation(state: &mut State, node: &str, seq: u64) -> bool {
-    let threshold = state.revocations.entry(node.to_owned()).or_insert(0);
-    let changed = seq > *threshold;
-    *threshold = (*threshold).max(seq);
-    let removed = state.records.remove(node).is_some();
-    state.record_sources.remove(node);
-    if changed {
-        persist_revocations(state);
-    }
-    if changed || removed {
-        persist_records(state);
-    }
-    changed
+fn sequence(record: &Value) -> Option<u64> {
+    decimal(record.get("seq")).filter(|seq| *seq > 0)
 }
 
-/// Replicated signed revocation from a peer rendezvous. Only a valid signed
-/// advertisement is accepted; trust anchors apply when configured.
-fn revoke_sync(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, SocketAddr)> {
-    let Some(ad_value) = msg.get("advertisement") else {
-        return vec![];
+/// New signed controls are purpose-specific. Registered route bytes never
+/// substitute for a withdrawal. The acknowledgement covers this directory.
+fn withdraw(
+    state: &mut State,
+    msg: &Value,
+    addr: SocketAddr,
+    forwarded: bool,
+) -> Vec<(Value, SocketAddr)> {
+    let deny = |reason: &str| {
+        if forwarded {
+            vec![]
+        } else {
+            vec![(error(None, reason), addr)]
+        }
     };
-    let Ok(ad) = serde_json::from_value::<Advertisement>(ad_value.clone()) else {
-        return vec![];
+    let Some(value) = msg.get("withdrawal").filter(|v| v.is_object()) else {
+        return deny("invalid");
     };
-    if ad.validate().is_err() || ad.verify_signature().is_err() {
-        return vec![];
-    }
-    if !state.trust_keys.is_empty() && !state.trust_keys.contains(&ad.signing_key) {
-        return vec![];
-    }
-    let Some(seq) = ad.seq.parse::<u64>().ok().filter(|seq| *seq > 0) else {
-        return vec![];
+    let Ok(body) = serde_json::from_value::<Withdrawal>(value.clone()) else {
+        return deny("invalid");
     };
-    if !apply_revocation(state, &ad.node_id, seq) {
-        return vec![];
+    let Ok(seq) = body.verify() else {
+        return deny("forbidden");
+    };
+    let node = &body.node_id;
+    // Unpinned demonstration directories require a prior signed registration.
+    // Pinned ones can also install a known publisher's floor before the route.
+    let known = if state.trust_keys.is_empty() {
+        state.revocations.contains_key(node)
+            || state
+                .records
+                .get(node)
+                .is_some_and(|r| r["advertisement"]["signing_key"] == *node)
+    } else {
+        state.trust_keys.contains(node)
+    };
+    if !known {
+        return deny("forbidden");
     }
-    // Forward once to other configured peers; monotonic thresholds stop loops.
-    state
-        .propagate
-        .iter()
-        .filter(|peer| **peer != addr)
-        .map(|peer| {
-            (
-                json!({"type": "revoke_sync", "advertisement": ad_value.clone()}),
-                *peer,
-            )
-        })
-        .collect()
+    let changed = match apply_revocation(state, node, seq) {
+        Ok(changed) => changed,
+        Err(reason) => return deny(reason),
+    };
+    let mut replies = Vec::new();
+    if !forwarded {
+        replies.push((
+            json!({"type":"revoked","node_id":node,"seq":body.through}),
+            addr,
+        ));
+    }
+    if changed {
+        for peer in state.propagate.iter().filter(|peer| **peer != addr) {
+            replies.push((json!({"type":"withdraw_sync","withdrawal":value}), *peer));
+        }
+    }
+    replies
 }
 
 /// Process one control message and return the datagrams to send back.
@@ -151,7 +134,7 @@ fn handle(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Socke
                 if expired {
                     state.records.remove(peer);
                     state.record_sources.remove(peer);
-                    persist_records(state);
+                    // Expiry is checked again on every restart.
                 }
             }
             let reply = peer
@@ -160,49 +143,26 @@ fn handle(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Socke
             vec![(reply, addr)]
         }
         Some("revoke") => revoke(state, msg, addr),
-        Some("revoke_sync") => revoke_sync(state, msg, addr),
+        Some("withdraw") => withdraw(state, msg, addr, false),
+        Some("withdraw_sync") => withdraw(state, msg, addr, true),
         Some("turn_listen") => turn_listen(state, msg, addr),
         Some("turn_permit") => turn_permit(state, msg, addr),
         Some("attach") => {
             let Some(node) = valid_id(msg.get("node_id")) else {
                 return vec![];
             };
-            let stale = state
-                .attached_seen
-                .get(node)
-                .is_none_or(|seen| seen.elapsed() >= Duration::from_secs(ATTACH_LEASE_SECONDS));
-            if stale {
-                state.attached.remove(node);
-                state.attached_seen.remove(node);
+            if let Err(reason) = state.attach_at(node, addr, Instant::now()) {
+                return vec![(error(None, reason), addr)];
             }
-            if state
-                .attached
-                .get(node)
-                .is_some_and(|existing| *existing != addr)
-            {
-                return vec![(error(None, "forbidden"), addr)];
-            }
-            let is_new = !state.attached.contains_key(node);
-            if is_new && state.attached.len() >= MAX_ATTACHED {
-                return vec![(error(None, "quota"), addr)];
-            }
-            state.attached.insert(node.to_owned(), addr);
-            state.attached_seen.insert(node.to_owned(), Instant::now());
             vec![(json!({"type": "attached", "node_id": node}), addr)]
         }
         Some("tunnel_listen") => {
             let Some(node) = valid_id(msg.get("node_id")) else {
                 return vec![(error(None, "invalid"), addr)];
             };
-            if state.attached.get(node) != Some(&addr) {
+            if !state.listen(node, addr) {
                 return vec![(error(None, "forbidden"), addr)];
             }
-            if !state.tunnel_listeners.contains_key(node)
-                && state.tunnel_listeners.len() >= MAX_ATTACHED
-            {
-                return vec![(error(None, "quota"), addr)];
-            }
-            state.tunnel_listeners.insert(node.to_owned(), addr);
             vec![(json!({"type": "tunnel_listened", "node_id": node}), addr)]
         }
         Some("allocate") => allocate(state, msg, addr),
@@ -216,7 +176,7 @@ fn register(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Soc
         let Ok(ad) = serde_json::from_value::<Advertisement>(ad_value.clone()) else {
             return vec![(error(None, "invalid"), addr)];
         };
-        if ad.validate().is_err() || ad.verify_signature().is_err() {
+        if ad.node_id != ad.signing_key || ad.verify_signature().is_err() {
             return vec![(error(None, "invalid"), addr)];
         }
         if !state.trust_keys.is_empty() && !state.trust_keys.contains(&ad.signing_key) {
@@ -226,19 +186,6 @@ fn register(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Soc
         let expires_value = Value::String(ad.expires_at.clone());
         if let Err(reason) = valid_window(Some(&issued_value), Some(&expires_value)) {
             return vec![(error(None, reason), addr)];
-        }
-        let Some(seq) = ad.seq.parse::<u64>().ok().filter(|seq| *seq > 0) else {
-            return vec![(error(None, "invalid"), addr)];
-        };
-        if !state.records.contains_key(&ad.node_id) && state.records.len() >= MAX_RECORDS {
-            return vec![(error(None, "quota"), addr)];
-        }
-        if state
-            .revocations
-            .get(&ad.node_id)
-            .is_some_and(|revoked_seq| seq <= *revoked_seq)
-        {
-            return vec![(error(None, "revoked"), addr)];
         }
         let Ok(candidates) = serde_json::to_value(&ad.candidates) else {
             return vec![(error(None, "invalid"), addr)];
@@ -252,21 +199,17 @@ fn register(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Soc
             "advertisement": ad_value,
             "candidates": candidates,
         });
-        state.records.insert(ad.node_id.clone(), record);
-        state.record_sources.insert(ad.node_id, addr);
-        persist_records(state);
-        return vec![(
-            json!({
-                "type": "registered",
-                "ttl_seconds": DEFAULT_TTL_SECONDS,
-                "observed": {"address": addr.ip().to_string(), "port": addr.port()},
-            }),
-            addr,
-        )];
+        return registration(state, &ad.node_id, record, addr);
+    }
+    if !state.trust_keys.is_empty() {
+        return vec![(error(None, "forbidden"), addr)];
     }
     let Some(node) = valid_id(msg.get("node_id")) else {
         return vec![(error(None, "invalid"), addr)];
     };
+    if node.len() > 32 {
+        return vec![(error(None, "forbidden"), addr)];
+    }
     let Some(candidates) = msg.get("candidates").and_then(Value::as_array) else {
         return vec![(error(None, "invalid"), addr)];
     };
@@ -288,16 +231,6 @@ fn register(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Soc
     else {
         return vec![(error(None, "invalid"), addr)];
     };
-    if state
-        .revocations
-        .get(node)
-        .is_some_and(|revoked_seq| seq <= *revoked_seq)
-    {
-        return vec![(error(None, "revoked"), addr)];
-    }
-    if !state.records.contains_key(node) && state.records.len() >= MAX_RECORDS {
-        return vec![(error(None, "quota"), addr)];
-    }
     let record = json!({
         "type": "record",
         "node_id": node,
@@ -306,51 +239,12 @@ fn register(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Soc
         "expires_at": expires_at.to_string(),
         "candidates": candidates,
     });
-    state.records.insert(node.to_owned(), record);
-    state.record_sources.insert(node.to_owned(), addr);
-    persist_records(state);
-    vec![(
-        json!({
-            "type": "registered",
-            "ttl_seconds": DEFAULT_TTL_SECONDS,
-            "observed": {"address": addr.ip().to_string(), "port": addr.port()},
-        }),
-        addr,
-    )]
+    registration(state, node, record, addr)
 }
 
 fn revoke(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, SocketAddr)> {
-    if let Some(ad_value) = msg.get("advertisement") {
-        let Ok(ad) = serde_json::from_value::<Advertisement>(ad_value.clone()) else {
-            return vec![(error(None, "forbidden"), addr)];
-        };
-        if ad.validate().is_err() || ad.verify_signature().is_err() {
-            return vec![(error(None, "forbidden"), addr)];
-        }
-        let Some(record) = state.records.get(&ad.node_id) else {
-            return vec![(error(None, "forbidden"), addr)];
-        };
-        if record["advertisement"]["advertisement_id"] != json!(ad.advertisement_id)
-            || record["advertisement"]["seq"] != json!(ad.seq)
-        {
-            return vec![(error(None, "forbidden"), addr)];
-        }
-        let Some(seq) = ad.seq.parse::<u64>().ok() else {
-            return vec![(error(None, "forbidden"), addr)];
-        };
-        let node = ad.node_id.clone();
-        apply_revocation(state, &node, seq);
-        let mut replies = vec![(
-            json!({"type": "revoked", "node_id": node, "seq": seq.to_string()}),
-            addr,
-        )];
-        for peer in &state.propagate {
-            replies.push((
-                json!({"type": "revoke_sync", "advertisement": ad_value.clone()}),
-                *peer,
-            ));
-        }
-        return replies;
+    if msg.get("advertisement").is_some() || !state.trust_keys.is_empty() {
+        return vec![(error(None, "forbidden"), addr)];
     }
     let Some(node) = valid_id(msg.get("node_id")) else {
         return vec![(error(None, "forbidden"), addr)];
@@ -365,10 +259,15 @@ fn revoke(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Socke
         .get("seq")
         .and_then(Value::as_str)
         .and_then(|s| s.parse::<u64>().ok());
-    if current_seq != Some(seq) || state.record_sources.get(node) != Some(&addr) {
+    if record.get("advertisement").is_some()
+        || current_seq != Some(seq)
+        || state.record_sources.get(node) != Some(&addr)
+    {
         return vec![(error(None, "forbidden"), addr)];
     }
-    apply_revocation(state, node, seq);
+    if let Err(reason) = apply_revocation(state, node, seq) {
+        return vec![(error(None, reason), addr)];
+    }
     vec![(
         json!({"type": "revoked", "node_id": node, "seq": seq.to_string()}),
         addr,
@@ -407,38 +306,19 @@ pub(super) fn run_serve(
     };
     let local = socket.local_addr().expect("bound socket has local address");
     let bind_ip = local.ip();
-    let revocations = match revocation_store {
-        Some(path) => match load_revocations(path) {
-            Ok(map) => map,
-            Err(error) => {
-                eprintln!("{error}");
-                std::process::exit(2);
-            }
-        },
-        None => BTreeMap::new(),
-    };
-    let (records, record_sources) = match record_store {
-        Some(path) => match load_records(path, &revocations, trust_keys) {
-            Ok(value) => value,
-            Err(error) => {
-                eprintln!("{error}");
-                std::process::exit(2);
-            }
-        },
-        None => (BTreeMap::new(), BTreeMap::new()),
-    };
     let mut buffer = [0u8; MAX_CONTROL_BYTES + 1];
-    let mut limiter = RateLimiter::new();
+    let mut limiter = RateLimiter::default();
     let mut state = State {
         trust_keys: trust_keys.to_vec(),
         revocation_store: revocation_store.map(Path::to_path_buf),
         record_store: record_store.map(Path::to_path_buf),
         propagate: propagate.to_vec(),
-        revocations,
-        records,
-        record_sources,
         ..State::default()
     };
+    if let Err(error) = store::restore(&mut state) {
+        eprintln!("{error}");
+        std::process::exit(2);
+    }
     println!(
         "{}",
         json!({
@@ -463,12 +343,9 @@ pub(super) fn run_serve(
                     }
                     continue;
                 }
-                let Ok(msg) = serde_json::from_slice::<Value>(&buffer[..size]) else {
+                let Some(msg) = wire::decode_control(&buffer[..size]) else {
                     continue;
                 };
-                if !msg.is_object() {
-                    continue;
-                }
                 let replies = match msg.get("type").and_then(Value::as_str) {
                     Some("tunnel_open") => open_tunnel(&mut state, &msg, addr, bind_ip),
                     Some("tunnel_join") => join_tunnel(&mut state, &msg, addr),

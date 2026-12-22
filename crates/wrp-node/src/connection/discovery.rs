@@ -185,16 +185,12 @@ fn candidates_from_record(
     allow_self_signed: bool,
     allow_loopback: bool,
 ) -> Option<Vec<Candidate>> {
-    let raw: Vec<serde_json::Value> = if let Some(ad_value) = record.get("advertisement") {
-        let ad: Advertisement = serde_json::from_value(ad_value.clone()).ok()?;
-        if let Some(top) = record.get("node_id").and_then(serde_json::Value::as_str) {
-            if top != ad.node_id {
-                return None;
-            }
-        }
-        if ad.verify_signature().is_err() {
-            return None;
-        }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    let raw: Vec<serde_json::Value> = if record.get("advertisement").is_some() {
+        let ad = Advertisement::verify_record(record, now, 300).ok()?;
         if trusted_keys.is_empty() {
             if !allow_self_signed {
                 return None;
@@ -207,6 +203,13 @@ fn candidates_from_record(
             .filter_map(|candidate| serde_json::to_value(candidate).ok())
             .collect()
     } else {
+        // A pinned deployment must never fall back to an unsigned projection.
+        if !trusted_keys.is_empty()
+            || (record.get("expires_at").is_some()
+                && record_expiry(record).is_none_or(|t| t <= now))
+        {
+            return None;
+        }
         record.get("candidates")?.as_array()?.clone()
     };
     let candidates = valid_candidates(&raw, allow_loopback);
@@ -236,11 +239,11 @@ fn lookup_one(
     let request = serde_json::json!({"type": "lookup", "peer": peer}).to_string();
     socket.send_to(request.as_bytes(), remote)?;
     let deadline = Instant::now() + timeout;
-    let mut buffer = [0u8; MAX_RESPONSE_BYTES];
+    let mut buffer = [0u8; MAX_RESPONSE_BYTES + 1];
     while Instant::now() < deadline {
         match socket.recv_from(&mut buffer) {
             Ok((size, from)) => {
-                if from != remote {
+                if from != remote || size > MAX_RESPONSE_BYTES {
                     continue;
                 }
                 let Ok(value) = serde_json::from_slice::<serde_json::Value>(&buffer[..size]) else {
@@ -822,6 +825,36 @@ mod tests {
         };
         ad.sign(&seed, &public).unwrap();
         serde_json::to_value(&ad).unwrap()
+    }
+
+    #[test]
+    fn discovery_enforces_fresh_signed_projections_without_downgrade() {
+        let ad = signed_advertisement();
+        let key = ad["signing_key"].as_str().unwrap().to_string();
+        let keys = std::slice::from_ref(&key);
+        let mut record = serde_json::json!({
+            "node_id":ad["node_id"], "advertisement":ad, "candidates":ad["candidates"]
+        });
+        let issued = ad["issued_at"].as_str().unwrap().parse::<u64>().unwrap();
+        let expiry = ad["expires_at"].as_str().unwrap().parse::<u64>().unwrap();
+        assert!(Advertisement::verify_record(&record, expiry - 1, 0).is_ok());
+        assert!(Advertisement::verify_record(&record, expiry, 0).is_err());
+        assert!(Advertisement::verify_record(&record, issued - 301, 300).is_err());
+        for (field, replacement) in [
+            ("seq", serde_json::json!("2")),
+            ("issued_at", serde_json::json!("1")),
+            ("expires_at", serde_json::json!("18446744073709551615")),
+            ("candidates", serde_json::json!([])),
+        ] {
+            let mut changed = record.clone();
+            changed[field] = replacement;
+            assert!(candidates_from_record(&changed, keys, true, false).is_none());
+        }
+        record.as_object_mut().unwrap().remove("advertisement");
+        assert!(candidates_from_record(&record, keys, true, false).is_none());
+        assert!(candidates_from_record(&record, &[], false, false).is_some());
+        record["expires_at"] = serde_json::json!("1");
+        assert!(candidates_from_record(&record, &[], false, false).is_none());
     }
 
     #[test]

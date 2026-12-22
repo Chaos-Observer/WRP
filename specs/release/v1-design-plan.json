@@ -264,17 +264,23 @@
         "docs/project/zero-config-connectivity-v1.md",
         "specs/p2p/",
         "specs/connectivity/zero-config-v1-vectors.json",
+        "specs/connectivity/route-withdrawal-v1-vectors.json",
+        "docs/project/architecture/directory-recovery.md",
+        "crates/wrp-protocol/src/connectivity/withdrawal.rs",
+        "crates/wrp-node/src/bin/wrp-zeroconf/directory/commit.rs",
+        "crates/wrp-node/tests/zeroconf_cli.rs",
+        "tools/verify_route_withdrawal_v1.mjs",
         "crates/wrp-protocol/src/connectivity.rs",
         "tools/verify_zero_config_v1.mjs",
         "crates/wrp-node/src/connection/discovery.rs"
       ],
-      "blocking_reason": "Revocation propagation, Sybil resistance and transport-bound enrollment are not public-ready.",
+      "blocking_reason": "Signed withdrawal, persistence, partial confirmation and relay recovery have local tests. Offline reconciliation, multi-operator propagation, Sybil resistance and transport-bound enrollment are not public-ready.",
       "acceptance_scenarios": [
         "AC-DISCOVERY-POISON",
         "AC-PRIVATE-INVITE-REVOKE",
         "AC-BOOTSTRAP-OFFLINE"
       ],
-      "next_action": "Specify route-record wire profile, admission policy, expiry and revocation proof."
+      "next_action": "Exercise signed publication, withdrawal and late-joining directory reconciliation across independent operators, then verify private invite expiry and rotation."
     },
     {
       "id": "NET-003",

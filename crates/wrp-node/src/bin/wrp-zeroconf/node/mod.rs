@@ -1,8 +1,6 @@
 //! Local demonstration node and candidate selection.
 mod client;
-use crate::advertisement::{
-    build_advertisement, load_signer, parse_advertise_entry, registration_message,
-};
+use crate::advertisement::{load_signer, parse_advertise_entry, registration_message};
 use crate::args::NodeArgs;
 use crate::common::{
     candidate_scope, epoch_seconds, make_candidate, resolve_list, resolve_socket, valid_id_str,
@@ -14,6 +12,22 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
+
+fn matches_route(value: &Value, target: &str) -> bool {
+    if value["node_id"] != target {
+        return false;
+    }
+    if value.get("advertisement").is_some() || target.len() == 64 {
+        return wrp_protocol::connectivity::Advertisement::verify_record(
+            value,
+            epoch_seconds(),
+            300,
+        )
+        .is_ok_and(|ad| ad.signing_key == target && value.get("candidates").is_some());
+    }
+    value.get("expires_at").is_none()
+        || crate::common::decimal(value.get("expires_at")).is_some_and(|t| t > epoch_seconds())
+}
 
 pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
     let signer = match &args.signing_key {
@@ -61,8 +75,8 @@ pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
             .clone()
             .or_else(|| invite["node_id"].as_str().map(str::to_owned))
             .ok_or("invite has no valid node_id")?;
-        if !valid_id_str(&target) {
-            return Err("invite has no valid node_id".into());
+        if !valid_id_str(&target) || !matches_route(&invite, &target) {
+            return Err("invite does not match the target or route time window".into());
         }
         for candidate in invite["candidates"].as_array().cloned().unwrap_or_default() {
             if candidate["scope"] == "relay" {
@@ -104,6 +118,42 @@ pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
     let relays = resolve_list(relays_text)?;
     if servers.is_empty() {
         return Err("no server endpoint".into());
+    }
+    if let (true, Some(signer)) = (args.revoke, &signer) {
+        let seq = args
+            .revoke_seq
+            .parse::<u64>()
+            .map_err(|_| "invalid --revoke-seq")?;
+        let proof = signer.withdrawal(seq)?;
+        let message = json!({"type":"withdraw","withdrawal":proof});
+        let mut confirmed = 0;
+        let mut reply = Value::Null;
+        // A withdrawal does not re-register the route. Send the same proof to
+        // every configured directory and record partial confirmation explicitly.
+        for server in &servers {
+            node.send(&message, *server);
+            if let Some((observed, _)) = node.wait_for(
+                |msg, source| {
+                    source == *server
+                        && ((msg["type"] == "revoked"
+                            && msg["node_id"] == node_id
+                            && msg["seq"] == proof.through)
+                            || msg["type"] == "error")
+                },
+                Duration::from_secs(1),
+            ) {
+                if observed["type"] == "revoked" {
+                    confirmed += 1;
+                }
+                reply = observed;
+            }
+        }
+        let ok = confirmed == servers.len();
+        println!(
+            "{}",
+            json!({"event":"revoke","node_id":node_id,"reply":reply,"confirmed":confirmed,"directories":servers.len(),"complete":ok})
+        );
+        return Ok(if ok { 0 } else { 1 });
     }
     for relay in &relays {
         let _ = node.attach(*relay);
@@ -150,11 +200,11 @@ pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
         }
     }
 
-    let mut sequence: u32 = 1;
+    let mut sequence = args.sequence;
     let mut registered_once = false;
     let mut observed_reply: Option<Value> = None;
+    let mut message = registration_message(signer.as_ref(), &node_id, sequence, &candidates)?;
     for server in &servers {
-        let message = registration_message(signer.as_ref(), &node_id, sequence, &candidates)?;
         if let Some(reply) = node.send_registration(*server, &message) {
             registered_once = true;
             if observed_reply.is_none() {
@@ -182,16 +232,16 @@ pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
                         if let Some(scope) = candidate_scope(&text) {
                             if let Some(candidate) = make_candidate(scope, &text, port, 240, 1) {
                                 candidates.push(candidate);
-                                sequence = sequence.saturating_add(1);
-                                if let Ok(message) = registration_message(
+                                sequence =
+                                    sequence.checked_add(1).ok_or("route sequence exhausted")?;
+                                message = registration_message(
                                     signer.as_ref(),
                                     &node_id,
                                     sequence,
                                     &candidates,
-                                ) {
-                                    for server in &servers {
-                                        let _ = node.send_registration(*server, &message);
-                                    }
+                                )?;
+                                for server in &servers {
+                                    let _ = node.send_registration(*server, &message);
                                 }
                             }
                         }
@@ -202,13 +252,13 @@ pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
     }
 
     let now = epoch_seconds();
-    let invite = json!({
-        "profile": PROFILE,
-        "node_id": node_id,
-        "issued_at": now.to_string(),
-        "expires_at": (now + DEFAULT_TTL_SECONDS).to_string(),
-        "candidates": candidates,
-    });
+    let invite = if let Some(ad) = message.get("advertisement") {
+        json!({"profile":PROFILE, "node_id":node_id, "advertisement":ad,
+               "candidates":ad["candidates"], "issued_at":ad["issued_at"], "expires_at":ad["expires_at"]})
+    } else {
+        json!({"profile":PROFILE, "node_id":node_id, "issued_at":now.to_string(),
+               "expires_at":(now + DEFAULT_TTL_SECONDS).to_string(), "candidates": candidates})
+    };
     println!(
         "{}",
         json!({
@@ -216,6 +266,7 @@ pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
             "profile": PROFILE,
             "node_id": node_id,
             "signed": signer.is_some(),
+            "sequence":sequence.to_string(),
             "listen_port": node.port,
             "candidates": candidates,
             "invite": invite,
@@ -225,24 +276,13 @@ pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
     let _ = std::io::stdout().flush();
 
     if args.revoke {
-        let message = if let Some(signer) = &signer {
-            let seq: u32 = args
-                .revoke_seq
-                .parse()
-                .map_err(|_| "invalid --revoke-seq".to_string())?;
-            let advertisement = build_advertisement(signer, seq, &candidates, epoch_seconds())?;
-            json!({
-                "type": "revoke",
-                "advertisement": serde_json::to_value(&advertisement)
-                    .map_err(|error| error.to_string())?,
-            })
-        } else {
-            json!({"type": "revoke", "node_id": node_id, "seq": args.revoke_seq})
-        };
+        let message = json!({"type":"revoke","node_id":node_id,"seq":args.revoke_seq});
         node.send(&message, servers[0]);
         let reply = node
             .wait_for(
-                |msg, _| msg["type"] == "revoked" || msg["type"] == "error",
+                |msg, source| {
+                    source == servers[0] && (msg["type"] == "revoked" || msg["type"] == "error")
+                },
                 Duration::from_secs(1),
             )
             .map(|(msg, _)| msg)
@@ -255,36 +295,37 @@ pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
         return Ok(if ok { 0 } else { 1 });
     }
     if args.peer.is_none() {
-        if args.refresh_seconds == 0 {
-            node.serve_forever();
-        } else {
-            let refresh = Duration::from_secs(args.refresh_seconds);
-            let mut last = Instant::now();
-            loop {
-                if let Some((msg, addr)) = node.recv(Duration::from_millis(200)) {
-                    node.handle_local(&msg, addr);
+        let refresh = Duration::from_secs(args.refresh_seconds);
+        let mut last_route = Instant::now();
+        let mut last_attach = Instant::now();
+        loop {
+            if let Some((msg, addr)) = node.recv(Duration::from_millis(200)) {
+                node.handle_local(&msg, addr);
+            }
+            // Attachment is a short transport lease independent of publication.
+            if last_attach.elapsed() >= wrp_node::tunnel::RENEW_INTERVAL {
+                for relay in &relays {
+                    node.send(&json!({"type":"attach","node_id":node_id}), *relay);
                 }
-                if last.elapsed() >= refresh {
-                    sequence = sequence.saturating_add(1);
-                    if let Ok(message) =
-                        registration_message(signer.as_ref(), &node_id, sequence, &candidates)
-                    {
-                        for server in &servers {
-                            let _ = node.send_registration(*server, &message);
-                        }
-                    }
-                    last = Instant::now();
+                last_attach = Instant::now();
+            }
+            if !refresh.is_zero() && last_route.elapsed() >= refresh {
+                sequence = sequence.checked_add(1).ok_or("route sequence exhausted")?;
+                let message =
+                    registration_message(signer.as_ref(), &node_id, sequence, &candidates)?;
+                for server in &servers {
+                    node.send(&message, *server);
                 }
+                last_route = Instant::now();
             }
         }
-        return Ok(0);
     }
     let peer = args.peer.clone().unwrap_or_default();
     let mut record = None;
     for server in &servers {
         node.send(&json!({"type": "lookup", "peer": peer}), *server);
         if let Some((msg, _)) = node.wait_for(
-            |msg, _| msg["type"] == "record" && msg["node_id"] == peer,
+            |msg, source| source == *server && msg["type"] == "record" && matches_route(msg, &peer),
             Duration::from_secs(1),
         ) {
             record = Some(msg);

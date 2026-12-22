@@ -41,14 +41,15 @@ fn read_json_line(child: &mut Child) -> Value {
 }
 
 fn spawn_reader(args: &[&str]) -> (Process, Value) {
-    let mut child = Command::new(bin())
+    let child = Command::new(bin())
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let first = read_json_line(&mut child);
-    (Process(child), first)
+    let mut process = Process(child);
+    let first = read_json_line(&mut process.0);
+    (process, first)
 }
 
 fn run_sender(args: &[&str]) -> (bool, Value) {
@@ -188,11 +189,15 @@ fn rust_server_revocation_removes_lookup_record() {
 }
 
 fn raw_lookup(server: &str, peer: &str) -> Value {
+    directory_request(server, json!({"type": "lookup", "peer": peer}))
+}
+
+fn directory_request(server: &str, msg: Value) -> Value {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
     socket
         .set_read_timeout(Some(Duration::from_millis(500)))
         .unwrap();
-    let request = json!({"type": "lookup", "peer": peer}).to_string();
+    let request = msg.to_string();
     socket.send_to(request.as_bytes(), server).unwrap();
     let mut buffer = [0u8; 8192];
     let (size, _) = socket.recv_from(&mut buffer).unwrap();
@@ -263,7 +268,7 @@ fn signed_revocation_propagates_to_peer_server_and_survives_restart() {
         "--listen",
         "127.0.0.1:0",
         "--rendezvous",
-        &rendezvous,
+        &addr_a,
         "--advertise",
         "192.168.1.60:7810",
         "--revoke",
@@ -429,4 +434,233 @@ fn corrupt_records_store_refuses_startup() {
     );
     assert!(String::from_utf8_lossy(&output.stdout).trim().is_empty());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// Public RFC 8032 example 1. Never use these fixtures for a live deployment.
+const EXAMPLE_SEED: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+const EXAMPLE_NODE: &str = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+
+fn publish(addr: &str, sequence: &str, candidate: &str) -> Process {
+    let (process, ready) = spawn_reader(&[
+        "node",
+        "--signing-key",
+        EXAMPLE_SEED,
+        "--rendezvous",
+        addr,
+        "--advertise",
+        candidate,
+        "--no-direct",
+        "--sequence",
+        sequence,
+        "--refresh-seconds",
+        "0",
+    ]);
+    assert_eq!(ready["signed"], true);
+    assert_eq!(ready["node_id"], EXAMPLE_NODE);
+    process
+}
+
+fn withdraw_at(addr: &str, sequence: &str) -> (bool, Value) {
+    run_sender(&[
+        "node",
+        "--signing-key",
+        EXAMPLE_SEED,
+        "--rendezvous",
+        addr,
+        "--revoke",
+        "--revoke-seq",
+        sequence,
+    ])
+}
+
+#[test]
+fn signed_route_floor_survives_records_only_restart_and_network_change() {
+    let files = tempfile::tempdir().unwrap();
+    let path = files.path().join("directory.json");
+    let start = || {
+        spawn_reader(&[
+            "serve",
+            "--listen",
+            "127.0.0.1:0",
+            "--records-store",
+            path.to_str().unwrap(),
+            "--trust-key",
+            EXAMPLE_NODE,
+        ])
+    };
+    let (server, ready) = start();
+    let addr = ready["listen"].as_str().unwrap();
+    let publisher = publish(addr, "7", "192.168.1.60:7810");
+    let old = raw_lookup(addr, EXAMPLE_NODE);
+    assert_eq!(old["seq"], "7");
+    let legacy = directory_request(
+        addr,
+        json!({"type":"revoke","advertisement":old["advertisement"]}),
+    );
+    assert_eq!(legacy["reason"], "forbidden");
+    assert_eq!(raw_lookup(addr, EXAMPLE_NODE), old);
+    drop(publisher);
+    let (ok, revoked) = withdraw_at(addr, "7");
+    assert!(ok, "{revoked}");
+    assert_eq!(revoked["complete"], true);
+    drop(server);
+    let (_server, ready) = start();
+    let addr = ready["listen"].as_str().unwrap();
+    assert_eq!(raw_lookup(addr, EXAMPLE_NODE)["type"], "not_found");
+    let replay = directory_request(
+        addr,
+        json!({"type":"register","advertisement":old["advertisement"]}),
+    );
+    assert_eq!(replay["reason"], "revoked");
+    let _next = publish(addr, "8", "192.168.1.61:7820");
+    let new_record = raw_lookup(addr, EXAMPLE_NODE);
+    assert_eq!(new_record["seq"], "8");
+    assert_eq!(new_record["candidates"][0]["port"], "7820");
+    for seq in ["6", "7"] {
+        assert!(withdraw_at(addr, seq).0);
+        assert_eq!(raw_lookup(addr, EXAMPLE_NODE), new_record);
+    }
+}
+
+#[test]
+fn offline_directory_has_partial_ack_and_can_retry_the_same_withdrawal() {
+    let (_server, ready) = spawn_reader(&[
+        "serve",
+        "--listen",
+        "127.0.0.1:0",
+        "--trust-key",
+        EXAMPLE_NODE,
+    ]);
+    let addr = ready["listen"].as_str().unwrap();
+    let offline = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let second = offline.local_addr().unwrap().to_string();
+    let both = format!("{addr},{addr},{second}");
+    let (ok, partial) = withdraw_at(&both, "12");
+    assert!(!ok);
+    assert_eq!(partial["complete"], false);
+    assert_eq!(partial["confirmed"], 1);
+    assert_eq!(partial["directories"], 2);
+    drop(offline);
+    let (_second, _) = spawn_reader(&["serve", "--listen", &second, "--trust-key", EXAMPLE_NODE]);
+    let (ok, retry) = withdraw_at(&both, "12");
+    assert!(ok, "{retry}");
+    assert_eq!(retry["complete"], true);
+    assert_eq!(retry["confirmed"], 2);
+}
+
+#[test]
+fn failed_snapshot_does_not_acknowledge_or_publish_a_change() {
+    let files = tempfile::tempdir().unwrap();
+    let path = files.path().join("absent").join("records.json");
+    let (_server, ready) = spawn_reader(&[
+        "serve",
+        "--listen",
+        "127.0.0.1:0",
+        "--records-store",
+        path.to_str().unwrap(),
+        "--trust-key",
+        EXAMPLE_NODE,
+    ]);
+    let addr = ready["listen"].as_str().unwrap();
+    let (ok, failed) = withdraw_at(addr, "2");
+    assert!(!ok);
+    assert_eq!(failed["reply"]["reason"], "storage");
+    assert_eq!(failed["confirmed"], 0);
+    std::fs::create_dir(path.parent().unwrap()).unwrap();
+    let _node = publish(addr, "1", "192.168.1.62:7810");
+    assert_eq!(raw_lookup(addr, EXAMPLE_NODE)["seq"], "1");
+    assert!(withdraw_at(addr, "2").0);
+    assert_eq!(raw_lookup(addr, EXAMPLE_NODE)["type"], "not_found");
+}
+
+fn exchange_through_tunnel(relay: &str, peer: &str, session: &str, target: &UdpSocket) {
+    use wrp_node::tunnel::{start_client, DEFAULT_QUOTA_BYTES};
+    let deadline = std::time::Instant::now() + Duration::from_secs(17);
+    let forwarder = loop {
+        match start_client(
+            relay,
+            "sender",
+            session,
+            peer,
+            DEFAULT_QUOTA_BYTES,
+            "127.0.0.1:0",
+        ) {
+            Ok(client) => break client,
+            Err(e) => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{peer} did not reattach: {e}"
+                );
+                std::thread::sleep(Duration::from_millis(300));
+            }
+        }
+    };
+    let app = UdpSocket::bind("127.0.0.1:0").unwrap();
+    app.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    target
+        .set_read_timeout(Some(Duration::from_millis(250)))
+        .unwrap();
+    let mut buffer = [0; 512];
+    // Retry an opaque test datagram while a fixed listener is joining.
+    loop {
+        app.send_to(b"ping", forwarder.listen).unwrap();
+        if let Ok((size, source)) = target.recv_from(&mut buffer) {
+            assert_eq!(&buffer[..size], b"ping");
+            target.send_to(b"pong", source).unwrap();
+            let (size, _) = app.recv_from(&mut buffer).unwrap();
+            assert_eq!(&buffer[..size], b"pong");
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{peer} forwarding deadline"
+        );
+    }
+}
+
+#[test]
+fn live_hosts_and_a_responder_recover_after_relay_restart_without_republishing() {
+    use wrp_node::tunnel::start_host_forwarder;
+    let (relay, listening) = spawn_reader(&["serve", "--listen", "127.0.0.1:0"]);
+    let addr = listening["listen"].as_str().unwrap();
+    let target = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let destination = target.local_addr().unwrap().to_string();
+    let _auto = start_host_forwarder(addr, "auto-host", None, &destination, "127.0.0.1:0").unwrap();
+    let _fixed = start_host_forwarder(
+        addr,
+        "fixed-host",
+        Some("named"),
+        &destination,
+        "127.0.0.1:0",
+    )
+    .unwrap();
+    let (_responder, ready) = spawn_reader(&[
+        "node",
+        "--id",
+        "responder",
+        "--rendezvous",
+        addr,
+        "--no-direct",
+        "--refresh-seconds",
+        "0",
+    ]);
+    exchange_through_tunnel(addr, "auto-host", "auto", &target);
+    exchange_through_tunnel(addr, "fixed-host", "named", &target);
+    drop(relay);
+    let (_again, _) = spawn_reader(&["serve", "--listen", addr]);
+    exchange_through_tunnel(addr, "auto-host", "auto", &target);
+    exchange_through_tunnel(addr, "fixed-host", "named", &target);
+    assert_eq!(raw_lookup(addr, "responder")["type"], "not_found");
+    let (ok, result) = run_sender(&[
+        "node",
+        "--id",
+        "returning",
+        "--peer-invite",
+        &ready["invite"].to_string(),
+        "--text",
+        "reconnected",
+    ]);
+    assert!(ok, "{result}");
+    assert_eq!(result["path"], "relay");
+    assert_eq!(result["result"]["value"], "responder:reconnected");
 }

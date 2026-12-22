@@ -18,8 +18,9 @@
 [wrp-zeroconf](src/bin/wrp-zeroconf/main.rs) 使用 Cargo 的多文件二进制布局。该程序供连接试验使用，和独立 [WRP Link](../../experiments/wrp-link/README.md) 的邀请协议分别验证。
 
 - [参数](src/bin/wrp-zeroconf/args.rs)和[公共字段](src/bin/wrp-zeroconf/common.rs)定义 CLI 边界和候选限制。
-- [目录](src/bin/wrp-zeroconf/directory/mod.rs)处理登记、查找、撤销、租约与传播。[存储](src/bin/wrp-zeroconf/directory/store.rs)处理本机文件。[转发](src/bin/wrp-zeroconf/directory/relay.rs)处理有界数据报与隧道。
+- [目录](src/bin/wrp-zeroconf/directory/mod.rs)处理登记、查找、撤销、租约与传播。[存储](src/bin/wrp-zeroconf/directory/store.rs)处理本机文件。[提交](src/bin/wrp-zeroconf/directory/commit.rs)决定能否确认。[租约](src/bin/wrp-zeroconf/directory/leases.rs)维护连接配额。[转发](src/bin/wrp-zeroconf/directory/relay.rs)处理有界数据报与隧道。
 - [节点](src/bin/wrp-zeroconf/node/mod.rs)组合路径与登记，[通告](src/bin/wrp-zeroconf/advertisement.rs)生成签名候选，[试验客户端](src/bin/wrp-zeroconf/node/client.rs)执行消息交换。
+- [隧道主机](src/connection/tunnel/host.rs)在中继重启后重新监听。[签名撤销与恢复规则](../../docs/project/architecture/directory-recovery.md)说明持久化、部分确认和旧版升级条件。
 - [TURN 服务适配](src/bin/wrp-zeroconf/turn_service.rs)由独立子命令启动。
 
 ## 复验

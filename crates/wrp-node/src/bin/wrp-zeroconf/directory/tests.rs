@@ -1,6 +1,11 @@
+mod leases;
+mod recovery;
+use super::leases::RATE_LIMIT_BURST;
+use super::store::{load_records, load_revocations};
 use super::*;
 use crate::advertisement::{build_advertisement, load_signer};
 use crate::common::{make_candidate, sort_candidates, MAX_PAYLOAD_BYTES};
+use std::time::Duration;
 
 fn address(port: u16) -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], port))
@@ -196,7 +201,7 @@ fn signed_advertisement_register_and_revoke() {
     let now = epoch_seconds();
     let mut ad = Advertisement {
         profile: wrp_protocol::connectivity::PROFILE.into(),
-        node_id: "11".repeat(32),
+        node_id: crate::common::hex_encode(&public),
         service_profiles: vec!["wrp-world/1".into()],
         advertisement_id: "22".repeat(32),
         seq: "1".into(),
@@ -254,13 +259,26 @@ fn signed_advertisement_register_and_revoke() {
     );
     assert_eq!(bad[0].0["reason"], "invalid");
 
-    let revoke = json!({"type": "revoke", "advertisement": ad_value});
-    // Signed revocation is authenticated by the key, so another endpoint
-    // (for example after a restart or network change) may revoke it.
+    let legacy = json!({"type":"revoke","advertisement":ad_value});
+    assert_eq!(
+        handle(&mut state, &legacy, other)[0].0["reason"],
+        "forbidden"
+    );
+    assert!(handle(
+        &mut state,
+        &json!({"type":"revoke_sync","advertisement":ad_value}),
+        other
+    )
+    .is_empty());
+    assert!(state.records.contains_key(&node_id));
+    let proof = Withdrawal::issue(&seed, 1).unwrap();
+    let revoke = json!({"type":"withdraw","withdrawal":proof});
+    // A publisher may withdraw from another endpoint after a network change.
     let revoked = handle(&mut state, &revoke, other);
     assert_eq!(revoked[0].0["type"], "revoked");
     let replayed_revoke = handle(&mut state, &revoke, node_addr);
-    assert_eq!(replayed_revoke[0].0["reason"], "forbidden");
+    assert_eq!(replayed_revoke[0].0["type"], "revoked");
+    assert_eq!(replayed_revoke.len(), 1);
     let gone = handle(
         &mut state,
         &json!({"type": "lookup", "peer": node_id}),
@@ -288,7 +306,7 @@ fn attach_hijack_session_overwrite_and_expiry_are_rejected() {
         intruder,
     );
     assert_eq!(hijack[0].0["reason"], "forbidden");
-    assert_eq!(state.attached.get("alice"), Some(&alice));
+    assert_eq!(state.endpoint("alice"), Some(alice));
     handle(
         &mut state,
         &json!({"type": "attach", "node_id": "bob"}),
@@ -347,7 +365,7 @@ fn invalid_candidates_expired_records_and_rate_limits_are_enforced() {
     assert_eq!(lookup[0].0["type"], "not_found");
     assert!(!state.records.contains_key("old"));
 
-    let mut limiter = RateLimiter::new();
+    let mut limiter = RateLimiter::default();
     let ip = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
     for _ in 0..(RATE_LIMIT_BURST as usize) {
         assert!(limiter.allow(ip));
@@ -395,15 +413,16 @@ fn signed_revocation_propagates_and_persists() {
         "registered"
     );
 
-    let revoke = json!({"type": "revoke", "advertisement": advertisement.clone()});
+    let withdrawal = signer.withdrawal(1).unwrap();
+    let revoke = json!({"type":"withdraw","withdrawal":withdrawal});
     let replies = handle(&mut state_a, &revoke, other_addr);
     assert_eq!(replies[0].0["type"], "revoked");
     assert_eq!(replies[0].1, other_addr);
     let sync = replies
         .iter()
-        .find(|(value, target)| value["type"] == "revoke_sync" && *target == peer_server)
+        .find(|(value, target)| value["type"] == "withdraw_sync" && *target == peer_server)
         .expect("revocation must be propagated to configured peers");
-    assert_eq!(sync.0["advertisement"]["node_id"], public);
+    assert_eq!(sync.0["withdrawal"]["node_id"], public);
     let stored: Value = serde_json::from_slice(&std::fs::read(&store_a).unwrap()).unwrap();
     assert_eq!(stored[public.as_str()], 1);
 
@@ -415,20 +434,21 @@ fn signed_revocation_propagates_and_persists() {
     };
     handle(&mut state_b, &register, node_addr);
     let tampered = json!({
-        "type": "revoke_sync",
-        "advertisement": {
+        "type": "withdraw_sync",
+        "withdrawal": {
+            "profile": withdrawal.profile,
             "node_id": public,
-            "seq": "2",
+            "through": "2",
             "signature": "00".repeat(64),
         },
     });
     assert!(handle(&mut state_b, &tampered, other_addr).is_empty());
     assert!(!state_b.revocations.contains_key(&public));
 
-    let sync_message = json!({"type": "revoke_sync", "advertisement": advertisement});
+    let sync_message = sync.0.clone();
     let forwarded = handle(&mut state_b, &sync_message, other_addr);
     assert_eq!(forwarded.len(), 1);
-    assert_eq!(forwarded[0].0["type"], "revoke_sync");
+    assert_eq!(forwarded[0].0["type"], "withdraw_sync");
     assert_eq!(forwarded[0].1, address(40403));
     assert_eq!(state_b.revocations.get(&public), Some(&1));
     let lookup_b = handle(
@@ -505,7 +525,7 @@ fn persisted_records_are_atomic_and_drop_revoked_entries() {
     assert_eq!(replies[0].0["type"], "registered");
     assert!(store.is_file());
     assert!(!dir.join("records.json.tmp").exists());
-    let (loaded, sources) = load_records(&store, &state.revocations, &[]).unwrap();
+    let (loaded, sources) = load_records(&store, &mut state.revocations, &[], false).unwrap();
     assert!(loaded.contains_key("alice"));
     assert_eq!(sources.get("alice"), Some(&node_addr));
     let revoked = handle(
@@ -514,9 +534,9 @@ fn persisted_records_are_atomic_and_drop_revoked_entries() {
         node_addr,
     );
     assert_eq!(revoked[0].0["type"], "revoked");
-    let (loaded, _) = load_records(&store, &state.revocations, &[]).unwrap();
+    let (loaded, _) = load_records(&store, &mut state.revocations, &[], false).unwrap();
     assert!(loaded.is_empty());
     std::fs::write(&store, b"{\"records\":{\"bad\":{}}}").unwrap();
-    assert!(load_records(&store, &BTreeMap::new(), &[]).is_err());
+    assert!(load_records(&store, &mut BTreeMap::new(), &[], false).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
