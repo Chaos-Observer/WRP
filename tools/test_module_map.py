@@ -68,6 +68,49 @@ class ModuleMap(TestCase):
             with self.subTest(field=key), self.assertRaises(ValueError):
                 review.physical_workshop_checks(report)
 
+    def test_six_group_comparison_never_promotes_a_single_host_or_missing_check(self):
+        valid = review.load(review.COMPARISON)
+        cases = review.replica.validate(valid)
+        self.assertIn('account/replacement-retained-after-restart', cases)
+        self.assertIn('asset/journal-read-only-import-after-leader-loss', cases)
+        self.assertIn('workshop/journal-repeated-sync-does-not-duplicate', cases)
+        for path, replacement in [
+            (('passed',), False),
+            (('trials','physical','voter_hosts'), [1,2,2]),
+            (('trials','physical','network'), 'public IPv6'),
+            (('trials','local','voter_hosts'), [1,2,3]),
+            (('trials','physical','checks_passed'), 1),
+            (('trials','physical','leaders','account'), [1,1,3]),
+            (('trials','physical','temporary_directories_removed'), 2),
+            (('trials','physical','report_sha256'), valid['trials']['local']['report_sha256']),
+            (('scope','independent_operators'), True),
+            (('scope','public_ipv6'), True),
+            (('scope','release_acceptance'), True),
+            (('source','revision'), 'main'),
+            (('source','crlf_checkout'), ['../../unknown']),
+            (('local_binaries','wrp-account-client.exe'), 'none'),
+            (('verified_remote_binaries','aarch64-unknown-linux-musl'), {}),
+            (('profiles','account'), valid['profiles']['asset']),
+            (('checks','asset'), valid['checks']['asset'][:-1]),
+            (('private_context',), {}),
+        ]:
+            invalid = deepcopy(valid)
+            target = invalid
+            for key in path[:-1]:
+                target = target[key]
+            target[path[-1]] = replacement
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                review.replica.validate(invalid)
+
+    def test_missing_minority_check_fails_even_after_updating_count_and_digest(self):
+        invalid = review.load(review.COMPARISON)
+        invalid['checks']['alpine'].remove('survey-minority-fenced')
+        invalid['checks_sha256'] = review.replica.fingerprint(invalid['checks'])
+        for trial in invalid['trials'].values():
+            trial['checks_passed'] -= 1
+        with self.assertRaisesRegex(ValueError, 'comparison checks'):
+            review.replica.validate(invalid)
+
     def test_pair_report_preserves_real_placement_and_scope(self):
         for key, value in [('physical_hosts', 3), ('voter_hosts', [1, 2, 3]),
                            ('passed', False), ('changed_inputs', ['source.rs'])]:

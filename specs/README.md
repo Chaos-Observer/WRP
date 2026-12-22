@@ -7,7 +7,7 @@
 | 组件、需求、接口和场景 | [架构清单](architecture/v1.2.json) · [模块映射](architecture/module-map-v1.json) | `python tools/verify_architecture.py` 和 `python tools/verify_module_map.py` |
 | 发布依赖、验收项及阻塞原因 | [v1 发布计划](release/v1-design-plan.json) | `python tools/verify_release_design.py` |
 | 发现、路由与撤销 | [P2P](p2p/README.md) · [通告](connectivity/zero-config-v1-vectors.json) · [撤销](connectivity/route-withdrawal-v1-vectors.json) | `node tools/verify_peer_advertisement_v1.mjs`、`node tools/verify_zero_config_v1.mjs`、`node tools/verify_route_withdrawal_v1.mjs` |
-| 资产与转移 | [资产样例](assets/public-vectors.json) · [转移回执](transfers/receipt-v1-vectors.json) | `python tools/verify_asset_contract.py --output artifacts/asset-review-01` 与 `node tools/verify_transfer_receipt_v1.mjs` |
+| 资产与转移 | [资产样例](assets/public-vectors.json) · [只读复核文件](assets/recovery.schema.json) · [恢复样例](assets/recovery-vectors.json) · [转移回执](transfers/receipt-v1-vectors.json) | `python tools/verify_asset_contract.py --output artifacts/asset-review-01` 与 `node tools/verify_transfer_receipt_v1.mjs` |
 | 内容和代表世界 | [内容](content/) · [北岭站](alpine-station/README.md) · [Helios](examples/helios-movement-1.json) | `node tools/verify_content_manifest_v1.mjs` 与 `cargo test --locked --workspace` |
 | 真机运行记录 | [运行字段](validation/real-machine-run-v1.json) | [采集与脱敏步骤](../docs/project/operations/real-machine-validation-and-observability-v1.md) |
 | 历史交换格式 | [v0.4](v0.4/) · [v0.6](v0.6/) | `python tools/verify.py --jobs 4` |

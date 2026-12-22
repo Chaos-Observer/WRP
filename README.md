@@ -21,7 +21,7 @@ WRP 的目标是让世界、资产、创作、社交、消息和 AI 服务由参
 
 [代理共享预算](docs/project/architecture/shared-agent.md)将同一根委托下的任务、代理、执行额度和回执放在同一决定位置校验。该候选应用保留旧版任务剖面，适合开发者复验，不直接运行模型或外部工具。
 
-[协作工坊](docs/project/architecture/workshop.md)是开发分支上的 Rust 集成示例。两个合成代理争用同一份用户委托，制作同时检查材料、共享额度、唯一物品、回执和事件。可运行 `cargo run --locked -p wrp-replication --example workshop` 离线复验。[原生工坊服务](docs/project/architecture/workshop-service.md)最新[三机试验](docs/project/architecture/workshop-journal-physical-20261222.json)通过 44 项检查，包含原有 34 项和 10 项操作恢复与同步检查。另保留[两机三进程记录](docs/project/architecture/workshop-pair-20261222.json)。[原生客户端的可选日志](docs/project/architecture/client-journal.md)允许按原键恢复操作并同步制作事件。需要固定登记，仅供受控试验，未收入 Link alpha.2 下载包。
+[协作工坊](docs/project/architecture/workshop.md)是开发分支上的 Rust 集成示例。两个合成代理争用同一份用户委托，制作同时检查材料、共享额度、唯一物品、回执和事件。可运行 `cargo run --locked -p wrp-replication --example workshop` 离线复验。[原生工坊服务](docs/project/architecture/workshop-service.md)[工坊专项试验](docs/project/architecture/workshop-journal-physical-20261222.json)通过 44 项检查，包含原有 34 项和 10 项操作恢复与同步检查。另保留[两机三进程记录](docs/project/architecture/workshop-pair-20261222.json)。[原生客户端的可选日志](docs/project/architecture/client-journal.md)允许按原键恢复操作并同步制作事件。需要固定登记，仅供受控试验，未收入 Link alpha.2 下载包。
 
 ## 免网络配置的双人和三机试用
 
@@ -37,18 +37,22 @@ alpha.2 允许两台设备分别计算和存储同一份 Pelagos 调查结果，
 
 ## 三台物理设备上的多数派复制
 
-[2026-12-22 实测摘要](docs/project/replica-physical-20261222.json)记录 94 项检查。Windows x64、Linux ARM64、Linux x64 依次运行四组三副本服务。每台设备另行通过 276 项 Rust 工作区测试。门户全程无需运行。
+[六组实测与本机对照](docs/project/architecture/replica-comparison-20261222.json)对应[核心源码 24198d8](https://github.com/Chaos-Observer/WRP/commit/24198d883f538a9d9de5b1304e75a699f80261b1)。Windows x64、Linux ARM64、Linux x64 各一席，Windows 运行独立原生客户端。六个服务依次建立三副本组。相同的 178 项检查在单机回环和三台物理设备上分别通过，门户全程无需运行。
 
-| 服务 | 通过项数 | 验收结果 |
+| 服务 | 每轮通过 | 实际检查 |
 | --- | ---: | --- |
-| Helios | 33 | 主进程退出后多数派继续写入，两名玩家争夺同一资源仅一人获得。少数派拒绝确认，全组重启后状态保留 |
-| 社交与消息 | 29 | 主进程退出后按原键确认消息，撤销房间权限、屏蔽和邮箱可见性在重启后仍有效 |
-| Alpine | 13 | 两名参与者完成三个站点校准和协作上传，重启后恢复版本 70 |
-| 资产 | 19 | 两笔并发转账只有一笔成功，余额合计保持 10，重启后释放预留余额 |
+| Helios | 33 | 主进程退出后多数派继续写入，两名玩家争夺同一资源仅一人获得 |
+| 社交与消息 | 29 | 消息原键确认、退群后的读取限制、屏蔽和邮箱可见性跨重启保持 |
+| Alpine | 13 | 两名参与者完成三个站点校准和协作上传，重启后恢复调查 |
+| 资产 | 32 | 并发转账只成功一笔，余额合计保持 10。切主后只读导入原操作，重启后只释放一次预留 |
+| 账户与 Pelagos | 27 | 守护者恢复、旧设备和旧控制者失权、新设备延续历史，重启后旧凭据仍无权 |
+| 协作工坊 | 44 | 同一委托只有一次制作，持久请求和事件进度跨进程恢复，重放不重复发放物品 |
 
-这次验证使用静态成员、证书绑定和私网 IPv4 QUIC。刻意不可用的 IPv6 入口仅用于测试回退。停用的是副本进程，数据库保留。没有模拟物理断电、恶意投票者或多个独立运营者。
+各组的账户与状态独立，试验未测六组同时承压或跨域事务。固定成员使用证书绑定和私网 IPv4 QUIC。一个刻意不可用的回环 IPv6 端口用于触发回退。停止的是副本进程，数据库保留。没有模拟物理断电、恶意投票者或多个独立运营者。
 
-复验工具 [verify_rust_replica_multihost.py](tools/verify_rust_replica_multihost.py) 默认在已登记的机器编译测试。ARM64 初次测试遇到选主时序问题，账户测试改为写入前确认多数派读取。两台 Linux 测试通过后，ARM64 再编译时空间不足。最终运行使用 `--prebuilt-root` 指定的本地交叉编译程序，上传前检查架构，上传后逐个比对 SHA-256。此前一次在第 69 项后因北岭响应类型处理错误中止，原始响应未保留。复测通过固定证书的当前主节点执行移动，控制操作使用多路径客户端。此次没有触发写入结果未知时的原键查询分支。
+[复验说明](tools/multihost/README.md)涵盖单机与物理机模式。本轮使用双架构预编译副本，上传后逐个核对 SHA-256，未在 Linux 上重跑工作区单测。另保留[较早的四组 94 项检查与远端构建](docs/project/replica-physical-20261222.json)和[工坊 44 项记录](docs/project/architecture/workshop-journal-physical-20261222.json)。这些历史检查已包含在对照范围内。
+
+[资产恢复说明](docs/project/architecture/client-journal.md)提供独立客户端流程。浏览器丢失确认后可导出原件，关闭门户和伴随程序，再用 `wrp-asset-client` 查询完整原操作。浏览器交接另在本机测试，文件本身不授权转账，也不能证明资产所有权。
 
 ## 项目状态
 
@@ -57,7 +61,7 @@ alpha.2 允许两台设备分别计算和存储同一份 Pelagos 调查结果，
 | Rust 运行时 | `wrp-core`、`wrp-protocol`、`wrp-replication`、`wrp-node` | workspace 测试、Clippy、格式检查 | 固定成员、互信 CFT 副本 profile |
 | 网络与复制 | QUIC、TLS 1.3、证书 pinning、OpenRaft、SQLite、快照恢复 | 三机私网与 IPv6 loopback | 尚无全球公网验收、动态成员和多运营者互信 |
 | 账户区域 | 账户控制 epoch、设备登记/撤销、恢复、Pelagos 调查客户端和受限 companion | 三副本进程测试，包含重启、故障转移、少数派停写和撤销 fencing | 尚未将账户 admission 统一接入所有服务 |
-| 资产 | 可替代余额、预留、唯一物品实例和容器状态机 | 状态机、复制和公共 JSON 向量测试 | 完整世界库存原子事务和跨域结算仍未完成 |
+| 资产 | 可替代余额、预留、唯一物品实例和容器状态机 | 三机原件恢复、浏览器交接和公共向量 | 完整世界库存原子事务和跨域结算仍未完成 |
 | 社交与消息 | 同意、屏蔽、房间成员、私有 mailbox、复制服务 | 三机 QUIC 和浏览器本地场景 | 生产 MLS 端到端加密 profile 仍未完成 |
 | AI | 有界 delegation 和任务状态机 | 状态机与恢复测试 | 生产工具沙箱、跨服务授权和 AI-NPC 执行链仍未完成 |
 | 内容与世界 | 有界内容 manifest、Helios/Alpine/Pelagos 代表场景 | Rust 与 Node.js 向量、本机浏览器场景 | 不是完整星球或宇宙城，不含生产内容分发和发布者认证 |

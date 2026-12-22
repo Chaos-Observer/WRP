@@ -12,12 +12,18 @@ import json
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import tomllib
 
+if __package__:
+    from .evidence import replica
+else:
+    from evidence import replica
+
 ROOT = Path(__file__).resolve().parents[1]
 MAP = "specs/architecture/module-map-v1.json"
 INDEX = "docs/project/architecture/module-index.md"
 PLAN = "specs/architecture/v1.2.json"
 RELEASE = "specs/release/v1-design-plan.json"
 REPLICAS = "docs/project/replica-physical-20261222.json"
+COMPARISON = "docs/project/architecture/replica-comparison-20261222.json"
 LINK = "experiments/wrp-link/three-host-alpha2.json"
 PAIR = "docs/project/architecture/workshop-pair-20261222.json"
 WORKSHOP = "docs/project/architecture/workshop-journal-physical-20261222.json"
@@ -107,7 +113,10 @@ def historical_checks():
     require(earlier < current and all(name.startswith("journal-") for name in current - earlier),
             "journal trial must rerun the previous workshop checks")
     checks.update("workshop/" + case for case in current)
-    return checks
+    matched = replica.validate(load(COMPARISON))
+    require({name for name in checks if not name.startswith("link/")} <= matched,
+            "six-group trial must include prior four-service and workshop checks")
+    return checks | matched
 
 
 def physical_workshop_checks(report):
@@ -246,7 +255,7 @@ def release_impact(rows, plan):
 
 def render(data, graph):
     rows = data["components"]
-    reports = {"workshop": WORKSHOP, "link": LINK}
+    reports = {"link": LINK}
     lines = [
         "# WRP 模块、代码与验收索引", "",
         "从 [模块设计](modules.md) 进入。此页由 `python tools/verify_module_map.py --write` 生成。",
@@ -254,6 +263,9 @@ def render(data, graph):
         "“仅设计”缺独立实现。“分散实现”有相关代码，尚无统一能力。“局部验证”限于已有局部测试。"
         "“部分两机”与“部分三机”限于下方列出的历史检查，不能当作整个模块、所有源码或独立运营者通过验收。"
         "工坊两机试验有三个进程，其中两个在同一台 Linux 主机。", "",
+        "[六组对照记录](../../../" + COMPARISON + ")分别列出本机回环和三机私网的实际席位、"
+        "程序摘要、各组主节点变化和逐项检查。服务依次运行。"
+        "另保留[较早的四组记录](../../../" + REPLICAS + ")和[工坊记录](../../../" + WORKSHOP + ")。", "",
         "R 编号和发布编号各选一个推进负责人，方便排查无人负责和重复记账。"
         "原 [v1.2 组件及接口](../../../" + PLAN + ") 与[发布计划](../../../" + RELEASE + ") 保留原定义。"
         "横向模块可以参与其他模块的验收。", "",
@@ -285,7 +297,7 @@ def render(data, graph):
             if row["code"]:
                 lines += ["", " · ".join(f"[`{rel}`](../../../{rel})" for rel in row["code"])]
             if row["physical"]:
-                refs = [f"[`{case}`](../../../{reports.get(case.split('/')[0], REPLICAS)})"
+                refs = [f"[`{case}`](../../../{reports.get(case.split('/')[0], COMPARISON)})"
                         for case in row["physical"]]
                 lines += ["", "对应三机记录　" + " · ".join(refs)]
             if row.get("two_host"):

@@ -1,0 +1,12 @@
+# Code and vectors fingerprinted by the native trial runner are UTF-8 text.
+# Keep their checked-out bytes identical across operating systems.
+/Cargo.toml text eol=lf
+/Cargo.lock text eol=lf
+/crates/**/*.rs text eol=lf
+/crates/**/*.toml text eol=lf
+/crates/**/*.md text eol=lf
+/specs/**/*.json text eol=lf
+/specs/**/*.md text eol=lf
+/tools/multihost/*.py text eol=lf
+/tools/verify_rust_multihost.py text eol=lf
+/tools/verify_rust_replica_multihost.py text eol=lf

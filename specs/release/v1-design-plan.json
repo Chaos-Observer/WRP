@@ -1,6 +1,6 @@
 {
   "document": "wrp-release-design",
-  "revision": 4,
+  "revision": 5,
   "status": "design-candidate",
   "last_reviewed": "2026-12-22",
   "normative_status": "candidate-design; not a frozen public wire profile",
@@ -48,7 +48,8 @@
         "tools/collect_real_machine_preflight.ps1",
         "docs/project/architecture/modules.md",
         "docs/project/replica-physical-20261222.json",
-        "docs/project/architecture/workshop-journal-physical-20261222.json"
+        "docs/project/architecture/workshop-journal-physical-20261222.json",
+        "docs/project/architecture/replica-comparison-20261222.json"
       ],
       "blocking_reason": "Current services use static trusted CFT groups and do not constitute a public independent-operator mesh.",
       "acceptance_scenarios": [
@@ -70,7 +71,10 @@
       "test_status": "verified_scoped",
       "evidence": [
         "specs/p2p/",
-        "docs/project/architecture/freeze.md"
+        "docs/project/architecture/freeze.md",
+        "specs/assets/recovery.schema.json",
+        "specs/assets/recovery-vectors.json",
+        "docs/project/architecture/client-journal.md"
       ],
       "blocking_reason": "Selected peer-advertisement, transfer-receipt, content-manifest and asset families have vectors. Unified identity, authorization, world and all asset records are not frozen across implementations.",
       "acceptance_scenarios": [
@@ -103,9 +107,11 @@
         "crates/wrp-node/src/bin/wrp-account-replica.rs",
         "crates/wrp-node/src/bin/wrp-account-companion.rs",
         "tools/verify_account_region.py",
-        "docs/project/evidence/account-region-20261221.json"
+        "docs/project/evidence/account-region-20261221.json",
+        "docs/project/architecture/replica-comparison-20261222.json",
+        "tools/multihost/account.py"
       ],
-      "blocking_reason": "Pelagos and the workshop have separate enrollment and revocation tests. Link uses temporary endpoint identities. No common account admission, cross-service recovery or independent-operator federation has been validated.",
+      "blocking_reason": "Pelagos guardian recovery and workshop device enrollment passed separate trusted three-host trials. Link still uses temporary endpoint identities. No shared account admission or cross-service recovery has been validated.",
       "acceptance_scenarios": [
         "AC-ACCOUNT-MULTIDEVICE",
         "AC-ACCOUNT-RECOVERY",
@@ -158,16 +164,19 @@
         "docs/project/architecture/client-journal.md",
         "crates/wrp-node/src/clients/workshop_client/journal.rs",
         "docs/project/architecture/workshop-journal-physical-20261222.json",
-        "docs/project/replica-physical-20261222.json"
+        "docs/project/replica-physical-20261222.json",
+        "docs/project/architecture/replica-comparison-20261222.json",
+        "specs/assets/recovery.schema.json",
+        "specs/assets/recovery-vectors.json"
       ],
-      "blocking_reason": "The workshop used three fixed trusted physical voters on private IPv4. All clients were on Windows. The caller deliberately ignored one response. This does not establish arbitrary packet loss or multi-service recovery.",
+      "blocking_reason": "Workshop and asset journals recover retained requests across leader loss. The two runs used six separate groups, with all clients on Windows. The portal handoff is a separate loopback test. No proof of cross-device recovery or public relay change.",
       "acceptance_scenarios": [
         "AC-SAME-KEY",
         "AC-LOST-ACK",
         "AC-MINORITY",
         "AC-OLD-LEADER"
       ],
-      "next_action": "Extend durable operation lookup to the other services. Retry on a new path and a second device after losing the original reply, and verify old-leader fencing and single application."
+      "next_action": "Extend authenticated recovery to social and world clients. Exercise a replacement device after a lost response, fence the retired device and confirm a single business effect."
     },
     {
       "id": "WRITE-002",
@@ -205,7 +214,8 @@
         "docs/project/release-design/operations-evolution.md",
         "docs/project/v1-runtime-implementation-status.md",
         "docs/project/architecture/client-journal.md",
-        "docs/project/architecture/workshop-journal-physical-20261222.json"
+        "docs/project/architecture/workshop-journal-physical-20261222.json",
+        "docs/project/architecture/replica-comparison-20261222.json"
       ],
       "blocking_reason": "Archive lifecycle, full backup/restore and disk-exhaustion runbooks need a common candidate evidence set.",
       "acceptance_scenarios": [
@@ -327,7 +337,11 @@
         "docs/project/v1-runtime-implementation-status.md",
         "docs/project/replica-physical-20261222.json",
         "docs/project/architecture/workshop-service.md",
-        "docs/project/architecture/workshop-journal-physical-20261222.json"
+        "docs/project/architecture/workshop-journal-physical-20261222.json",
+        "docs/project/architecture/replica-comparison-20261222.json",
+        "specs/assets/recovery.schema.json",
+        "specs/assets/recovery-vectors.json",
+        "docs/project/architecture/client-journal.md"
       ],
       "blocking_reason": "Ownership-independent location, authenticated account binding and all-service composition remain incomplete.",
       "acceptance_scenarios": [
@@ -407,7 +421,8 @@
       "evidence": [
         "docs/project/domains/social-and-messaging-v1.md",
         "docs/project/runtime/rust-social-service-design.md",
-        "docs/project/replica-physical-20261222.json"
+        "docs/project/replica-physical-20261222.json",
+        "docs/project/architecture/replica-comparison-20261222.json"
       ],
       "blocking_reason": "Current replicated service and synthetic-message tests are not a public account-integrated social network. Account admission and independent-operator federation remain incomplete.",
       "acceptance_scenarios": [
@@ -514,7 +529,8 @@
       "evidence": [
         "docs/project/worlds/playable-worlds-v1.md",
         "docs/project/runtime/rust-world-alpha-status.md",
-        "docs/project/replica-physical-20261222.json"
+        "docs/project/replica-physical-20261222.json",
+        "docs/project/architecture/replica-comparison-20261222.json"
       ],
       "blocking_reason": "Existing Helios and Alpine are constrained procedural scenarios, not full planet/city, region handoff and public world runtime.",
       "acceptance_scenarios": [
@@ -617,7 +633,10 @@
         "docs/project/release-design/operations-evolution.md",
         "docs/project/operations/real-machine-validation-and-observability-v1.md",
         "specs/validation/real-machine-run-v1.json",
-        "tools/collect_real_machine_preflight.ps1"
+        "tools/collect_real_machine_preflight.ps1",
+        "docs/project/architecture/replica-comparison-20261222.json",
+        "tools/multihost/README.md",
+        "tools/evidence/replica.py"
       ],
       "blocking_reason": "Unified fault-drill and long-soak report does not cover all capacity, archive, disk and rollback paths.",
       "acceptance_scenarios": [

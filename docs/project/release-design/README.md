@@ -10,7 +10,7 @@
 
 ## 阅读入口
 
-[模块责任与推进顺序](../architecture/modules.md)把架构需求、发布条目和实际 Rust 包放在同一视图中。[源码与验收索引](../architecture/module-index.md)由机器清单生成。[第 4 版发布依赖表](../architecture/module-index.md#发布依赖与验证范围)列出每项工作影响的下游，按不同事项计数。[跨服务试验](../architecture/modules.md#先打通账户操作与连接)给出设备切换、授权生效和原操作恢复的判定条件。当前设计记录不自动晋级为运行验收。
+[模块责任与推进顺序](../architecture/modules.md)把架构需求、发布条目和实际 Rust 包放在同一视图中。[源码与验收索引](../architecture/module-index.md)由机器清单生成。[发布依赖表](../architecture/module-index.md#发布依赖与验证范围)列出每项工作影响的下游，按不同事项计数。[跨服务试验](../architecture/modules.md#先打通账户操作与连接)给出设备切换、授权生效和原操作恢复的判定条件。当前设计记录不自动晋级为运行验收。
 
 | 文件 | 决定的内容 |
 | --- | --- |

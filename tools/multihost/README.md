@@ -37,3 +37,16 @@ python -B tools/verify_rust_replica_multihost.py --local-processes --output arti
 核对退出码和输出目录中的 `verification.json`。逐项检查 `schema`、`physical_hosts`、`voter_hosts`、`services`、`checks`、`changed_inputs` 与 `cleanup`。单机为 `[1,1,1]`，两机为 `[1,2,2]`，三机为 `[1,2,3]`。程序在开始与结束时分别计算输入摘要。出现故障时查看 `failure_locations` 和最后通过的场景。发布摘要前去除部署身份、临时参数和原始请求。
 
 [inputs.py](inputs.py) 管理合成证书和源码清单，[hosts.py](hosts.py) 管理进程和上传，[cluster.py](cluster.py) 建立复制组、登记策略和路由。[Trial](__init__.py) 向场景提供受控的操作。使用 `python -B tools/test_prebuilt_replicas.py` 单独复核拓扑隔离、输入变更、上传和清理路径。
+
+## 六组对照摘要
+
+在两种拓扑使用同一组输入、Windows 原生程序和场景。运行结束后，下面的工具按 Git 提交核对每份输入的字节和换行方式，比较两轮场景名称、顺序与完整性。新摘要先写入本地 `artifacts`，人工复核公开字段后才归档。
+
+```sh
+python tools/evidence/replica.py compare --revision FULL_COMMIT --local artifacts/local-six-01/verification.json --physical artifacts/physical-six-01/verification.json --output artifacts/comparison-01.json
+python tools/evidence/replica.py verify docs/project/architecture/replica-comparison-20261222.json --git
+```
+
+有完整历史的仓库可用 `--git` 校对记录的源码。无 Git 的导出目录省略此选项，只核对摘要内一致性。[归档对照](../../docs/project/architecture/replica-comparison-20261222.json)的每组 `leaders` 依次是初始主节点、切主后主节点和全组恢复后的主节点。两种拓扑无需选到同一主节点。本机检查名中的 `local-process` 在比较时映射成对应三机检查名中的 `physical`，表内只列一份共同清单。原始报告和各自的摘要值分别保留。
+
+`source` 中记录的 214 份文件有 54 份在试验时按 Windows CRLF 签出，其余为 LF。验证器从 Git blob 还原这些换行后逐项核对。后续新签出的源码和固定样例使用仓库指定的 LF。源码和程序摘要均用于标识观测输入，不能证明可重复编译、主机身份来源或独立第三方背书。
