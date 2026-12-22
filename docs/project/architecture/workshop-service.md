@@ -54,3 +54,5 @@ cargo test --locked -p wrp-replication --lib workshop
 三机试验的 171 个输入文件与提交 [3f9ef1d](https://github.com/Chaos-Observer/WRP/commit/3f9ef1d) 导出文件逐一按 LF 换行核对。两份报告各记录一次部署。两次检查大多相同，不能相加当作 68 条不同验收需求。所有客户端位于 Windows。实际数据走私网 IPv4 QUIC，首选 IPv6 不可用场景使用本机占用的 UDP 地址模拟。试验关闭了指定的应用进程，没有关闭整台机器、注入网络丢包或验证公网 IPv6、跨运营商和独立运营者。
 
 工坊服务接入后，Rust 1.89 工作区 293 项测试及严格 Clippy 通过。加入[通用共享委托](shared-agent.md)后的工作区通过 303 项测试。通用代理尚未接入本服务。此前单机和四服务三机记录各自保留原始范围。
+
+加入[持久客户端日志](client-journal.md)后，[最新一机一席试验](workshop-journal-physical-20261222.json)重新运行原有 34 项并增加 10 项，共 44 项全部通过。三机记录绑定到 [e378875](https://github.com/Chaos-Observer/WRP/commit/e378875) 的 174 个输入文件。恢复阶段只需原账户和操作键，未确认请求的重复提交只执行查询，显式重送才提交原内容。共识组重启后再次同步没有增加重复制作记录。

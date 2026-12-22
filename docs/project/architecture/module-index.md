@@ -39,7 +39,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 | WRP-Domain | [WRP-Domain](#wrp-domain) | 部分三机 | Protocol, Security | C01 C04 C16 I01 I16 | R03 SYS-001 |
 | WRP-State | [WRP-State](#wrp-state) | 部分三机 | Protocol, Domain | C04 C05 I04 I06 | R10 WRITE-001 |
 | 补充 | [WRP-Authorization](#wrp-authorization) | 部分三机 | Identity, State | C02 C03 C04 I02 I03 I04 | R08 R09 AUTH-002 |
-| WRP-Event | [WRP-Event](#wrp-event) | 分散实现 | Protocol, State | C04 C05 C13 I04 I05 I06 | R11 |
+| WRP-Event | [WRP-Event](#wrp-event) | 部分三机 | Protocol, State, Store | C04 C05 C13 I04 I05 I06 | R11 |
 | WRP-Store | [WRP-Store](#wrp-store) | 部分三机 | Protocol, IO | C05 C15 I05 I06 I15 | R14 R15 STORE-001 |
 | 补充 | [WRP-Replication](#wrp-replication) | 部分三机 | Connection, Domain, State, Store | C01 C04 C05 C06 I04 I06 I16 | R12 R13 WRITE-002 |
 | WRP-Runtime | [WRP-Runtime](#wrp-runtime) | 部分三机 | Authorization, Event, Replication | C03 C04 C05 C15 I03 I04 I05 I06 I15 | 协作验收 |
@@ -53,8 +53,8 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 | WRP-Agent | [WRP-Agent](#wrp-agent) | 局部验证 | Authorization, Event | C03 C10 I03 I12 | R25 R26 AI-001 |
 | WRP-Arbitrament | [WRP-Arbitration](#wrp-arbitration) | 仅设计 | Domain, Authorization, Event | C03 C04 C16 I03 I04 I09 | 协作验收 |
 | WRP-World | [WRP-World](#wrp-world) | 部分三机 | State, Interaction, Content | C11 I11 I13 I15 | R28 R30 R31 WORLD-001 WORLD-002 |
-| 补充 | [WRP-Vault](#wrp-vault) | 分散实现 | Identity, Authorization, Asset, Content | C02 C08 C12 I07 I08 I14 | R17 ASSET-002 |
-| 补充 | [WRP-SDK](#wrp-sdk) | 局部验证 | Protocol, Connection, Identity | C13 C14 I01 I04 I05 I10 I13 I14 | R33 R34 R40 WORLD-003 |
+| 补充 | [WRP-Vault](#wrp-vault) | 分散实现 | Identity, Authorization, Asset, Content, Event | C02 C08 C12 I07 I08 I14 | R17 ASSET-002 |
+| 补充 | [WRP-SDK](#wrp-sdk) | 部分三机 | Protocol, Connection, Identity, Store, Event | C13 C14 I01 I04 I05 I10 I13 I14 | R33 R34 R40 WORLD-003 |
 | 补充 | [WRP-Ops](#wrp-ops) | 局部验证 | IO, Event | C05 C15 C16 I14 I15 I16 | R37 R38 OPS-001 REL-001 |
 | 补充 | [WRP-Evolution](#wrp-evolution) | 分散实现 | Protocol, Domain, Store | C01 C16 I01 I06 I16 | R35 R36 R39 EVOL-001 |
 | WRP-Examples | [WRP-Examples](#wrp-examples) | 部分三机 | Runtime, SDK | C09 C10 C11 C13 C14 I08 I10 I12 I13 I14 | R32 |
@@ -115,7 +115,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-node/src/account_region.rs`](../../../crates/wrp-node/src/account_region.rs) · [`crates/wrp-node/src/workshop.rs`](../../../crates/wrp-node/src/workshop.rs)
 
-对应三机记录　[`workshop/controller-enrolled-device`](../../../docs/project/architecture/workshop-physical-20261222.json) · [`workshop/device-revoked`](../../../docs/project/architecture/workshop-physical-20261222.json) · [`workshop/same-device-new-enrollment`](../../../docs/project/architecture/workshop-physical-20261222.json) · [`workshop/old-grant-stays-revoked`](../../../docs/project/architecture/workshop-physical-20261222.json)
+对应三机记录　[`workshop/controller-enrolled-device`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/device-revoked`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/same-device-new-enrollment`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/old-grant-stays-revoked`](../../../docs/project/architecture/workshop-journal-physical-20261222.json)
 
 对应工坊两机记录　[`controller-enrolled-device`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`device-revoked`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`same-device-new-enrollment`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`old-grant-stays-revoked`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
@@ -155,7 +155,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-core/src/agent.rs`](../../../crates/wrp-core/src/agent.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs) · [`crates/wrp-node/tests/workshop_cli.rs`](../../../crates/wrp-node/tests/workshop_cli.rs) · [`crates/wrp-core/src/agent/shared.rs`](../../../crates/wrp-core/src/agent/shared.rs)
 
-对应三机记录　[`workshop/concurrent-agents-one-winner`](../../../docs/project/architecture/workshop-physical-20261222.json) · [`workshop/revoked-agent-cannot-replay`](../../../docs/project/architecture/workshop-physical-20261222.json) · [`workshop/retained-shared-grant-exhaustion`](../../../docs/project/architecture/workshop-physical-20261222.json)
+对应三机记录　[`workshop/concurrent-agents-one-winner`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/revoked-agent-cannot-replay`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/retained-shared-grant-exhaustion`](../../../docs/project/architecture/workshop-journal-physical-20261222.json)
 
 对应工坊两机记录　[`one-shared-grant`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`concurrent-agents-one-winner`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`revoked-agent-cannot-replay`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`retained-shared-grant-exhaustion`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
@@ -169,6 +169,8 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-social/src/checkpoint.rs`](../../../crates/wrp-social/src/checkpoint.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs) · [`crates/wrp-node/src/workshop.rs`](../../../crates/wrp-node/src/workshop.rs) · [`crates/wrp-store/src/client.rs`](../../../crates/wrp-store/src/client.rs)
 
+对应三机记录　[`workshop/event-page-private`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/journal-cursor-and-items-after-restart`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/journal-repeated-sync-does-not-duplicate`](../../../docs/project/architecture/workshop-journal-physical-20261222.json)
+
 对应工坊两机记录　[`event-page-private`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`event-cursor-recovery`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
 ### WRP-Store
@@ -181,7 +183,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-replication/src/store.rs`](../../../crates/wrp-replication/src/store.rs) · [`crates/wrp-store/src/lib.rs`](../../../crates/wrp-store/src/lib.rs) · [`crates/wrp-world-store/src/lib.rs`](../../../crates/wrp-world-store/src/lib.rs) · [`crates/wrp-social-store/src/lib.rs`](../../../crates/wrp-social-store/src/lib.rs) · [`crates/wrp-store/src/client.rs`](../../../crates/wrp-store/src/client.rs)
 
-对应三机记录　[`world/all-physical-hosts-restart-retained-databases`](../../../docs/project/replica-physical-20261222.json) · [`asset/all-balances-retained-after-full-restart`](../../../docs/project/replica-physical-20261222.json)
+对应三机记录　[`world/all-physical-hosts-restart-retained-databases`](../../../docs/project/replica-physical-20261222.json) · [`asset/all-balances-retained-after-full-restart`](../../../docs/project/replica-physical-20261222.json) · [`workshop/journal-prepared-while-quorum-unavailable`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/journal-key-only-after-restart`](../../../docs/project/architecture/workshop-journal-physical-20261222.json)
 
 ### WRP-Replication
 
@@ -205,7 +207,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-node/src/lib.rs`](../../../crates/wrp-node/src/lib.rs) · [`crates/wrp-node/src/replicated_world.rs`](../../../crates/wrp-node/src/replicated_world.rs) · [`crates/wrp-replication/src/application.rs`](../../../crates/wrp-replication/src/application.rs) · [`crates/wrp-node/src/replica_runtime.rs`](../../../crates/wrp-node/src/replica_runtime.rs)
 
-对应三机记录　[`world/physical-quorum-write`](../../../docs/project/replica-physical-20261222.json) · [`asset/issuer-quorum-confirmed`](../../../docs/project/replica-physical-20261222.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`social/direct-accepted`](../../../docs/project/replica-physical-20261222.json) · [`workshop/replacement-has-quorum`](../../../docs/project/architecture/workshop-physical-20261222.json) · [`workshop/minority-read-fenced`](../../../docs/project/architecture/workshop-physical-20261222.json)
+对应三机记录　[`world/physical-quorum-write`](../../../docs/project/replica-physical-20261222.json) · [`asset/issuer-quorum-confirmed`](../../../docs/project/replica-physical-20261222.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`social/direct-accepted`](../../../docs/project/replica-physical-20261222.json) · [`workshop/replacement-has-quorum`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/minority-read-fenced`](../../../docs/project/architecture/workshop-journal-physical-20261222.json)
 
 对应工坊两机记录　[`replacement-has-quorum`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`minority-read-fenced`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`minority-write-fenced`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
@@ -267,7 +269,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-world/src/lib.rs`](../../../crates/wrp-world/src/lib.rs) · [`crates/wrp-replication/src/alpine.rs`](../../../crates/wrp-replication/src/alpine.rs) · [`crates/wrp-replication/src/workshop.rs`](../../../crates/wrp-replication/src/workshop.rs) · [`crates/wrp-node/src/workshop.rs`](../../../crates/wrp-node/src/workshop.rs)
 
-对应三机记录　[`world/conserved-resource`](../../../docs/project/replica-physical-20261222.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`workshop/one-material-one-event`](../../../docs/project/architecture/workshop-physical-20261222.json) · [`workshop/replay-never-reissues-item`](../../../docs/project/architecture/workshop-physical-20261222.json)
+对应三机记录　[`world/conserved-resource`](../../../docs/project/replica-physical-20261222.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`workshop/one-material-one-event`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/replay-never-reissues-item`](../../../docs/project/architecture/workshop-journal-physical-20261222.json)
 
 对应工坊两机记录　[`one-material-one-event`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`used-blank-not-reissued`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`replay-never-reissues-item`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
@@ -349,6 +351,8 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-node/src/world_client.rs`](../../../crates/wrp-node/src/world_client.rs) · [`crates/wrp-node/src/account_client.rs`](../../../crates/wrp-node/src/account_client.rs) · [`crates/wrp-node/src/social_client.rs`](../../../crates/wrp-node/src/social_client.rs) · [`crates/wrp-node/src/pinned_group.rs`](../../../crates/wrp-node/src/pinned_group.rs) · [`crates/wrp-node/src/workshop_client.rs`](../../../crates/wrp-node/src/workshop_client.rs) · [`crates/wrp-node/src/workshop_client/journal.rs`](../../../crates/wrp-node/src/workshop_client/journal.rs)
 
+对应三机记录　[`workshop/journal-key-only-after-leader-loss`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/journal-cached-result-cannot-bypass-revocation`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/journal-repeat-submission-queries-only`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/journal-explicit-resend-of-unconfirmed-original`](../../../docs/project/architecture/workshop-journal-physical-20261222.json)
+
 对应工坊两机记录　[`no-misattributed-receipt`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`discarded-receipt-recovered-after-restart`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
 ### WRP-Ops
@@ -381,6 +385,6 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`experiments/wrp-link/src/main.rs`](../../../experiments/wrp-link/src/main.rs) · [`crates/wrp-node/src/bin/wrp-pelagos.rs`](../../../crates/wrp-node/src/bin/wrp-pelagos.rs) · [`crates/wrp-replication/examples/workshop.rs`](../../../crates/wrp-replication/examples/workshop.rs) · [`crates/wrp-node/src/bin/wrp-workshop-client.rs`](../../../crates/wrp-node/src/bin/wrp-workshop-client.rs)
 
-对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`world/retained-original-key-replay`](../../../docs/project/replica-physical-20261222.json) · [`workshop/discarded-receipt-recovered-after-restart`](../../../docs/project/architecture/workshop-physical-20261222.json) · [`workshop/event-cursor-recovery`](../../../docs/project/architecture/workshop-physical-20261222.json)
+对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`world/retained-original-key-replay`](../../../docs/project/replica-physical-20261222.json) · [`workshop/discarded-receipt-recovered-after-restart`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/event-cursor-recovery`](../../../docs/project/architecture/workshop-journal-physical-20261222.json)
 
 对应工坊两机记录　[`controller-can-reconcile`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`retained-controller-receipt`](../../../docs/project/architecture/workshop-pair-20261222.json)

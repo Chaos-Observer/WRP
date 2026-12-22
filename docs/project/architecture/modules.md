@@ -23,7 +23,7 @@
 - `wrp-store`、`wrp-world-store`、`wrp-social-store` 保存各自的单机状态。`wrp-replication` 的 [Application](../../../crates/wrp-replication/src/application.rs) 让同一套复制和快照设施承载不同应用，使用独立的 [ApplicationStore](../../../crates/wrp-replication/src/store.rs)。
 - `wrp-node` 组合配置、服务、客户端、伴随适配和发现。当前多个二进制分别启动。独立的 `experiments/wrp-link` 工作区复用核心与世界规则，网络与发布节奏各自独立。
 
-[工坊三机试验](workshop-physical-20261222.json)走原生入口，Windows、Linux ARM64 与 Linux x64 各一席。34 项检查覆盖额度、物件、原键、事件、撤销、切主和重启。另有[两机试验](workshop-pair-20261222.json)复验同类场景，两席共用 Linux 主机，失去该主机会丧失多数派。这两份记录与四个服务原有的 94 项三机检查分别统计。
+[工坊三机试验](workshop-journal-physical-20261222.json)走原生入口，Windows、Linux ARM64 与 Linux x64 各一席。44 项检查覆盖额度、物件、原键、事件、撤销、切主和重启，其中十项针对持久客户端。客户端均在 Windows 上。另有[两机试验](workshop-pair-20261222.json)复验同类场景，两席共用 Linux 主机，失去该主机会丧失多数派。这两份记录与四个服务原有的 94 项三机检查分别统计。
 
 ## 2. 哪些模块要拆，哪些要一起运行
 

@@ -12,7 +12,7 @@ WRP 的目标是让世界、资产、创作、社交、消息和 AI 服务由参
 
 [代理共享预算](docs/project/architecture/shared-agent.md)将同一根委托下的任务、代理、执行额度和回执放在同一决定位置校验。该候选应用保留旧版任务剖面，适合开发者复验，不直接运行模型或外部工具。
 
-[协作工坊](docs/project/architecture/workshop.md)是开发分支上的 Rust 集成示例。两个合成代理争用同一份用户委托，制作同时检查材料、共享额度、唯一物品、回执和事件。可运行 `cargo run --locked -p wrp-replication --example workshop` 离线复验。[原生工坊服务](docs/project/architecture/workshop-service.md)在[三台独立物理机](docs/project/architecture/workshop-physical-20261222.json)和[两台物理机共用三个投票进程](docs/project/architecture/workshop-pair-20261222.json)两种部署下各通过 34 项检查。[原生客户端的可选日志](docs/project/architecture/client-journal.md)允许按原键恢复操作并同步制作事件。需要固定登记，仅供受控试验，未收入 Link alpha.2 下载包。
+[协作工坊](docs/project/architecture/workshop.md)是开发分支上的 Rust 集成示例。两个合成代理争用同一份用户委托，制作同时检查材料、共享额度、唯一物品、回执和事件。可运行 `cargo run --locked -p wrp-replication --example workshop` 离线复验。[原生工坊服务](docs/project/architecture/workshop-service.md)最新[三机试验](docs/project/architecture/workshop-journal-physical-20261222.json)通过 44 项检查，包含原有 34 项和 10 项操作恢复与同步检查。另保留[两机三进程记录](docs/project/architecture/workshop-pair-20261222.json)。[原生客户端的可选日志](docs/project/architecture/client-journal.md)允许按原键恢复操作并同步制作事件。需要固定登记，仅供受控试验，未收入 Link alpha.2 下载包。
 
 ## 免网络配置的双人和三机试用
 

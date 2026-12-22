@@ -20,7 +20,8 @@ RELEASE = "specs/release/v1-design-plan.json"
 REPLICAS = "docs/project/replica-physical-20261222.json"
 LINK = "experiments/wrp-link/three-host-alpha2.json"
 PAIR = "docs/project/architecture/workshop-pair-20261222.json"
-WORKSHOP = "docs/project/architecture/workshop-physical-20261222.json"
+WORKSHOP = "docs/project/architecture/workshop-journal-physical-20261222.json"
+EARLIER_WORKSHOP = "docs/project/architecture/workshop-physical-20261222.json"
 LAYERS = ("基础", "决定与恢复", "资源与计算", "应用", "接入与演进")
 ORIGINAL = {
     "Connection": "Link/WRP-Connection", "Identity": "ID", "Compute": "Calc",
@@ -101,7 +102,11 @@ def historical_checks():
     for run in link["runs"]:
         if run["fresh_process_replays"] == 3 and run["recovery_source"] == "second":
             checks.add("link/" + run["mode"])
-    checks.update("workshop/" + case for case in physical_workshop_checks(load(WORKSHOP)))
+    earlier = physical_workshop_checks(load(EARLIER_WORKSHOP))
+    current = physical_workshop_checks(load(WORKSHOP))
+    require(earlier < current and all(name.startswith("journal-") for name in current - earlier),
+            "journal trial must rerun the previous workshop checks")
+    checks.update("workshop/" + case for case in current)
     return checks
 
 
