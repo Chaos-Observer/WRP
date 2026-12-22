@@ -120,9 +120,19 @@ async fn run() {
         .initialize(nodes[0].2.clone())
         .await
         .unwrap();
-    let index = loop {
-        if let Some(i) = nodes.iter().position(|(h, _, _, _)| h.raft.is_leader()) {
-            break i;
+    // The role can change before the first quorum acknowledgement. Confirm
+    // readiness before submitting the non-idempotent bootstrap exactly once.
+    let index = 'election: loop {
+        for (i, (host, _, _, _)) in nodes.iter().enumerate() {
+            if host.raft.is_leader()
+                && host
+                    .raft
+                    .ensure_linearizable(openraft::raft::ReadPolicy::ReadIndex)
+                    .await
+                    .is_ok()
+            {
+                break 'election i;
+            }
         }
         sleep(Duration::from_millis(40)).await;
     };

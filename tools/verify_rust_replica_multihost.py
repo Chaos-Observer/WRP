@@ -65,6 +65,40 @@ def remote_port(remote):
     return int(raw.strip())
 
 
+def binary_hashes(binaries):
+    return {path.name: digest(path.read_bytes()) for pair in binaries.values() for path in pair}
+
+
+def install_replicas(remote, root, binaries):
+    """Install only selected Linux voters in the existing per-run private directory."""
+    arch = remote.record['architecture']
+    if arch not in ('aarch64', 'x86_64'):
+        raise RuntimeError('unsupported remote architecture')
+    target = arch + '-unknown-linux-musl'
+    source = root / target / 'debug'
+    destination = remote.directory + '/target/debug'
+    code, _ = remote.command('mkdir -p ' + shlex.quote(destination))
+    if code:
+        raise RuntimeError('cannot create remote binary directory')
+    hashes = {}
+    for service in binaries:
+        name = f'wrp-{service}-replica'
+        data = (source / name).read_bytes()
+        machine = 183 if arch == 'aarch64' else 62
+        if len(data) < 64 or data[:6] != b'\x7fELF\x02\x01' or int.from_bytes(data[18:20], 'little') != machine:
+            raise RuntimeError('wrong ELF architecture: ' + name)
+        remote.put('target/debug/' + name, data, private=True)
+        path = destination + '/' + name
+        expected = digest(data)
+        code, raw = remote.command('sha256sum -- ' + shlex.quote(path))
+        if code or raw.split(maxsplit=1)[:1] != [expected.encode('ascii')]:
+            raise RuntimeError('replica upload mismatch: ' + name)
+        remote.sftp.chmod(path, 0o700)
+        hashes[name] = expected
+    return {'target': target, 'verified_sha256': hashes, 'ssh_pin_matches_prior_evidence': True,
+            'trust_limit': 'Original first-use SSH pins were not independently confirmed out of band.'}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', required=True, type=Path)
@@ -74,6 +108,8 @@ def main():
     parser.add_argument('--include-social', action='store_true', help='Also run an independent social cluster with sibling binaries')
     parser.add_argument('--include-alpine', action='store_true', help='Exercise the cooperative survey group')
     parser.add_argument('--include-assets', action='store_true', help='Exercise authenticated asset ownership and retained balances')
+    parser.add_argument('--prebuilt-root', type=Path,
+                        help='Use local <arch>-unknown-linux-musl/debug voters. Skips all remote builds and workspace tests.')
     args = parser.parse_args()
     suffix = args.replica_binary.suffix
     binaries = {'world': (args.replica_binary, args.client_binary)}
@@ -100,7 +136,8 @@ def main():
               'source_before': before, 'archive_sha256': digest(archive), 'passed': False,
               'scope': 'Three trusted physical voters across Windows, Linux ARM64 and Linux x86_64. Private IPv4 QUIC with mutual TLS and certificate pins. No public IPv6, independent operator, malicious voter, browser or release acceptance.',
               'checks': [], 'remote_builds': [], 'cleanup': [],
-              'local_binaries': {p.name: digest(p.read_bytes()) for pair in binaries.values() for p in pair}}
+              'execution_mode': 'prebuilt-no-remote-tests' if args.prebuilt_root else 'remote-workspace',
+              'local_binaries': binary_hashes(binaries)}
     remotes, processes = [], {}
     policy_ids = {}
     local_temp = None
@@ -113,26 +150,42 @@ def main():
             remotes.append(remote)
             remote.setup(archive)
         credentials.clear()
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            results = [pool.submit(remote.check) for remote in remotes]
-            for remote, future in zip(remotes, results):
-                code, raw = future.result()
-                name = 'rust-' + remote.record['architecture'] + '.log'
+        if args.prebuilt_root:
+            report['remote_prebuilt'] = [
+                install_replicas(remote, args.prebuilt_root, binaries) for remote in remotes
+            ]
+        else:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = [pool.submit(remote.check) for remote in remotes]
+                for remote, future in zip(remotes, results):
+                    code, raw = future.result()
+                    name = 'rust-' + remote.record['architecture'] + '.log'
+                    (out / name).write_bytes(raw)
+                    report['remote_builds'].append({'architecture': remote.record['architecture'], 'exit_code': code,
+                        'log_file': name, 'log_sha256': digest(raw), 'ssh_pin_matches_prior_evidence': True,
+                        'trust_limit': 'Original first-use SSH pins were not independently confirmed out of band.'})
+            if any(item['exit_code'] for item in report['remote_builds']):
+                raise RuntimeError('remote workspace test failed')
+            # Reuse executable artifacts produced by integration tests. Building
+            # a second profile can exhaust a small voter's disk unnecessarily.
+            names = ['wrp-' + service + '-replica' for service in binaries]
+            ready = ' && '.join('test -x target/debug/' + name for name in names)
+            flags = ' '.join('--bin ' + name for name in names)
+            for remote in remotes:
+                command = (
+                    'cd ' + shlex.quote(remote.directory)
+                    + ' && export PATH="$HOME/.cargo/bin:$PATH" CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0'
+                    + ' && { ' + ready + ' || timeout 600 cargo build -p wrp-node --locked ' + flags + '; }'
+                    + ' && sha256sum ' + ' '.join('target/debug/' + name for name in names)
+                )
+                code, raw = remote.command(command, deadline=650)
+                name = 'bins-' + remote.record['architecture'] + '.log'
                 (out / name).write_bytes(raw)
-                report['remote_builds'].append({'architecture': remote.record['architecture'], 'exit_code': code,
-                    'log_file': name, 'log_sha256': digest(raw), 'ssh_pin_matches_prior_evidence': True,
-                    'trust_limit': 'Original first-use SSH pins were not independently confirmed out of band.'})
-        if any(item['exit_code'] for item in report['remote_builds']):
-            raise RuntimeError('remote workspace test failed')
-        # Cargo test builds binary test targets, but not necessarily standalone
-        # executable paths. Build only the actual two operator entry points.
-        for remote in remotes:
-            code, raw = remote.command('cd ' + shlex.quote(remote.directory) + ' && export PATH="$HOME/.cargo/bin:$PATH" CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 && timeout 600 cargo build -p wrp-node --bin wrp-world-replica --bin wrp-world-client --bin wrp-social-replica --bin wrp-social-client --bin wrp-alpine-replica --bin wrp-alpine-client --bin wrp-asset-replica --bin wrp-asset-client --locked', deadline=650)
-            name = 'bins-' + remote.record['architecture'] + '.log'
-            (out / name).write_bytes(raw)
-            report['remote_builds'].append({'architecture': remote.record['architecture'], 'exit_code': code, 'log_file': name, 'log_sha256': digest(raw)})
-            if code:
-                raise RuntimeError('remote operator binaries failed')
+                report['remote_builds'].append({'architecture': remote.record['architecture'], 'exit_code': code, 'log_file': name, 'log_sha256': digest(raw)})
+                if code:
+                    raise RuntimeError('remote operator binaries failed')
+        if binary_hashes(binaries) != report['local_binaries']:
+            raise RuntimeError('local binaries changed during preparation')
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
             probe.connect((records[0]['address'], 22))
             local_address = probe.getsockname()[0]
@@ -519,6 +572,8 @@ def main():
 
             for p in processes.values(): p.stop()
             processes.clear()
+        if binary_hashes(binaries) != report['local_binaries']:
+            raise RuntimeError('local binaries changed during verification')
         report['passed']=True
     except Exception as error:
         report['error']=type(error).__name__+' '+str(error)
