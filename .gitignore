@@ -25,3 +25,4 @@ __pycache__/
 orbit.json
 /deploy/
 wrp-survey-*/
+wrp-diagnostics-*.json

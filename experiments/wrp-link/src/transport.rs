@@ -6,6 +6,7 @@ use iroh::{
     endpoint::{Connection, presets},
 };
 use iroh_mdns_address_lookup::MdnsAddressLookup;
+use sha2::{Digest, Sha256};
 use std::time::Duration;
 use tokio::time::timeout;
 
@@ -21,6 +22,62 @@ const RELAYS: [&str; 4] = [
     "https://euc1-1.relay.n0.iroh.link./",
     "https://aps1-1.relay.n0.iroh.link./",
 ];
+
+const CUSTOM_PREFIX: &str = "wrp2-";
+
+// Operator-provisioned, never derived from a ticket, working directory or
+// discovery response. An explicit profile replaces the default relay set.
+fn configured_relays() -> Result<RelayMode> {
+    match std::env::var("WRP_LINK_RELAYS") {
+        Err(std::env::VarError::NotPresent) => Ok(RelayMode::Default),
+        Err(_) => Err("中继配置编码无效".into()),
+        Ok(value) => relay_profile(&value),
+    }
+}
+
+fn valid_relay_domain(host: &str) -> bool {
+    let Some(domain) = host.strip_suffix('.') else {
+        return false;
+    };
+    domain.len() <= 253
+        && domain.contains('.')
+        && domain.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
+}
+
+fn relay_profile(value: &str) -> Result<RelayMode> {
+    let mut urls = Vec::new();
+    for entry in value.split(',') {
+        if urls.len() >= 8 || entry.len() > 256 || !entry.is_ascii() {
+            return Err("中继配置超出预算".into());
+        }
+        let url: RelayUrl = entry.parse().map_err(|_| "中继配置格式错误")?;
+        if url.scheme() != "https"
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || url.path() != "/"
+            || url.as_str() != entry
+            || url.domain().is_none_or(|host| !valid_relay_domain(host))
+            || urls.contains(&url)
+        {
+            return Err("需要不重复的规范 HTTPS 中继域名".into());
+        }
+        urls.push(url);
+    }
+    Ok(RelayMode::custom(urls))
+}
+
+fn locator(url: &RelayUrl) -> [u8; 32] {
+    Sha256::digest(url.as_str().as_bytes()).into()
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -45,10 +102,12 @@ pub async fn bind(mode: Mode, protocol: Option<&[u8]>) -> Result<Endpoint> {
     }
     match mode {
         Mode::Auto => {
-            builder = builder.relay_mode(RelayMode::Default);
+            builder = builder.relay_mode(configured_relays()?);
         }
         Mode::RelayTest => {
-            builder = builder.clear_ip_transports().relay_mode(RelayMode::Default);
+            builder = builder
+                .clear_ip_transports()
+                .relay_mode(configured_relays()?);
         }
         Mode::LocalTest => {
             builder = builder.clear_ip_transports().bind_addr("127.0.0.1:0")?;
@@ -83,9 +142,9 @@ impl Invite {
             if let Some(url) = ep.addr().relay_urls().next() {
                 addr = addr.with_relay_url(url.clone());
             } else if mode == Mode::RelayTest {
-                return Err("公共中继不可达，未建立中继连接".into());
+                return Err("预置中继不可达，未建立中继连接".into());
             } else {
-                eprintln!("公共中继暂不可达。本次邀请码仅能尝试局域网发现。");
+                eprintln!("预置中继暂不可达。本次邀请码仅能尝试局域网发现。");
             }
         }
         Ok(Self {
@@ -100,10 +159,12 @@ impl Invite {
         let code = match self.addr.relay_urls().next() {
             None => 0,
             Some(url) => {
-                1 + RELAYS
-                    .iter()
-                    .position(|s| s.parse::<RelayUrl>().is_ok_and(|v| &v == url))
-                    .ok_or("未知中继，无法生成邀请")? as u8
+                if let Some(i) = RELAYS.iter().position(|s| *s == url.as_str()) {
+                    1 + i as u8
+                } else {
+                    data.extend(locator(url));
+                    return Ok(format!("{CUSTOM_PREFIX}{}", URL_SAFE_NO_PAD.encode(data)));
+                }
             }
         };
         data.push(code);
@@ -111,6 +172,28 @@ impl Invite {
     }
 
     pub fn decode(text: &str) -> Result<Self> {
+        Self::decode_with(text, &configured_relays()?)
+    }
+
+    fn decode_with(text: &str, profile: &RelayMode) -> Result<Self> {
+        let allowed = profile.relay_map();
+        if let Some(raw) = text.strip_prefix(CUSTOM_PREFIX) {
+            let mut data = [0u8; 80];
+            if raw.len() != 107 || URL_SAFE_NO_PAD.decode_slice(raw, &mut data)? != data.len() {
+                return Err("邀请码格式错误".into());
+            }
+            // A digest is a selector, never an instruction to dial a new URL.
+            let relay = allowed
+                .urls::<Vec<_>>()
+                .into_iter()
+                .find(|url| locator(url) == data[48..])
+                .ok_or("本机未启用邀请指定的中继")?;
+            let id = EndpointId::from_bytes(data[..32].try_into()?)?;
+            return Ok(Self {
+                addr: EndpointAddr::new(id).with_relay_url(relay),
+                token: data[32..48].try_into()?,
+            });
+        }
         let raw = text
             .strip_prefix(PREFIX)
             .filter(|s| s.len() == 66)
@@ -125,7 +208,7 @@ impl Invite {
                 .get(data[48] as usize - 1)
                 .ok_or("未知中继编号")?
                 .parse()?;
-            if !RelayMode::Default.relay_map().contains(&relay) {
+            if !allowed.contains(&relay) {
                 return Err("未启用该中继".into());
             }
             addr = addr.with_relay_url(relay);
@@ -201,7 +284,7 @@ mod tests {
                 token: [7; 16],
             };
             let encoded = original.encode().unwrap();
-            let decoded = Invite::decode(&encoded).unwrap();
+            let decoded = Invite::decode_with(&encoded, &RelayMode::Default).unwrap();
             assert_eq!(decoded.addr.id, id);
             assert_eq!(decoded.token, original.token);
             assert_eq!(decoded.addr.ip_addrs().count(), 0);
@@ -212,6 +295,67 @@ mod tests {
             raw[48] = 255;
             assert!(Invite::decode(&format!("{PREFIX}{}", URL_SAFE_NO_PAD.encode(raw))).is_err());
         }
+    }
+
+    #[test]
+    fn private_profiles_are_order_independent_and_do_not_extend_trust() {
+        let a = "https://one.example./";
+        let b = "https://two.example./";
+        let original = Invite {
+            addr: EndpointAddr::new(iroh::SecretKey::generate().public())
+                .with_relay_url(a.parse().unwrap()),
+            token: [42; 16],
+        };
+        let ticket = original.encode().unwrap();
+        assert!(ticket.starts_with(CUSTOM_PREFIX));
+        for set in [format!("{a},{b}"), format!("{b},{a}"), a.into()] {
+            let decoded = Invite::decode_with(&ticket, &relay_profile(&set).unwrap()).unwrap();
+            assert_eq!(decoded.addr, original.addr);
+            assert_eq!(decoded.token, original.token);
+        }
+        let only_b = relay_profile(b).unwrap();
+        assert!(Invite::decode_with(&ticket, &only_b).is_err());
+        assert!(Invite::decode_with(&ticket, &RelayMode::Default).is_err());
+        let legacy = Invite {
+            addr: EndpointAddr::new(original.addr.id).with_relay_url(RELAYS[0].parse().unwrap()),
+            token: original.token,
+        }
+        .encode()
+        .unwrap();
+        assert!(Invite::decode_with(&legacy, &only_b).is_err());
+        let only_a = relay_profile(a).unwrap();
+        assert!(Invite::decode_with(&(ticket.clone() + "A"), &only_a).is_err());
+        let mut data = URL_SAFE_NO_PAD
+            .decode(&ticket[CUSTOM_PREFIX.len()..])
+            .unwrap();
+        data[79] ^= 1;
+        let changed = format!("{CUSTOM_PREFIX}{}", URL_SAFE_NO_PAD.encode(data));
+        assert!(Invite::decode_with(&changed, &only_a).is_err());
+    }
+
+    #[test]
+    fn malformed_profiles_never_fall_back_to_public_relays() {
+        for value in [
+            "",
+            "http://one.example./",
+            "https://127.0.0.1/",
+            "https://a@one.example./",
+            "https://./",
+            "https://-one.example./",
+            "https://localhost./",
+            "https://one.example./?a",
+            "https://one.example./#a",
+            "https://one.example./path",
+            "https://one.example./,https://one.example./",
+            "https://one.example./,",
+            "https://one.example/",
+        ] {
+            assert!(relay_profile(value).is_err());
+        }
+        let many = (0..9)
+            .map(|i| format!("https://r{i}.example./"))
+            .collect::<Vec<_>>();
+        assert!(relay_profile(&many.join(",")).is_err());
     }
 
     #[tokio::test]

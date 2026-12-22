@@ -1,3 +1,4 @@
+mod diagnostics;
 mod room;
 mod survey;
 mod transport;
@@ -167,6 +168,7 @@ async fn run() -> Result<()> {
         return survey::run(first.as_deref().unwrap(), args.collect()).await;
     }
     let mode = match first.as_deref() {
+        Some("--diagnose") => return diagnostics::run().await,
         Some("--check-local") => return check(Mode::LocalTest).await,
         Some("--check-relay") => return check(Mode::RelayTest).await,
         Some("--check-auto") => return check(Mode::Auto).await,
@@ -178,7 +180,7 @@ async fn run() -> Result<()> {
         println!("诊断模式：仅走中继，禁用局域网发现与 IP 直连。");
     }
     println!(
-        "WRP  ·  Helios 双人试用\n使用临时身份和 n0 公共中继。自动模式还启用局域网发现与 IP 直连，参与者可能看到彼此 IP。\n按回车创建世界，或粘贴好友的邀请码加入。Q 退出。"
+        "WRP  ·  Helios 双人试用\n使用临时身份和预置中继（默认为 n0 公共中继）。自动模式还启用局域网发现与 IP 直连，参与者可能看到彼此 IP。\n按回车创建世界，或粘贴好友的邀请码加入。Q 退出。"
     );
     let line = input()?;
     if line.eq_ignore_ascii_case("q") {
