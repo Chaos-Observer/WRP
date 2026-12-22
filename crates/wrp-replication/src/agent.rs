@@ -8,6 +8,8 @@ use wrp_core::{
     IdentityId, OperationId,
 };
 
+pub mod shared;
+
 pub const MAX_AGENT_STATE_BYTES: usize = 384 * 1024;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
 pub struct Agents;

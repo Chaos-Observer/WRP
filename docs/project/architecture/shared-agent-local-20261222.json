@@ -1,0 +1,34 @@
+{
+  "schema": "wrp-local-shared-agent-checks/1",
+  "scope": "Windows x64. One physical host, local IPv6 QUIC voters, separate SQLite files. No live model, external tool, public service or physical peer.",
+  "passed": true,
+  "application": "wrp-agent-shared-application/1",
+  "toolchain": "rustc 1.89.0 (29483883e 2025-08-04)",
+  "workspace_passed": 303,
+  "shared_agent_checks": [
+    "aggregate_matches_all_two_task_costs_including_integer_boundaries",
+    "approval_cannot_be_substituted_or_created_by_an_agent",
+    "approving_a_call_does_not_spend_or_survive_parent_revocation",
+    "invalid_scopes_principals_times_and_costs_change_nothing",
+    "quorum_orders_two_authorized_calls_for_one_remaining_budget",
+    "restores_exact_budget_and_pending_tool_without_importing_legacy_history",
+    "revocation_orders_authorization_and_late_receipts_do_not_resume_stopped_tasks",
+    "saturated_history_preserves_revocation_and_multiple_pending_receipts",
+    "shared_budget_and_count_do_not_multiply_by_tasks_or_agents",
+    "unconfirmed_tool_work_stays_charged_and_only_the_executor_can_resolve"
+  ],
+  "input_sha256_lf": {
+    "Cargo.lock": "e56b83b4045fc3b5409e1b8491644e530d915a427506a3bb5de0c6a3ae8435d8",
+    "crates/wrp-replication/src/foundation_cluster_tests.rs": "d2b66426a4d6006fca659ebd6abbc3704d3d7bed881ecb988b9b5e687075de8c",
+    "crates/wrp-core/src/agent/shared.rs": "e090606d76ee98876f6fb90f9b418597a13a851103e55c7d645240c755622a4a",
+    "crates/wrp-core/src/agent/shared/tests.rs": "e8263b388d60f5ebc5e83eee8c17767e21dc260bd90ecc2f42b3469209162312",
+    "crates/wrp-replication/src/agent/shared.rs": "ee0e0645d66d590de2546c170ed169001e3b39cd15846f7884b22bc0cd2786f2",
+    "crates/wrp-replication/src/agent/shared/tests.rs": "c71292743976bced0be8b5097c1513b145f2e370bd57098965dddb612dc07775"
+  },
+  "test_log_sha256": "b4c9acdaabc2f64b1d1cde29c3e0509758a6aa3797e08713de329a14c22f9240",
+  "commands": [
+    "cargo +1.89.0 fmt --all -- --check",
+    "cargo +1.89.0 clippy --locked --workspace --all-targets -- -D warnings",
+    "cargo +1.89.0 test --locked --workspace"
+  ]
+}

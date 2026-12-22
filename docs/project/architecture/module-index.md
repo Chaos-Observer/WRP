@@ -147,11 +147,11 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 有序核验用途、域、设备代次、共享预算与撤销。预检查不消费额度。
 
-**当前边界**　工坊两机验证了同一委托的并发消费、撤销及重启。通用代理旧剖面的预算仍按任务保存。
+**当前边界**　工坊两机验证了同一委托的并发消费、撤销及重启。通用代理新增独立共享预算规约，仍未接跨服务授权。
 
 **下一项验收**　跨应用关联委托根、批准用途和可用额度。取消、超时和恢复不能产生第二次工具执行。
 
-[`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-core/src/agent.rs`](../../../crates/wrp-core/src/agent.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs) · [`crates/wrp-node/tests/workshop_cli.rs`](../../../crates/wrp-node/tests/workshop_cli.rs)
+[`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-core/src/agent.rs`](../../../crates/wrp-core/src/agent.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs) · [`crates/wrp-node/tests/workshop_cli.rs`](../../../crates/wrp-node/tests/workshop_cli.rs) · [`crates/wrp-core/src/agent/shared.rs`](../../../crates/wrp-core/src/agent/shared.rs)
 
 对应工坊两机记录　[`one-shared-grant`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`concurrent-agents-one-winner`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`revoked-agent-cannot-replay`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`retained-shared-grant-exhaustion`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
@@ -295,11 +295,11 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 受托主体对目标域提出意图，记录调用序号、预算、结果和撤销。模型不直接写权威状态。
 
-**当前边界**　有任务生命周期与未知结果恢复。工坊单独验证双代理竞争共享次数，尚无通用工具沙箱和常驻执行器。
+**当前边界**　新增按根委托共享的任务状态，已做本机并发、逐笔批准、撤权和快照恢复。两机只验证工坊固定动作。尚无通用沙箱。
 
-**下一项验收**　父授权撤销阻断后续子任务，未知外部效果仅凭原回执解决，高风险动作绑定明确批准。
+**下一项验收**　在真实账户与受限执行器之间绑定目标域、费率和原调用回执。未知结果仅按原键补查，高风险动作由人确认。
 
-[`crates/wrp-core/src/agent.rs`](../../../crates/wrp-core/src/agent.rs) · [`crates/wrp-replication/src/agent.rs`](../../../crates/wrp-replication/src/agent.rs) · [`crates/wrp-replication/src/workshop/tests.rs`](../../../crates/wrp-replication/src/workshop/tests.rs)
+[`crates/wrp-core/src/agent.rs`](../../../crates/wrp-core/src/agent.rs) · [`crates/wrp-replication/src/agent.rs`](../../../crates/wrp-replication/src/agent.rs) · [`crates/wrp-replication/src/workshop/tests.rs`](../../../crates/wrp-replication/src/workshop/tests.rs) · [`crates/wrp-core/src/agent/shared.rs`](../../../crates/wrp-core/src/agent/shared.rs) · [`crates/wrp-replication/src/agent/shared.rs`](../../../crates/wrp-replication/src/agent/shared.rs)
 
 对应工坊两机记录　[`concurrent-agents-one-winner`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`revoked-agent-receipt-hidden`](../../../docs/project/architecture/workshop-pair-20261222.json)
 

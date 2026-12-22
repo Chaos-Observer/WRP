@@ -9,6 +9,8 @@ use crate::{account::AccountId, IdentityId, OperationId, MAX_OPERATION_ID_BYTES}
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod shared;
+
 pub const MAX_AGENT_CAPABILITIES: usize = 64;
 pub const MAX_TASKS: usize = 65_536;
 pub const MAX_TOOL_CALLS_PER_TASK: usize = 4_096;
