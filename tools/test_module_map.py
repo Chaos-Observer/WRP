@@ -82,6 +82,23 @@ class ModuleMap(TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 review.validate(self.data)
 
+    def test_downstream_counts_distinct_work_independent_of_order(self):
+        items = [{"id": name, "depends_on": parents} for name, parents in
+                 [("end", ["left", "right"]), ("left", ["start"]), ("start", []),
+                  ("right", ["start"]), ("independent", [])]]
+        expected = {"start": {"left", "right", "end"}, "left": {"end"}, "right": {"end"},
+                    "end": set(), "independent": set()}
+        self.assertEqual(review.downstream_work(items), expected)
+        self.assertEqual(review.downstream_work(list(reversed(items))), expected)
+
+    def test_downstream_rejects_bad_edges_and_duplicate_work(self):
+        root = {"id": "root", "depends_on": []}
+        for invalid in [root, {"id": "child", "depends_on": ["other"]},
+                        {"id": "child", "depends_on": ["root", "root"]},
+                        {"id": "child", "depends_on": ["child"]}]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                review.downstream_work([root, invalid])
+
     def test_duplicate_json_fields_fail(self):
         with self.assertRaises(ValueError):
             review.unique_object([('id', 'A'), ('id', 'B')])

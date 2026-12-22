@@ -59,6 +59,40 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 | 补充 | [WRP-Evolution](#wrp-evolution) | 分散实现 | Protocol, Domain, Store | C01 C16 I01 I06 I16 | R35 R36 R39 EVOL-001 |
 | WRP-Examples | [WRP-Examples](#wrp-examples) | 部分三机 | Runtime, SDK | C09 C10 C11 C13 C14 I08 I10 I12 I13 I14 | R32 |
 
+## 发布依赖与验证范围
+
+按[发布清单](../../../specs/release/v1-design-plan.json)第 4 版的依赖去重计算。统一账户影响 14 项后续工作，严格写入影响 14 项。两者共有 10 项，合计影响 18 个不同事项。数量不含自身，也不代表必须串行开发或已通过验收。
+
+每行列出直接前置项与所有直接、间接下游。试验状态沿用原清单。verified_scoped 表示已在限定范围内验证，candidate 表示仍待验证，blocked_external 表示缺少外部条件。REL-001 只跟踪发行工件，不包含所有产品验收。
+
+| 工作 | 牵头模块 | 试验状态 | 直接前置 | 下游数 | 下游工作 |
+|---|---|---|---|---:|---|
+| SYS-001 | [Domain](#wrp-domain) | verified_scoped | 无 | 24 | AI-001, ASSET-001, ASSET-002, AUTH-001, AUTH-002, CONTENT-001, EVOL-001, IM-001, NET-001, NET-002, NET-003, OPS-001, REL-001, SEC-001, SOCIAL-001, STORE-001, TRANSFER-001, TWIN-001, WIRE-001, WORLD-001, WORLD-002, WORLD-003, WRITE-001, WRITE-002 |
+| WIRE-001 | [Protocol](#wrp-protocol) | verified_scoped | SYS-001 | 23 | AI-001, ASSET-001, ASSET-002, AUTH-001, AUTH-002, CONTENT-001, EVOL-001, IM-001, NET-001, NET-002, NET-003, OPS-001, REL-001, SEC-001, SOCIAL-001, STORE-001, TRANSFER-001, TWIN-001, WORLD-001, WORLD-002, WORLD-003, WRITE-001, WRITE-002 |
+| AUTH-001 | [Identity](#wrp-identity) | verified_scoped | WIRE-001 | 14 | AI-001, ASSET-001, ASSET-002, AUTH-002, IM-001, NET-002, REL-001, SEC-001, SOCIAL-001, TRANSFER-001, TWIN-001, WORLD-001, WORLD-002, WORLD-003 |
+| AUTH-002 | [Authorization](#wrp-authorization) | verified_scoped | AUTH-001, WIRE-001 | 2 | AI-001, TWIN-001 |
+| WRITE-001 | [State](#wrp-state) | verified_scoped | WIRE-001 | 14 | AI-001, ASSET-001, ASSET-002, EVOL-001, OPS-001, REL-001, SEC-001, STORE-001, TRANSFER-001, TWIN-001, WORLD-001, WORLD-002, WORLD-003, WRITE-002 |
+| WRITE-002 | [Replication](#wrp-replication) | candidate | WRITE-001 | 0 | 无 |
+| STORE-001 | [Store](#wrp-store) | verified_scoped | WRITE-001 | 3 | EVOL-001, OPS-001, REL-001 |
+| NET-001 | [Connection](#wrp-connection) | blocked_external | WIRE-001 | 4 | NET-002, NET-003, REL-001, SEC-001 |
+| NET-002 | [Connection](#wrp-connection) | candidate | NET-001, AUTH-001 | 0 | 无 |
+| NET-003 | [Connection](#wrp-connection) | candidate | NET-001 | 0 | 无 |
+| ASSET-001 | [Asset](#wrp-asset) | verified_scoped | AUTH-001, WRITE-001 | 6 | AI-001, ASSET-002, TRANSFER-001, WORLD-001, WORLD-002, WORLD-003 |
+| ASSET-002 | [Vault](#wrp-vault) | candidate | ASSET-001, AUTH-001 | 0 | 无 |
+| TRANSFER-001 | [Asset](#wrp-asset) | verified_scoped | ASSET-001, WRITE-001 | 0 | 无 |
+| SOCIAL-001 | [Social](#wrp-social) | verified_scoped | AUTH-001, WIRE-001 | 1 | IM-001 |
+| IM-001 | [IM](#wrp-im) | candidate | AUTH-001, SOCIAL-001 | 0 | 无 |
+| AI-001 | [Agent](#wrp-agent) | verified_scoped | AUTH-002, WRITE-001, ASSET-001 | 0 | 无 |
+| CONTENT-001 | [Content](#wrp-content) | verified_scoped | WIRE-001 | 3 | WORLD-001, WORLD-002, WORLD-003 |
+| WORLD-001 | [World](#wrp-world) | verified_scoped | ASSET-001, WRITE-001, CONTENT-001 | 2 | WORLD-002, WORLD-003 |
+| WORLD-002 | [World](#wrp-world) | verified_scoped | CONTENT-001, WORLD-001 | 0 | 无 |
+| WORLD-003 | [SDK](#wrp-sdk) | verified_scoped | WORLD-001 | 0 | 无 |
+| TWIN-001 | [IO](#wrp-io) | candidate | AUTH-002, WRITE-001 | 0 | 无 |
+| OPS-001 | [Ops](#wrp-ops) | candidate | WRITE-001, STORE-001 | 1 | REL-001 |
+| EVOL-001 | [Evolution](#wrp-evolution) | candidate | WIRE-001, STORE-001 | 1 | REL-001 |
+| SEC-001 | [Security](#wrp-security) | candidate | AUTH-001, WRITE-001, NET-001 | 1 | REL-001 |
+| REL-001 | [Ops](#wrp-ops) | candidate | WIRE-001, OPS-001, EVOL-001, SEC-001 | 0 | 无 |
+
 ## 基础
 
 ### WRP-Protocol

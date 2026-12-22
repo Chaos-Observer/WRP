@@ -1,8 +1,8 @@
 {
   "document": "wrp-release-design",
-  "revision": 3,
+  "revision": 4,
   "status": "design-candidate",
-  "last_reviewed": "2026-12-21",
+  "last_reviewed": "2026-12-22",
   "normative_status": "candidate-design; not a frozen public wire profile",
   "baseline": [
     "docs/project/WRP-v1-complete-design.md",
@@ -45,7 +45,10 @@
         "docs/project/release-design/README.md",
         "docs/project/real-machine-validation-and-observability-v1.md",
         "specs/validation/real-machine-run-v1.json",
-        "tools/collect_real_machine_preflight.ps1"
+        "tools/collect_real_machine_preflight.ps1",
+        "docs/project/architecture/modules.md",
+        "docs/project/replica-physical-20261222.json",
+        "docs/project/architecture/workshop-journal-physical-20261222.json"
       ],
       "blocking_reason": "Current services use static trusted CFT groups and do not constitute a public independent-operator mesh.",
       "acceptance_scenarios": [
@@ -102,13 +105,13 @@
         "tools/verify_account_region.py",
         "docs/project/evidence/account-region-20261221.json"
       ],
-      "blocking_reason": "The account/region adapter and companion are verified in a single fixed trusted voter group. Cross-service admission, portable device enrollment, global freshness and independent-operator federation remain open.",
+      "blocking_reason": "Pelagos and the workshop have separate enrollment and revocation tests. Link uses temporary endpoint identities. No common account admission, cross-service recovery or independent-operator federation has been validated.",
       "acceptance_scenarios": [
         "AC-ACCOUNT-MULTIDEVICE",
         "AC-ACCOUNT-RECOVERY",
         "AC-CONTROL-EPOCH"
       ],
-      "next_action": "Bind account and device proofs to world, asset and social service admission, then freeze exchange vectors and extend verification beyond the Pelagos profile."
+      "next_action": "Bind a stable account and device generation to each service session. Exercise enrollment, revocation and same-key lookup from a replacement device across the workshop, asset and social services."
     },
     {
       "id": "AUTH-002",
@@ -130,13 +133,13 @@
         "docs/project/architecture/workshop-service.md",
         "docs/project/architecture/workshop-journal-physical-20261222.json"
       ],
-      "blocking_reason": "No complete trusted execution chain or all-service authorization integration.",
+      "blocking_reason": "The shared agent application and workshop account for grants in different profiles. No shared production executor or cross-service authority has been verified.",
       "acceptance_scenarios": [
         "AC-AI-REVOKE",
         "AC-AI-BUDGET",
         "AC-AI-PROMPT-INJECTION"
       ],
-      "next_action": "Integrate bounded sandbox tool execution, durable receipts and service-side authorization."
+      "next_action": "Bind each root grant to one decision domain and each tool to its service authorization. Verify revocation and late receipts without opening a second spendable budget."
     },
     {
       "id": "WRITE-001",
@@ -157,14 +160,14 @@
         "docs/project/architecture/workshop-journal-physical-20261222.json",
         "docs/project/replica-physical-20261222.json"
       ],
-      "blocking_reason": "Evidence belongs to fixed-membership trusted crash-fault profiles.",
+      "blocking_reason": "The workshop used three fixed trusted physical voters on private IPv4. All clients were on Windows. The caller deliberately ignored one response. This does not establish arbitrary packet loss or multi-service recovery.",
       "acceptance_scenarios": [
         "AC-SAME-KEY",
         "AC-LOST-ACK",
         "AC-MINORITY",
         "AC-OLD-LEADER"
       ],
-      "next_action": "Exercise a frozen end-to-end interface over independent physical nodes and record quorum/unknown semantics."
+      "next_action": "Extend durable operation lookup to the other services. Retry on a new path and a second device after losing the original reply, and verify old-leader fencing and single application."
     },
     {
       "id": "WRITE-002",
@@ -200,7 +203,9 @@
       "test_status": "verified_scoped",
       "evidence": [
         "docs/project/release-design/operations-evolution.md",
-        "docs/project/v1-runtime-implementation-status.md"
+        "docs/project/v1-runtime-implementation-status.md",
+        "docs/project/architecture/client-journal.md",
+        "docs/project/architecture/workshop-journal-physical-20261222.json"
       ],
       "blocking_reason": "Archive lifecycle, full backup/restore and disk-exhaustion runbooks need a common candidate evidence set.",
       "acceptance_scenarios": [
@@ -229,16 +234,18 @@
         "tools/check_public_ipv6.ps1",
         "docs/project/real-machine-validation-and-observability-v1.md",
         "specs/validation/real-machine-run-v1.json",
-        "tools/collect_real_machine_preflight.ps1"
+        "tools/collect_real_machine_preflight.ps1",
+        "experiments/wrp-link/three-host-alpha2.json",
+        "docs/project/architecture/workshop-journal-physical-20261222.json"
       ],
-      "blocking_reason": "The current workstation has no global IPv6 address or default IPv6 route. Another test network must supply routes and reachability.",
+      "blocking_reason": "The three-host private run simulated an unavailable IPv6 route. Separate Link relay experiments do not establish direct public IPv6, carrier diversity or unrestricted reachability.",
       "acceptance_scenarios": [
         "AC-GLOBAL-IPV6",
         "AC-IPV4-FALLBACK",
         "AC-UDP-BLOCK",
         "AC-PATH-CHANGE"
       ],
-      "next_action": "Run the read-only preflight and prepared N2 procedure on machines and networks with global IPv6 and a verified return route."
+      "next_action": "Run the N2 procedure across independent networks with a verified global IPv6 return route. In parallel check users without global IPv6 and with restricted UDP, without requiring router configuration."
     },
     {
       "id": "NET-002",
@@ -258,7 +265,8 @@
         "specs/p2p/",
         "specs/connectivity/zero-config-v1-vectors.json",
         "crates/wrp-protocol/src/connectivity.rs",
-        "tools/verify_zero_config_v1.mjs"
+        "tools/verify_zero_config_v1.mjs",
+        "crates/wrp-node/src/discovery.rs"
       ],
       "blocking_reason": "Revocation propagation, Sybil resistance and transport-bound enrollment are not public-ready.",
       "acceptance_scenarios": [
@@ -283,15 +291,18 @@
         "docs/project/global-p2p-network-v1.md",
         "docs/project/zero-config-connectivity-v1.md",
         "tools/zero_config_lab.py",
-        "tools/wrp_zeroconf.py"
+        "tools/wrp_zeroconf.py",
+        "experiments/wrp-link/README.md",
+        "experiments/wrp-link/src/transport.rs",
+        "experiments/wrp-link/three-host-alpha2.json"
       ],
-      "blocking_reason": "No production relay policy, implementation or multi-network evidence.",
+      "blocking_reason": "Link has automatic and relay-only experimental runs using temporary endpoints. Neither independent relay failover, account-bound replicated operations, operator quotas nor cross-carrier coverage has been demonstrated.",
       "acceptance_scenarios": [
         "AC-RELAY-FAILOVER",
         "AC-RELAY-ABUSE",
         "AC-RELAY-UNKNOWN-OP"
       ],
-      "next_action": "Select and threat-review a mature relay adapter and run direct/relay differential traces."
+      "next_action": "Run a replicated operation across a route change and relay withdrawal. Verify stable account, original-key recovery and relay limits with independently operated infrastructure."
     },
     {
       "id": "ASSET-001",
@@ -307,7 +318,10 @@
       "test_status": "verified_scoped",
       "evidence": [
         "docs/project/asset-object-world-interactions-v1.md",
-        "docs/project/v1-runtime-implementation-status.md"
+        "docs/project/v1-runtime-implementation-status.md",
+        "docs/project/replica-physical-20261222.json",
+        "docs/project/architecture/workshop-service.md",
+        "docs/project/architecture/workshop-journal-physical-20261222.json"
       ],
       "blocking_reason": "Ownership-independent location, authenticated account binding and all-service composition remain incomplete.",
       "acceptance_scenarios": [
@@ -386,7 +400,8 @@
       "test_status": "verified_scoped",
       "evidence": [
         "docs/project/social-and-messaging-v1.md",
-        "docs/project/rust-social-service-design.md"
+        "docs/project/rust-social-service-design.md",
+        "docs/project/replica-physical-20261222.json"
       ],
       "blocking_reason": "Current replicated service and synthetic-message tests are not a public account-integrated social network. Account admission and independent-operator federation remain incomplete.",
       "acceptance_scenarios": [
@@ -441,13 +456,13 @@
         "crates/wrp-replication/src/agent/shared.rs",
         "docs/project/architecture/shared-agent-local-20261222.json"
       ],
-      "blocking_reason": "Task state is not the complete executor, tool sandbox and service-recovery path.",
+      "blocking_reason": "A loopback shared-grant application persists approvals and late receipts. A separate three-host workshop exercises a fixed recipe with synthetic agents. Model execution, sandboxing and service-side authorization remain open.",
       "acceptance_scenarios": [
         "AC-AI-TOOL-REPLAY",
         "AC-AI-PARENT-REVOKE",
         "AC-AI-HUMAN-CONFIRM"
       ],
-      "next_action": "Implement durable call receipts and enforce all tool actions through public service interfaces."
+      "next_action": "Connect a bounded executor to one authoritative grant and an idempotent downstream service. After a lost result, query by the original tool call and deny changed inputs or revoked authority."
     },
     {
       "id": "CONTENT-001",
@@ -492,7 +507,8 @@
       "test_status": "verified_scoped",
       "evidence": [
         "docs/project/playable-worlds-v1.md",
-        "docs/project/rust-world-alpha-status.md"
+        "docs/project/rust-world-alpha-status.md",
+        "docs/project/replica-physical-20261222.json"
       ],
       "blocking_reason": "Existing Helios and Alpine are constrained procedural scenarios, not full planet/city, region handoff and public world runtime.",
       "acceptance_scenarios": [
@@ -522,15 +538,16 @@
         "crates/wrp-node/src/bin/wrp-pelagos.rs",
         "crates/wrp-node/tests/pelagos_cli.rs",
         "specs/content/pelagos-v1.json",
-        "docs/project/pelagos-atoll-v1.md"
+        "docs/project/pelagos-atoll-v1.md",
+        "experiments/wrp-link/three-host-alpha2.json"
       ],
-      "blocking_reason": "Full deterministic planetary, orbital city, biome, navigation and accessibility generators are not delivered.",
+      "blocking_reason": "Link replays bounded Pelagos checkpoints. This does not cover migration of a live region, preservation of user edits across generator upgrades, or planetary and orbital city content.",
       "acceptance_scenarios": [
         "AC-PROC-REPRODUCE",
         "AC-PROC-DENY-OVERBUDGET",
         "AC-PROC-USER-DELTA"
       ],
-      "next_action": "Connect the Pelagos application to authenticated client listeners and test remote admission, capacity and continuous movement."
+      "next_action": "Replay a versioned generator in independent clients, retain user changes across an upgrade and test admission, capacity and continuous movement through a region boundary."
     },
     {
       "id": "WORLD-003",

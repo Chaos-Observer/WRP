@@ -8,7 +8,7 @@ WRP 的目标是让世界、资产、创作、社交、消息和 AI 服务由参
 
 ## 框架怎样组合
 
-从[模块边界与整合计划](docs/project/architecture/modules.md)了解状态域、运行入口和交付顺序。[模块索引](docs/project/architecture/module-index.md)对照 19 项模块提议和 8 项基础责任，逐项给出实际 Cargo 依赖、源码、验证范围与下一项验收。模块名描述职责，部署按信任边界与原子约束组合。
+从[模块边界与整合计划](docs/project/architecture/modules.md)了解状态域、运行入口和交付顺序。[模块索引](docs/project/architecture/module-index.md)对照 19 项模块提议和 8 项基础责任，逐项给出实际 Cargo 依赖、源码、验证范围与下一项验收。模块名描述职责，部署按信任边界与原子约束组合。[发布依赖表](docs/project/architecture/module-index.md#发布依赖与验证范围)列出每项工作的前置条件与受影响的后续功能。
 
 [代理共享预算](docs/project/architecture/shared-agent.md)将同一根委托下的任务、代理、执行额度和回执放在同一决定位置校验。该候选应用保留旧版任务剖面，适合开发者复验，不直接运行模型或外部工具。
 

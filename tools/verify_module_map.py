@@ -198,6 +198,52 @@ def validate(data):
     require(graph.keys() <= represented, "review new workspace members")
     return graph
 
+
+def downstream_work(requirements):
+    """Count each dependent once, even if several paths lead to it."""
+    graph = {}
+    for item in requirements:
+        name, needs = item["id"], item["depends_on"]
+        require(isinstance(name, str) and name and name not in graph, "duplicate or invalid work ID")
+        require(isinstance(needs, list) and all(isinstance(dep, str) for dep in needs)
+                and len(needs) == len(set(needs)), f"{name} invalid release dependencies")
+        graph[name] = needs
+    acyclic(graph, "release")
+    affected = {name: set() for name in graph}
+    for child in reversed(tuple(TopologicalSorter(graph).static_order())):
+        for parent in graph[child]:
+            affected[parent].add(child)
+            affected[parent].update(affected[child])
+    return affected
+
+
+def release_impact(rows, plan):
+    owners = {key: row["id"] for row in rows for key in row["release"]}
+    requirements = plan["requirements"]
+    affected = downstream_work(requirements)
+    identity, writes = affected["AUTH-001"], affected["WRITE-001"]
+    lines = [
+        "", "## 发布依赖与验证范围", "",
+        f"按[发布清单](../../../{RELEASE})第 {plan['revision']} 版的依赖去重计算。"
+        f"统一账户影响 {len(identity)} 项后续工作，严格写入影响 {len(writes)} 项。"
+        f"两者共有 {len(identity & writes)} 项，合计影响 {len(identity | writes)} 个不同事项。"
+        "数量不含自身，也不代表必须串行开发或已通过验收。", "",
+        "每行列出直接前置项与所有直接、间接下游。试验状态沿用原清单。"
+        "verified_scoped 表示已在限定范围内验证，candidate 表示仍待验证，"
+        "blocked_external 表示缺少外部条件。REL-001 只跟踪发行工件，不包含所有产品验收。", "",
+        "| 工作 | 牵头模块 | 试验状态 | 直接前置 | 下游数 | 下游工作 |",
+        "|---|---|---|---|---:|---|",
+    ]
+    for item in requirements:
+        name = item["id"]
+        owner = owners[name]
+        depends = ", ".join(item["depends_on"]) or "无"
+        children = ", ".join(sorted(affected[name])) or "无"
+        lines.append(f"| {name} | [{owner}](#wrp-{owner.lower()}) | {item['test_status']} | "
+                     f"{depends} | {len(affected[name])} | {children} |")
+    return lines
+
+
 def render(data, graph):
     rows = data["components"]
     reports = {"workshop": WORKSHOP, "link": LINK}
@@ -227,6 +273,7 @@ def render(data, graph):
         leads = " ".join(row["architecture"] + row["release"]) or "协作验收"
         lines.append(f"| {row['proposal'] or '补充'} | [WRP-{name}](#wrp-{name.lower()}) | "
                      f"{STATUS[row['status']]} | {', '.join(row['requires']) or '无'} | {refs} | {leads} |")
+    lines += release_impact(rows, load(RELEASE))
     for layer in LAYERS:
         lines += ["", "## " + layer]
         for row in rows:
