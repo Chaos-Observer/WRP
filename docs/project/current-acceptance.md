@@ -35,7 +35,7 @@
 - [社交 E2EE](domains/social-e2ee-v1.md)以 MLS RFC 9420 为基准。当前社交服务仅测试合成信封，不提供 E2EE。
 - [资产与世界物件交互](domains/asset-object-world-interactions-v1.md)定义实例物品、资源、容器、空间状态与跨域交互。现有资产 alpha 仅为可计量余额和预留。
 - [AI 代理委托](domains/ai-agent-delegation-v1.md)定义权限、预算、撤权与归因。当前没有受信 AI 代理执行器或委托链。
-- [区域容量模拟](../../tools/simulate_region_capacity.py)和[模拟器测试](../../tools/test_simulate_region_capacity.py)以明确假设运行 30 组规划情景。估计结果不能替代 Rust 基准或真实容量承诺。
+- [区域容量模拟](../../tools/models/simulate_region_capacity.py)和[模拟器测试](../../tools/models/test_simulate_region_capacity.py)以明确假设运行 30 组规划情景。估计结果不能替代 Rust 基准或真实容量承诺。
 
 ## 当前首版推进与发布门槛
 

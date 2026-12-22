@@ -30,7 +30,9 @@ def main():
     assert drivers - full == {paired}, sorted(drivers - full)
     for path in ("conformance/review/check_repository_layout.py", "tools/verify_module_map.py",
                  "tools/verify_route_withdrawal_v1.mjs", "tools/verify_zero_config_v1.mjs",
-                 "tools/verify_release_design.py", "wrp_lab.test_lab"):
+                 "tools/verify_release_design.py", "tools/verify_asset_contract.py",
+                 "tools/test_prebuilt_replicas.py", "tools/models/test_simulate_region_capacity.py",
+                 "wrp_lab.test_lab"):
         assert path in full, path
     for name in full:
         assert not Path(name).name.startswith("ssh_")

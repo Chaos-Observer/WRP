@@ -11,7 +11,7 @@ python tools/verify.py --jobs 4
 cargo +1.89.0 test --locked --workspace
 ```
 
-[公开规约样例](../specs/README.md)包含当前路由、转移、资产与内容的检查入口。[离线包](../tools/pack_recovery.py)只覆盖其清单中的旧版复核场景。带远程目标的多机测试不属于本地默认套件。
+[公开规约样例](../specs/README.md)包含当前路由、转移、资产与内容的检查入口。[离线包](../tools/pack_recovery.py)只覆盖其清单中的旧版复核场景。完整套件也运行资产契约、容量模型以及多机工具的离线单测。[三副本进程与真机验证](../tools/multihost/README.md)需要独立运行。
 
 ## 分区与执行方式
 

@@ -3,8 +3,8 @@
 使用 Python 3.10+、cryptography、支持 TLS 1.3 和 ALPN 的 Python SSL 环境，并启用 IPv6 回环。在仓库根目录执行以下命令。目录第一次使用时必须尚不存在。
 
 ~~~powershell
-python tools/orbit_node.py --directory artifacts/my-orbit init
-python tools/orbit_node.py --directory artifacts/my-orbit run
+python tools/lab/orbit_node.py --directory artifacts/my-orbit init
+python tools/lab/orbit_node.py --directory artifacts/my-orbit run
 ~~~
 
 启动后会打印一行 JSON。输入以下命令，每行得到一条 JSON 结果。下面的示例针对默认甲板和全新目录。
@@ -40,15 +40,15 @@ quit
 
 本地目录包含配置 orbit.json、三个成员的 SQLite 历史库、两个候选端的任期计数器以及专用证书和私钥。所有者需要保护整份目录。初始化生成的实验凭证有效期 365 天，未实现轮换。目录锁阻止同时开启第二个操作入口。启动要求三个成员都能打开原始文件，运行时才允许在多数在线时继续。每个子进程使用本机 IPv6 回环，全部共享一个操作系统账户。不要把这些目录作为公开世界包分发。
 
-[命令入口](../../../tools/orbit_node.py)使用[本地集群实现](../../../conformance/orbit_cluster.py)和[甲板选主规约](../../v0.6/orbit-handoff.md)。它是源码中的独立实验，最多保存 128 次改建，尚未接入三维渲染、外部个人工坊数据库和公网部署。运行 [check_orbit_cluster.py](../../../conformance/check_orbit_cluster.py) 可复核初始化、重启、双开保护、改建、协调端切换与进程退出。
+[命令入口](../../../tools/lab/orbit_node.py)使用[本地集群实现](../../../conformance/orbit_cluster.py)和[甲板选主规约](../../v0.6/orbit-handoff.md)。它是源码中的独立实验，最多保存 128 次改建，尚未接入三维渲染、外部个人工坊数据库和公网部署。运行 [check_orbit_cluster.py](../../../conformance/check_orbit_cluster.py) 可复核初始化、重启、双开保护、改建、协调端切换与进程退出。
 
 ## 甲板工坊
 
 在全新目录创建带工坊的甲板。运行此功能需要源码树中的 wrp 包。无需安装个人工坊 wheel。
 
 ~~~powershell
-python tools/orbit_node.py --directory artifacts/yard init --workshop
-python tools/orbit_node.py --directory artifacts/yard run
+python tools/lab/orbit_node.py --directory artifacts/yard init --workshop
+python tools/lab/orbit_node.py --directory artifacts/yard run
 ~~~
 
 输入以下命令，每行独立执行。
@@ -78,8 +78,8 @@ quit
 在新目录选择 orbit-workshop/2。原来的 --workshop 仍使用第一版，旧目录不会自动转换。两种初始化选项互斥。
 
 ~~~powershell
-python tools/orbit_node.py --directory artifacts/refit init --lifecycle
-python tools/orbit_node.py --directory artifacts/refit run
+python tools/lab/orbit_node.py --directory artifacts/refit init --lifecycle
+python tools/lab/orbit_node.py --directory artifacts/refit run
 ~~~
 
 下面的例子以全新默认甲板为起点。末尾数字取自 inventory 返回的 versions 中该舱板的值。该值是最近一次改变这块板的记录序号。其他舱室或走廊的操作不会改变它。

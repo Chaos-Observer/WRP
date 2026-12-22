@@ -25,7 +25,7 @@
 ~~~sh
 python conformance/check_ordered.py
 node conformance/node/check_ordered.mjs
-python tools/report_ordered.py
+python tools/lab/report_ordered.py
 ~~~
 
 [公开测试向量](../../../specs/v0.6/ordered-1.json)包含历史正文和证明，便于第三方重放。离线包（本地 `artifacts/o1/wrp-recovery-v0.6-lab.zip`）中运行 python verify.py 先检查文件摘要。报告和图表在包外单独提供。框架 wheel（本地 `artifacts/o1/wrp_workshop-0.1.0a1-py3-none-any.whl`）包含通用不可变状态转换，签名和副本适配器随源码包提供。详见证据摘要（本地 `artifacts/o1/evidence.json`）、完整验证（本地 `artifacts/o1/verification.log`）、离线验证（本地 `artifacts/o1/offline.log`）和哈希清单（本地 `artifacts/o1/SHA256SUMS`）。

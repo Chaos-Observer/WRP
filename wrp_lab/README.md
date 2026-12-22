@@ -17,7 +17,7 @@
 
 轨道高度、距离和城市规模是场景设定。云层、星球、城市交通与飞船目前只在浏览器内渲染。页面读取本机 A/B 身份、写入者及版本。尚未实现真实物理引擎、碰撞、多人位置同步、跨网络世界同步、AI 居民、账户资产或建筑内部场景。静态资源按白名单提供，保留原控制台和 Host、Origin、安全响应头检查。
 
-应用与资源源码位于 `wrp_lab/orbit/`。贴图生成器在 `tools/orbit_textures.py`。Three.js 许可证在 `wrp_lab/orbit/vendor/LICENSE`。
+应用与资源源码位于 `wrp_lab/orbit/`。贴图生成器在 `tools/lab/orbit_textures.py`。Three.js 许可证在 `wrp_lab/orbit/vendor/LICENSE`。
 
 在项目根目录使用 Python 3.14 运行。PowerShell 命令将依赖保留在独立虚拟环境。
 

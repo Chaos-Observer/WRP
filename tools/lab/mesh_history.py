@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 import sys,json
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
 from wrp_runtime.mesh import SPLIT_PROFILE,Ed25519PrivateKey,pub,root,wire,sign,action,genesis,PAGE_BYTES
 from wrp_runtime.mesh_sdk import CachedClient,intent
 

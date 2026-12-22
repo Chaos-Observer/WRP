@@ -34,8 +34,8 @@ evidence = [issue,history]
 python -B conformance/scenarios/check_custody.py
 python -B conformance/scenarios/check_custody_checkpoint.py
 node conformance/node/custody_audit.mjs artifacts/design-fw1/three-host.json
-python -B tools/model_federated_transfer.py
-python -B tools/model_delegation.py
+python -B tools/models/model_federated_transfer.py
+python -B tools/models/model_delegation.py
 ~~~
 
 [三机驱动](../../conformance/ssh_custody.py)的输入依次为两个用户名与主机、各自主机公钥指纹、一个尚不存在的报告路径，凭据经交互提示输入。临时工作目录在退出时清理。传输为局域网 SSH，经发起端调度。各域无共享数据库。该路径验证跨设备交接语义，未验证公网直连和独立运营者的信任建立。

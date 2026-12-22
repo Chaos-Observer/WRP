@@ -39,4 +39,4 @@
 
 每次实测以版本和运行编号保存。至少记录实现版本、配置摘要、硬件和网络拓扑、输入与随机种子、负载分布、故障时间点、成功和拒绝计数、资源曲线、事件位置、恢复损失、费用和未决项。工程负责人记录结果，安全复核人核对权限、账目与恢复证据，产品负责人核对用户是否能辨识草稿、已确认与等待状态。团队规模、预算、目标硬件和服务等级尚未指定，先通过可复现实验收集估算依据。
 
-当前可重复执行的检查为 `python conformance/check_v04.py`、`python conformance/review/check_capacity.py` 和 `python tools/capacity.py`。第一项检查离线语义，第二项验证负载模型的边界，第三项列出八种工作负载的算术结果。任何一项均不代表已通过真实多机、性能或安全验收。
+当前可重复执行的检查为 `python conformance/check_v04.py`、`python conformance/review/check_capacity.py` 和 `python tools/models/capacity.py`。第一项检查离线语义，第二项验证负载模型的边界，第三项列出八种工作负载的算术结果。任何一项均不代表已通过真实多机、性能或安全验收。

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def session(folder, *actions, code=0, inputs=''):
-    args = [sys.executable, '-m', 'tools.orbit_node', '--directory', str(folder), *actions]
+    args = [sys.executable, '-m', 'tools.lab.orbit_node', '--directory', str(folder), *actions]
     env = dict(os.environ)
     env['PYTHONPATH'] = str(ROOT) + os.pathsep + env.get('PYTHONPATH', '')
     run = subprocess.run(args, input=inputs.encode(), capture_output=True,

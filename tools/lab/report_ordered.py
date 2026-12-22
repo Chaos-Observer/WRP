@@ -4,7 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 from struct import unpack_from
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/'artifacts/o1'
 source = ROOT/'specs/v0.6/ordered-1.json'
 v = json.loads(source.read_text(encoding='utf8'))

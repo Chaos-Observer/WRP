@@ -6,6 +6,9 @@
 | --- | --- | --- |
 | 本地规约回归 | [verify.py](verify.py) · [验证目录](../conformance/README.md) | 支持快速向量与本地并行复验，单独运行 Rust 测试 |
 | 架构与发布需求 | [verify_architecture.py](verify_architecture.py) · [verify_module_map.py](verify_module_map.py) · [verify_release_design.py](verify_release_design.py) | 结构与引用检查，变更映射后用 `--write` 重新生成模块索引 |
+| 模型与容量 | [模型目录](models/) · [区域容量模拟](models/simulate_region_capacity.py) · [跨域转移](models/model_federated_transfer.py) | 固定种子或状态空间模型，不能直接作为单区实测人数上限 |
+| 实验工具 | [历史实验目录](lab/) · [轨道节点](lab/orbit_node.py) · [网格负载](lab/mesh_load.py) | 从根目录运行 `python -m tools.lab.orbit_node --help` 等命令 |
+| 三副本场景 | [本机和物理机共用的验证工具](multihost/README.md) | 选择世界、社区、Alpine、资产、账户和工坊的独立故障试验 |
 | 跨语言互操作 | [样例与命令](../specs/README.md) | Node.js 从公开输入独立构造签名字节和比较结果 |
 | 离线复核 | [pack_recovery.py](pack_recovery.py) | 重建 v0.6 复核包，只包含静态样例、源码及其校验清单 |
 | 运行时与真机证据 | [Rust 基础检查](verify_runtime_foundations.ps1) · [私网复制试验](verify_rust_replica_multihost.py) · [真机预检](collect_real_machine_preflight.ps1) | 按[真机规约](../docs/project/operations/real-machine-validation-and-observability-v1.md)区分运行范围，原始数据留在本地 |

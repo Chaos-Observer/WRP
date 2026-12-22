@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-CLI = ROOT / "tools/capacity.py"
+CLI = ROOT / "tools/models/capacity.py"
 
 
 def execute(*args):

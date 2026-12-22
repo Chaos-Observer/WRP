@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-INPUT = Path(__file__).resolve().parents[1] / "specs/v0.4/load-1.json"
+INPUT = Path(__file__).resolve().parents[2] / "specs/v0.4/load-1.json"
 KEYS = {"active", "neighbors", "state_bytes", "updates_per_s", "observers",
         "observer_feeds", "observer_bytes", "observer_hz", "agents",
         "decisions_per_min", "input_tokens", "output_tokens"}

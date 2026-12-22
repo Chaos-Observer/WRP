@@ -1,32 +1,43 @@
 """Offline checks of the opt-in, space-constrained replica verification path."""
+
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
+import os
+import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+
+import verify_rust_replica_multihost as runner
 
 from verify_rust_replica_multihost import digest, install_replicas, workshop_placement
 
 
 class WorkshopPlacement(unittest.TestCase):
     def setUp(self):
-        self.records = [dict(address=f'host-{i}', ssh_host_key_sha256=f'pin-{i}', architecture=a)
-                        for i, a in enumerate(('aarch64', 'x86_64'))]
+        self.records = [
+            dict(address=f"host-{i}", ssh_host_key_sha256=f"pin-{i}", architecture=a)
+            for i, a in enumerate(("aarch64", "x86_64"))
+        ]
 
     def test_default_requires_two_distinct_remote_hosts(self):
         self.assertEqual(workshop_placement(self.records), self.records)
-        for field in ('address', 'ssh_host_key_sha256'):
+        for field in ("address", "ssh_host_key_sha256"):
             duplicate = dict(self.records[1])
             duplicate[field] = self.records[0][field]
             with self.assertRaises(ValueError):
                 workshop_placement([self.records[0], duplicate])
 
     def test_two_host_fallback_is_explicit_and_unambiguous(self):
-        self.assertEqual(workshop_placement(self.records, 'x86_64'), [self.records[1]] * 2)
+        self.assertEqual(workshop_placement(self.records, "x86_64"), [self.records[1]] * 2)
         with self.assertRaises(ValueError):
-            workshop_placement(self.records, 'unsupported')
-        self.records[1]['architecture'] = 'aarch64'
+            workshop_placement(self.records, "unsupported")
+        self.records[1]["architecture"] = "aarch64"
         with self.assertRaises(ValueError):
-            workshop_placement(self.records, 'aarch64')
+            workshop_placement(self.records, "aarch64")
 
 
 class ReplicaUpload(unittest.TestCase):
@@ -34,33 +45,167 @@ class ReplicaUpload(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.remote = Mock(directory='/test', record={'architecture': 'aarch64'})
-        self.payload = b'\x7fELF\x02\x01' + bytes(12) + bytes([183]) + bytes(45)
-        self.binary = self.root / 'aarch64-unknown-linux-musl/debug/wrp-world-replica'
+        self.remote = Mock(directory="/test", record={"architecture": "aarch64"})
+        self.payload = b"\x7fELF\x02\x01" + bytes(12) + bytes([183]) + bytes(45)
+        self.binary = self.root / "aarch64-unknown-linux-musl/debug/wrp-world-replica"
         self.binary.parent.mkdir(parents=True)
         self.binary.write_bytes(self.payload)
 
     def test_matches_selected_arch_and_digest_before_chmod(self):
         expected = digest(self.payload)
-        self.remote.command.side_effect = [(0, b''), (0, expected.encode() + b'  file')]
-        result = install_replicas(self.remote, self.root, ['world'])
-        self.assertEqual(result['verified_sha256'], {self.binary.name: expected})
+        self.remote.command.side_effect = [(0, b""), (0, expected.encode() + b"  file")]
+        result = install_replicas(self.remote, self.root, ["world"])
+        self.assertEqual(result["verified_sha256"], {self.binary.name: expected})
         self.assertEqual(self.remote.sftp.putfo.call_args.args[0].getvalue(), self.payload)
-        self.remote.sftp.chmod.assert_called_with('/test/target/debug/' + self.binary.name, 0o700)
+        self.remote.sftp.chmod.assert_called_with("/test/target/debug/" + self.binary.name, 0o700)
 
     def test_rejects_wrong_architecture_before_transfer(self):
-        self.remote.command.return_value = (0, b'')
+        self.remote.command.return_value = (0, b"")
         self.binary.write_bytes(self.payload[:18] + bytes([62]) + self.payload[19:])
-        with self.assertRaisesRegex(RuntimeError, 'wrong ELF'):
-            install_replicas(self.remote, self.root, ['world'])
+        with self.assertRaisesRegex(RuntimeError, "wrong ELF"):
+            install_replicas(self.remote, self.root, ["world"])
         self.remote.sftp.putfo.assert_not_called()
 
     def test_rejects_corruption_before_execution(self):
-        self.remote.command.side_effect = [(0, b''), (0, b'0' * 64 + b'  file')]
-        with self.assertRaisesRegex(RuntimeError, 'upload mismatch'):
-            install_replicas(self.remote, self.root, ['world'])
-        self.remote.sftp.chmod.assert_called_once_with('/test/target/debug/' + self.binary.name, 0o600)
+        self.remote.command.side_effect = [(0, b""), (0, b"0" * 64 + b"  file")]
+        with self.assertRaisesRegex(RuntimeError, "upload mismatch"):
+            install_replicas(self.remote, self.root, ["world"])
+        self.remote.sftp.chmod.assert_called_once_with("/test/target/debug/" + self.binary.name, 0o600)
 
 
-if __name__ == '__main__':
+class IndependentTrials(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.out = self.root / "artifacts/run"
+        self.services = ("world", "social", "alpine", "asset", "account", "workshop")
+        for service in self.services:
+            for role in ("replica", "client"):
+                (self.root / f"wrp-{service}-{role}").write_bytes((service + role).encode())
+        self.args = [
+            "runner",
+            "--output",
+            str(self.out),
+            "--replica-binary",
+            str(self.root / "wrp-world-replica"),
+            "--client-binary",
+            str(self.root / "wrp-world-client"),
+        ]
+
+    def test_mutually_exclusive_topologies(self):
+        for flags in (
+            [],
+            ["--local-processes", "--prior-evidence", "unused"],
+            ["--local-processes", "--prebuilt-root", "unused"],
+            ["--local-processes", "--cohost-workshop-on", "x86_64"],
+            [
+                "--prior-evidence",
+                "unused",
+                "--cohost-workshop-on",
+                "aarch64",
+                "--prebuilt-root",
+                "unused",
+            ],
+        ):
+            with (
+                self.subTest(flags=flags),
+                patch.object(sys, "argv", self.args + flags),
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as failure,
+            ):
+                runner.main()
+            self.assertEqual(failure.exception.code, 2)
+            self.assertFalse(self.out.exists())
+
+    def test_local_exercise_runs_every_service_without_ssh_or_prior_records(self):
+        flags = [
+            "--local-processes",
+            "--include-social",
+            "--include-alpine",
+            "--include-assets",
+            "--include-account",
+            "--include-workshop",
+        ]
+        observed = []
+
+        def visit(name, replica, client, **context):
+            self.assertNotIn("WRP_VERIFY_SSH_CREDENTIALS", os.environ)
+            self.assertEqual(context["bind"], "127.0.0.1")
+            self.assertEqual(set(context["addresses"].values()), {"127.0.0.1"})
+            self.assertFalse(context["remotes"])
+            self.assertTrue(context["root"].is_dir())
+            self.assertEqual([replica.name, client.name], [f"wrp-{name}-replica", f"wrp-{name}-client"])
+            observed.append(name)
+
+        with (
+            patch.object(sys, "argv", self.args + flags),
+            patch.object(runner, "ROOT", self.root),
+            patch.object(runner, "scenario_inputs", return_value={"tools/controller.py": "abc"}),
+            patch.object(runner, "bundle", side_effect=lambda: (b"sample", {})),
+            patch.object(runner.cluster, "run", side_effect=visit),
+            patch.dict(os.environ, WRP_VERIFY_SSH_CREDENTIALS="never-handoff"),
+            patch.dict(sys.modules, {"paramiko": None, "verify_rust_multihost": None}),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(runner.main(), 0)
+        report = json.loads((self.out / "verification.json").read_text(encoding="utf8"))
+        self.assertTrue(report["passed"])
+        self.assertEqual(observed, list(self.services))
+        self.assertEqual(report["services"], observed)
+        self.assertEqual(report["schema"], "wrp-rust-process-replication/1")
+        self.assertEqual(report["physical_hosts"], 1)
+        self.assertEqual(report["voter_hosts"], [1, 1, 1])
+        self.assertFalse(report["source_archive_uploaded"])
+        self.assertEqual(report["cleanup"], [{"member": 1, "removed_temporary_directory": True}])
+        self.assertNotIn("never-handoff", json.dumps(report))
+
+    def test_changed_scenario_fails_the_run(self):
+        with (
+            patch.object(sys, "argv", self.args + ["--local-processes"]),
+            patch.object(runner, "ROOT", self.root),
+            patch.object(
+                runner, "scenario_inputs", side_effect=[{"scenario": "old"}, {"scenario": "new"}]
+            ),
+            patch.object(runner, "bundle", side_effect=lambda: (b"sample", {})),
+            patch.object(runner.cluster, "run"),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(runner.main(), 1)
+        report = json.loads((self.out / "verification.json").read_text(encoding="utf8"))
+        self.assertEqual(report["changed_inputs"], ["scenario"])
+        self.assertFalse(report["passed"])
+
+    def test_source_bundle_is_reproducible_and_inventories_every_scenario(self):
+        archive, inventory = runner.bundle()
+        self.assertEqual((archive, inventory), runner.bundle())
+        self.assertIn("specs/assets/recovery-vectors.json", inventory)
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as source:
+            self.assertEqual(source.getnames(), list(inventory))
+            for file in source:
+                self.assertTrue(file.isfile())
+                self.assertEqual(digest(source.extractfile(file).read()), inventory[file.name])
+        scripts = runner.scenario_inputs()
+        self.assertEqual(
+            set(scripts),
+            {"tools/verify_rust_replica_multihost.py"}
+            | {
+                path.relative_to(runner.ROOT).as_posix()
+                for path in (runner.ROOT / "tools/multihost").glob("*.py")
+            },
+        )
+        for name in self.services:
+            self.assertIn("tools/multihost/" + ("assets" if name == "asset" else name) + ".py", scripts)
+
+    def test_error_location_excludes_private_context_and_host_paths(self):
+        try:
+            workshop_placement([], "private-value")
+        except ValueError as error:
+            locations = runner.failure_locations(error)
+        self.assertEqual([entry["file"] for entry in locations], ["tools/multihost/hosts.py"])
+        self.assertGreater(locations[0]["line"], 0)
+        self.assertNotIn("private-value", json.dumps(locations))
+
+
+if __name__ == "__main__":
     unittest.main()

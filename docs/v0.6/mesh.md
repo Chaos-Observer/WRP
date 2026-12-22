@@ -15,7 +15,7 @@ python -B conformance/mesh/check_mesh_writers.py
 python -B conformance/mesh/check_mesh_agent.py
 python -B conformance/mesh/check_mesh_cli.py
 python -B conformance/mesh_quic.py
-python -B tools/mesh_load.py 新的结果文件.json
+python -B tools/lab/mesh_load.py 新的结果文件.json
 ~~~
 
 mesh_quic.py 另需 aioquic。最后一项要求输出文件尚不存在。三机复现使用 conformance/ssh_mesh.py，参数依次为第一台已授权机器的账号与地址、主机指纹、第二台的账号与地址、主机指纹及新结果文件名。需要本机 Paramiko、两台 Linux 上的 Python 和 cryptography。仅在已许可的私有网络运行。SSH 完成临时部署和退出清理。两个临时监听端点在各自的指定内网地址上接受测试证书。应用请求从发起机分别通过双向 TLS 1.3 直达两台机器，无 SSH 业务转发。远端见证密钥在当地进程生成，试验结束销毁。实验 TLS 配置和起点由测试操作者配置。

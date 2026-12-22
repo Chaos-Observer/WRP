@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 from scipy.ndimage import map_coordinates, gaussian_filter
 from PIL import Image, ImageDraw
-out = Path(__file__).resolve().parents[1]/'wrp_lab/orbit'
+out = Path(__file__).resolve().parents[2]/'wrp_lab/orbit'
 rng=np.random.default_rng(1107)
 w,h=2048,1024
 y,x=np.mgrid[:h,:w].astype(np.float32)
