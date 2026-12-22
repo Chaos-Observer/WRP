@@ -8,6 +8,8 @@ pub mod asset_service;
 pub mod companion;
 pub mod config;
 pub mod discovery;
+mod pinned_group;
+pub mod replica_runtime;
 pub mod replicated_social;
 pub mod replicated_world;
 pub mod social_client;
@@ -15,6 +17,8 @@ pub mod social_service;
 pub mod stun;
 pub mod tunnel;
 pub mod turn_relay;
+pub mod workshop;
+pub mod workshop_client;
 pub mod world_client;
 
 use quinn::Connection;

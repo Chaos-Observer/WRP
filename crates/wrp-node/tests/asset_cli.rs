@@ -1,126 +1,23 @@
 //! Independent OS processes on one machine, real IPv6 UDP and TLS.
 //! This test supplies no physical-host or public-network acceptance evidence.
+#[path = "support/replica_process.rs"]
+mod replica_process;
+use replica_process::*;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
-    io::{BufRead, BufReader, Write},
     net::UdpSocket,
-    path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
+    path::Path,
+    process::Command,
     time::{Duration, Instant},
 };
-static NEXT: AtomicU64 = AtomicU64::new(0);
-struct Directory(PathBuf);
-impl Directory {
-    fn new() -> Self {
-        let p = std::env::temp_dir().join(format!(
-            "wrp-asset-replica-cli-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&p).unwrap();
-        Self(p)
-    }
-}
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-struct Host(Child);
-impl Drop for Host {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-fn credentials(base: &Path, name: &str) {
-    let rcgen::CertifiedKey { cert, key_pair } =
-        rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
-    std::fs::write(base.join(format!("{name}.cert.der")), cert.der()).unwrap();
-    std::fs::write(
-        base.join(format!("{name}.key.der")),
-        key_pair.serialize_der(),
-    )
-    .unwrap();
-}
-fn start(base: &Path, id: u64, initialize: bool) -> (Host, String) {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_wrp-asset-replica"));
-    command.arg(base.join(format!("member-{id}.json")));
-    if initialize {
-        command.arg("--initialize");
-    }
-    let mut child = command
-        .current_dir(std::env::temp_dir())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let stdout = child.stdout.take().unwrap();
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut line = String::new();
-        let _ = BufReader::new(stdout).read_line(&mut line);
-        let _ = tx.send(line);
-    });
-    let host = Host(child);
-    let line = rx
-        .recv_timeout(Duration::from_secs(15))
-        .expect("replica listener deadline");
-    let ready: Value = serde_json::from_str(&line).expect("replica readiness JSON");
-    assert_eq!(ready["readiness"], "listeners_bound");
-    assert_eq!(ready["replica_profile"], "wrp-assets-raft-quic-alpha/1");
-    assert_eq!(ready["enrollment_policy"].as_array().unwrap().len(), 32);
-    std::fs::write(
-        base.join(format!("policy-{id}.json")),
-        ready["enrollment_policy"].to_string(),
-    )
-    .unwrap();
-    (host, ready["client_address"].as_str().unwrap().into())
-}
-fn configure_clients(base: &Path, id: u64, address: &str) {
-    for actor in 1..=3 {
-        let c = json!({"actor":vec![actor;32],"bind":"[::1]:0","server_address":address,"server_name":"localhost","world":vec![9;32],
-            "certificate":format!("user-{actor}.cert.der"),"private_key":format!("user-{actor}.key.der"),"server_certificate":format!("voter-{id}.cert.der")});
-        let mut c = c;
-        c["replica_group"] = json!({"host_profile":"assets-raft-host/1","enrollment_policy":serde_json::from_slice::<Value>(&std::fs::read(base.join(format!("policy-{id}.json"))).unwrap()).unwrap(),"alternates":[]});
-        std::fs::write(
-            base.join(format!("client-{id}-{actor}.json")),
-            c.to_string(),
-        )
-        .unwrap();
-    }
-}
-fn client(base: &Path, id: u64, actor: u8, input: Value) -> Value {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_wrp-asset-client"))
-        .arg(base.join(format!("client-{id}-{actor}.json")))
-        .current_dir(std::env::temp_dir())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.to_string().as_bytes())
-        .unwrap();
-    let output = child.wait_with_output().unwrap();
-    if !output.status.success() {
-        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
-        if error["error"] == "no enrolled asset replica provided a matching quorum read" {
-            return json!("Unavailable");
-        }
-    }
-    assert!(
-        output.status.success(),
-        "client failed {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice::<Value>(&output.stdout).unwrap()
-}
+
+const ACTORS: u8 = 3;
+const PROFILE: &str = "assets-raft-host/1";
+const REPLICA_PROFILE: &str = "wrp-assets-raft-quic-alpha/1";
+const REPLICA: &str = env!("CARGO_BIN_EXE_wrp-asset-replica");
+const CLIENT: &str = env!("CARGO_BIN_EXE_wrp-asset-client");
+const NO_QUORUM: &str = "no enrolled asset replica provided a matching quorum read";
 
 fn input(request: Value) -> Value {
     json!({"operation":vec![200;16],"request":request})

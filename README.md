@@ -10,7 +10,7 @@ WRP 的目标是让世界、资产、创作、社交、消息和 AI 服务由参
 
 从[模块边界与整合计划](docs/project/architecture/modules.md)了解状态域、运行入口和交付顺序。[模块索引](docs/project/architecture/module-index.md)对照 19 项模块提议和 8 项基础责任，逐项给出实际 Cargo 依赖、源码、验证范围与下一项验收。模块名描述职责，部署按信任边界与原子约束组合。
 
-[协作工坊](docs/project/architecture/workshop.md)是开发分支上的 Rust 集成示例。两个合成代理争用同一份用户委托，制作同时检查材料、共享额度、唯一物品、回执和事件。可运行 `cargo run --locked -p wrp-replication --example workshop` 离线复验。工坊目前无公开网络入口，不在 Link alpha.2 下载包中。
+[协作工坊](docs/project/architecture/workshop.md)是开发分支上的 Rust 集成示例。两个合成代理争用同一份用户委托，制作同时检查材料、共享额度、唯一物品、回执和事件。可运行 `cargo run --locked -p wrp-replication --example workshop` 离线复验。[原生工坊服务](docs/project/architecture/workshop-service.md)另有[两台物理机、三个投票进程的 34 项检查](docs/project/architecture/workshop-pair-20261222.json)。需要固定登记，仅供受控试验，未收入 Link alpha.2 下载包。
 
 ## 免网络配置的双人和三机试用
 

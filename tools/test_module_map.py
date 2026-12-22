@@ -44,6 +44,28 @@ class ModuleMap(TestCase):
             with self.assertRaises(ValueError):
                 review.validate(self.data)
 
+    def test_two_host_checks_never_count_as_three_hosts(self):
+        row = self.rows['Authorization']
+        self.assertEqual(row['status'], 'pair')
+        row['physical'] = list(row['two_host'])
+        row['status'] = 'physical'
+        with self.assertRaises(ValueError):
+            review.validate(self.data)
+        row['physical'] = []
+        row['status'] = 'pair'
+        for refs in ([], ['invented'], ['device-revoked', 'device-revoked']):
+            row['two_host'] = refs
+            with self.subTest(refs=refs), self.assertRaises(ValueError):
+                review.validate(self.data)
+
+    def test_pair_report_preserves_real_placement_and_scope(self):
+        for key, value in [('physical_hosts', 3), ('voter_hosts', [1, 2, 3]),
+                           ('passed', False), ('changed_inputs', ['source.rs'])]:
+            report = review.load(review.PAIR)
+            report[key] = value
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                review.pair_checks(report)
+
     def test_missing_files_and_nonlocal_paths_fail(self):
         for name in ('missing.rs', '../outside', '/absolute', 'C:/elsewhere', 'x\\y', './README.md'):
             self.rows['Store']['code'] = [name]

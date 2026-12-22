@@ -19,6 +19,7 @@ PLAN = "specs/architecture/v1.2.json"
 RELEASE = "specs/release/v1-design-plan.json"
 REPLICAS = "docs/project/replica-physical-20261222.json"
 LINK = "experiments/wrp-link/three-host-alpha2.json"
+PAIR = "docs/project/architecture/workshop-pair-20261222.json"
 LAYERS = ("基础", "决定与恢复", "资源与计算", "应用", "接入与演进")
 ORIGINAL = {
     "Connection": "Link/WRP-Connection", "Identity": "ID", "Compute": "Calc",
@@ -26,7 +27,7 @@ ORIGINAL = {
     **{x: x for x in "Security IO Store IM Event State Asset Things Domain Agent World Runtime Examples".split()},
 }
 SUPPORT = "Protocol Authorization Replication Content Vault SDK Ops Evolution".split()
-STATUS = {"design": "仅设计", "fragment": "分散实现", "local": "局部验证", "physical": "部分三机"}
+STATUS = {"design": "仅设计", "fragment": "分散实现", "local": "局部验证", "pair": "部分两机", "physical": "部分三机"}
 LISTS = ("requires", "components", "interfaces", "architecture", "release", "code", "physical")
 
 
@@ -102,6 +103,23 @@ def historical_checks():
     return checks
 
 
+def pair_checks(report):
+    """Separate process votes from independently placed machines."""
+    require(report["schema"] == "wrp-rust-two-host-workshop/1" and report["passed"] is True
+            and report["physical_hosts"] == 2 and report["voter_hosts"] == [1, 2, 2]
+            and report["changed_inputs"] == [] and report["temporary_directories_removed"] == 3,
+            "invalid two-host workshop scope")
+    workshop = report["workshop"]
+    require([(r["member"], r["host"]) for r in workshop["physical_voters"]] == [(1, 1), (2, 2), (3, 2)]
+            and workshop["client_routing"]["public_ipv6_acceptance"] is False
+            and workshop["replica_profile"] == "wrp-workshop-raft-quic-alpha/1",
+            "inconsistent workshop placement or acceptance")
+    cases = report["checks"]
+    require(isinstance(cases, list) and len(cases) == len(set(cases)) == report["checks_passed"]
+            and all(isinstance(case, str) and case for case in cases), "workshop case count")
+    return set(cases)
+
+
 def validate(data):
     arch, release = load(PLAN), load(RELEASE)
     require(data["schema"] == "wrp-module-map/1" and data["baseline"] == arch["design_version"]
@@ -110,6 +128,7 @@ def validate(data):
     require(isinstance(rows, list) and all(isinstance(r, dict) for r in rows), "bad module list")
     one_each((r["id"] for r in rows), [*ORIGINAL, *SUPPORT], "module ids")
     checks = historical_checks()
+    paired = pair_checks(load(PAIR))
     for row in rows:
         name = row["id"]
         expected = "WRP-" + ORIGINAL[name] if name in ORIGINAL else None
@@ -126,6 +145,10 @@ def validate(data):
             local_file(rel)
         require(bool(row["physical"]) == (row["status"] == "physical")
                 and set(row["physical"]) <= checks, f"{name} needs specific three-host evidence")
+        cited = row.get("two_host", [])
+        require(isinstance(cited, list) and len(cited) == len(set(cited))
+                and set(cited) <= paired and (row["status"] != "pair" or cited)
+                and (not cited or row["status"] != "design"), f"{name} invalid two-host evidence")
         for key in ("components", "interfaces"):
             require(row[key] and set(row[key]) <= {x["id"] for x in arch[key]}, f"{name} bad {key}")
     acyclic({r["id"]: r["requires"] for r in rows}, "module")
@@ -149,7 +172,8 @@ def render(data, graph):
         "从 [模块设计](modules.md) 进入。此页由 `python tools/verify_module_map.py --write` 生成。",
         "调整职责时先修改[模块清单](../../../" + MAP + ")，再重建本页。", "",
         "“仅设计”缺独立实现。“分散实现”有相关代码，尚无统一能力。“局部验证”限于已有局部测试。"
-        "“部分三机”只对应下方列出的历史检查，不能当作整个模块、所有源码或独立运营者通过验收。", "",
+        "“部分两机”与“部分三机”限于下方列出的历史检查，不能当作整个模块、所有源码或独立运营者通过验收。"
+        "工坊两机试验有三个进程，其中两个在同一台 Linux 主机。", "",
         "R 编号和发布编号各选一个推进负责人，方便排查无人负责和重复记账。"
         "原 [v1.2 组件及接口](../../../" + PLAN + ") 与[发布计划](../../../" + RELEASE + ") 保留原定义。"
         "横向模块可以参与其他模块的验收。", "",
@@ -183,6 +207,9 @@ def render(data, graph):
                 refs = [f"[`{case}`](../../../{LINK if case.startswith('link/') else REPLICAS})"
                         for case in row["physical"]]
                 lines += ["", "对应三机记录　" + " · ".join(refs)]
+            if row.get("two_host"):
+                refs = [f"[`{case}`](../../../{PAIR})" for case in row["two_host"]]
+                lines += ["", "对应工坊两机记录　" + " · ".join(refs)]
     return "\n".join(lines) + "\n"
 
 

@@ -4,7 +4,29 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
-from verify_rust_replica_multihost import digest, install_replicas
+from verify_rust_replica_multihost import digest, install_replicas, workshop_placement
+
+
+class WorkshopPlacement(unittest.TestCase):
+    def setUp(self):
+        self.records = [dict(address=f'host-{i}', ssh_host_key_sha256=f'pin-{i}', architecture=a)
+                        for i, a in enumerate(('aarch64', 'x86_64'))]
+
+    def test_default_requires_two_distinct_remote_hosts(self):
+        self.assertEqual(workshop_placement(self.records), self.records)
+        for field in ('address', 'ssh_host_key_sha256'):
+            duplicate = dict(self.records[1])
+            duplicate[field] = self.records[0][field]
+            with self.assertRaises(ValueError):
+                workshop_placement([self.records[0], duplicate])
+
+    def test_two_host_fallback_is_explicit_and_unambiguous(self):
+        self.assertEqual(workshop_placement(self.records, 'x86_64'), [self.records[1]] * 2)
+        with self.assertRaises(ValueError):
+            workshop_placement(self.records, 'unsupported')
+        self.records[1]['architecture'] = 'aarch64'
+        with self.assertRaises(ValueError):
+            workshop_placement(self.records, 'aarch64')
 
 
 class ReplicaUpload(unittest.TestCase):

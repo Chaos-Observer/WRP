@@ -3,7 +3,7 @@
 从 [模块设计](modules.md) 进入。此页由 `python tools/verify_module_map.py --write` 生成。
 调整职责时先修改[模块清单](../../../specs/architecture/module-map-v1.json)，再重建本页。
 
-“仅设计”缺独立实现。“分散实现”有相关代码，尚无统一能力。“局部验证”限于已有局部测试。“部分三机”只对应下方列出的历史检查，不能当作整个模块、所有源码或独立运营者通过验收。
+“仅设计”缺独立实现。“分散实现”有相关代码，尚无统一能力。“局部验证”限于已有局部测试。“部分两机”与“部分三机”限于下方列出的历史检查，不能当作整个模块、所有源码或独立运营者通过验收。工坊两机试验有三个进程，其中两个在同一台 Linux 主机。
 
 R 编号和发布编号各选一个推进负责人，方便排查无人负责和重复记账。原 [v1.2 组件及接口](../../../specs/architecture/v1.2.json) 与[发布计划](../../../specs/release/v1-design-plan.json) 保留原定义。横向模块可以参与其他模块的验收。
 
@@ -35,10 +35,10 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 | WRP-Security | [WRP-Security](#wrp-security) | 部分三机 | Protocol | C01 C03 C15 I01 I03 I15 | SEC-001 |
 | WRP-IO | [WRP-IO](#wrp-io) | 分散实现 | Protocol | C01 C06 C10 I04 I05 I12 | TWIN-001 |
 | WRP-Link/WRP-Connection | [WRP-Connection](#wrp-connection) | 部分三机 | Protocol, IO, Security | C06 C15 I01 I04 I15 | R04 R05 NET-001 NET-002 NET-003 |
-| WRP-ID | [WRP-Identity](#wrp-identity) | 局部验证 | Protocol, Security | C02 I02 I14 | R06 R07 AUTH-001 |
+| WRP-ID | [WRP-Identity](#wrp-identity) | 部分两机 | Protocol, Security | C02 I02 I14 | R06 R07 AUTH-001 |
 | WRP-Domain | [WRP-Domain](#wrp-domain) | 部分三机 | Protocol, Security | C01 C04 C16 I01 I16 | R03 SYS-001 |
 | WRP-State | [WRP-State](#wrp-state) | 部分三机 | Protocol, Domain | C04 C05 I04 I06 | R10 WRITE-001 |
-| 补充 | [WRP-Authorization](#wrp-authorization) | 局部验证 | Identity, State | C02 C03 C04 I02 I03 I04 | R08 R09 AUTH-002 |
+| 补充 | [WRP-Authorization](#wrp-authorization) | 部分两机 | Identity, State | C02 C03 C04 I02 I03 I04 | R08 R09 AUTH-002 |
 | WRP-Event | [WRP-Event](#wrp-event) | 分散实现 | Protocol, State | C04 C05 C13 I04 I05 I06 | R11 |
 | WRP-Store | [WRP-Store](#wrp-store) | 部分三机 | Protocol, IO | C05 C15 I05 I06 I15 | R14 R15 STORE-001 |
 | 补充 | [WRP-Replication](#wrp-replication) | 部分三机 | Connection, Domain, State, Store | C01 C04 C05 C06 I04 I06 I16 | R12 R13 WRITE-002 |
@@ -109,11 +109,13 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 稳定账户、设备、控制代次、恢复与可选别名。公钥与业务账户分开。
 
-**当前边界**　账户区已在 Pelagos 验证设备登记、撤销和恢复。Link 仍用临时端点。
+**当前边界**　工坊两机验证了域内设备登记、撤权和重登。Pelagos 账户区验证过恢复。Link 仍使用临时端点。
 
 **下一项验收**　同一账户换设备、换世界后保留授权范围。撤销、恢复和同键重登均隔离旧请求。
 
-[`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-node/src/account_region.rs`](../../../crates/wrp-node/src/account_region.rs)
+[`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-node/src/account_region.rs`](../../../crates/wrp-node/src/account_region.rs) · [`crates/wrp-node/src/workshop.rs`](../../../crates/wrp-node/src/workshop.rs)
+
+对应工坊两机记录　[`controller-enrolled-device`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`device-revoked`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`same-device-new-enrollment`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`old-grant-stays-revoked`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
 ## 决定与恢复
 
@@ -145,21 +147,25 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 有序核验用途、域、设备代次、共享预算与撤销。预检查不消费额度。
 
-**当前边界**　账户区同序撤权、单域工坊共享次数各有回环验证。通用代理仍按任务保存额度。
+**当前边界**　工坊两机验证了同一委托的并发消费、撤销及重启。通用代理旧剖面的预算仍按任务保存。
 
-**下一项验收**　两个代理争最后一份额度，撤销与提交两种顺序均验证。重启不能补回已花额度。
+**下一项验收**　跨应用关联委托根、批准用途和可用额度。取消、超时和恢复不能产生第二次工具执行。
 
-[`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-core/src/agent.rs`](../../../crates/wrp-core/src/agent.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs)
+[`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-core/src/agent.rs`](../../../crates/wrp-core/src/agent.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs) · [`crates/wrp-node/tests/workshop_cli.rs`](../../../crates/wrp-node/tests/workshop_cli.rs)
+
+对应工坊两机记录　[`one-shared-grant`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`concurrent-agents-one-winner`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`revoked-agent-cannot-replay`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`retained-shared-grant-exhaustion`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
 ### WRP-Event
 
 区分意图、观测、决定和履约。已提交事件可按游标重读，消费者按事件键去重。
 
-**当前边界**　已有应用历史、邮箱游标和工坊事件补读，缺统一持久收件、待发箱和跨服务消费位点。
+**当前边界**　工坊具备按账户授权、按游标补读的有界事件，社交另有邮箱游标。跨服务待发箱、持久消费与投递尚未统一。
 
 **下一项验收**　原子提交后通知前退出，重启后补投。重复通知只产生一次消费，撤权后不继续泄露内容。
 
-[`crates/wrp-social/src/checkpoint.rs`](../../../crates/wrp-social/src/checkpoint.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs)
+[`crates/wrp-social/src/checkpoint.rs`](../../../crates/wrp-social/src/checkpoint.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs) · [`crates/wrp-node/src/workshop.rs`](../../../crates/wrp-node/src/workshop.rs)
+
+对应工坊两机记录　[`event-page-private`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`event-cursor-recovery`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
 ### WRP-Store
 
@@ -189,13 +195,15 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 组合服务，管理启动、资源、隔离、提交与停止。插件仅获得已授权的接口。
 
-**当前边界**　已有应用适配器与多类独立节点进程，三机验证四个服务。统一监督器未完成。
+**当前边界**　账户区与工坊共用受限启动和关闭逻辑。另有四个服务的历史三机试验。统一监督器未完成。
 
 **下一项验收**　恢复未完成前拒绝写入，关闭前停止新任务，受控重启后原键可查，停掉门户仍可运行。
 
-[`crates/wrp-node/src/lib.rs`](../../../crates/wrp-node/src/lib.rs) · [`crates/wrp-node/src/replicated_world.rs`](../../../crates/wrp-node/src/replicated_world.rs) · [`crates/wrp-replication/src/application.rs`](../../../crates/wrp-replication/src/application.rs)
+[`crates/wrp-node/src/lib.rs`](../../../crates/wrp-node/src/lib.rs) · [`crates/wrp-node/src/replicated_world.rs`](../../../crates/wrp-node/src/replicated_world.rs) · [`crates/wrp-replication/src/application.rs`](../../../crates/wrp-replication/src/application.rs) · [`crates/wrp-node/src/replica_runtime.rs`](../../../crates/wrp-node/src/replica_runtime.rs)
 
 对应三机记录　[`world/physical-quorum-write`](../../../docs/project/replica-physical-20261222.json) · [`asset/issuer-quorum-confirmed`](../../../docs/project/replica-physical-20261222.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`social/direct-accepted`](../../../docs/project/replica-physical-20261222.json)
+
+对应工坊两机记录　[`replacement-has-quorum`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`minority-read-fenced`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`minority-write-fenced`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
 ## 资源与计算
 
@@ -249,13 +257,15 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 把输入编译为有前提的动作，在决定位置复核距离、容量、资源和权限。
 
-**当前边界**　采集和协作校准有三机试验。工坊单域制作只经本机回环验证，未接通用跨域事务。
+**当前边界**　采集和协作校准有三机试验。工坊通过两机三进程的单域制作与恢复试验，未接跨域事务。
 
-**下一项验收**　玩家与代理竞争最后一份材料，扣料、占用、产物、预算和事件要么一起提交，要么都不发生。
+**下一项验收**　用户、代理和两个区域并发使用同一工具，只有一个有效持有者，跨域等待期间不重复交付。
 
-[`crates/wrp-world/src/lib.rs`](../../../crates/wrp-world/src/lib.rs) · [`crates/wrp-replication/src/alpine.rs`](../../../crates/wrp-replication/src/alpine.rs) · [`crates/wrp-replication/src/workshop.rs`](../../../crates/wrp-replication/src/workshop.rs)
+[`crates/wrp-world/src/lib.rs`](../../../crates/wrp-world/src/lib.rs) · [`crates/wrp-replication/src/alpine.rs`](../../../crates/wrp-replication/src/alpine.rs) · [`crates/wrp-replication/src/workshop.rs`](../../../crates/wrp-replication/src/workshop.rs) · [`crates/wrp-node/src/workshop.rs`](../../../crates/wrp-node/src/workshop.rs)
 
 对应三机记录　[`world/conserved-resource`](../../../docs/project/replica-physical-20261222.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json)
+
+对应工坊两机记录　[`one-material-one-event`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`used-blank-not-reissued`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`replay-never-reissues-item`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
 ### WRP-Social
 
@@ -290,6 +300,8 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 **下一项验收**　父授权撤销阻断后续子任务，未知外部效果仅凭原回执解决，高风险动作绑定明确批准。
 
 [`crates/wrp-core/src/agent.rs`](../../../crates/wrp-core/src/agent.rs) · [`crates/wrp-replication/src/agent.rs`](../../../crates/wrp-replication/src/agent.rs) · [`crates/wrp-replication/src/workshop/tests.rs`](../../../crates/wrp-replication/src/workshop/tests.rs)
+
+对应工坊两机记录　[`concurrent-agents-one-winner`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`revoked-agent-receipt-hidden`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
 ### WRP-Arbitration
 
@@ -327,11 +339,13 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 封装协商、原键持久化、查询、订阅和离线恢复。门户只依赖公开接口。
 
-**当前边界**　有原生客户端与 Web 伴随适配器，尚无统一稳定的第三方 SDK。
+**当前边界**　账户区和工坊共用固定成员拨号，工坊支持按完整意图查回执。尚无统一的第三方 SDK 和持久客户端操作日志。
 
 **下一项验收**　门户停机后独立客户端继续查询、写入和导出，低带宽及无图形模式得到相同业务结果。
 
-[`crates/wrp-node/src/world_client.rs`](../../../crates/wrp-node/src/world_client.rs) · [`crates/wrp-node/src/account_client.rs`](../../../crates/wrp-node/src/account_client.rs) · [`crates/wrp-node/src/social_client.rs`](../../../crates/wrp-node/src/social_client.rs)
+[`crates/wrp-node/src/world_client.rs`](../../../crates/wrp-node/src/world_client.rs) · [`crates/wrp-node/src/account_client.rs`](../../../crates/wrp-node/src/account_client.rs) · [`crates/wrp-node/src/social_client.rs`](../../../crates/wrp-node/src/social_client.rs) · [`crates/wrp-node/src/pinned_group.rs`](../../../crates/wrp-node/src/pinned_group.rs) · [`crates/wrp-node/src/workshop_client.rs`](../../../crates/wrp-node/src/workshop_client.rs)
+
+对应工坊两机记录　[`no-misattributed-receipt`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`discarded-receipt-recovered-after-restart`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
 ### WRP-Ops
 
@@ -357,10 +371,12 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 用独立客户端验证接口组合，暴露差异和失败。示例不定义全局协议。
 
-**当前边界**　三类代表世界各有局部验证。工坊提供可独立运行的离线 Rust 示例，尚缺虚拟设备端到端验收。
+**当前边界**　三类代表世界各有局部验证。工坊有独立 Rust 客户端和两机记录，尚缺虚拟设备端到端验收。
 
 **下一项验收**　验证跨客户端共同创作、协作工坊及虚拟设备孪生。门户断开、丢回执、撤权和重启后可逐项对账。
 
-[`experiments/wrp-link/src/main.rs`](../../../experiments/wrp-link/src/main.rs) · [`crates/wrp-node/src/bin/wrp-pelagos.rs`](../../../crates/wrp-node/src/bin/wrp-pelagos.rs) · [`crates/wrp-replication/examples/workshop.rs`](../../../crates/wrp-replication/examples/workshop.rs)
+[`experiments/wrp-link/src/main.rs`](../../../experiments/wrp-link/src/main.rs) · [`crates/wrp-node/src/bin/wrp-pelagos.rs`](../../../crates/wrp-node/src/bin/wrp-pelagos.rs) · [`crates/wrp-replication/examples/workshop.rs`](../../../crates/wrp-replication/examples/workshop.rs) · [`crates/wrp-node/src/bin/wrp-workshop-client.rs`](../../../crates/wrp-node/src/bin/wrp-workshop-client.rs)
 
 对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`world/retained-original-key-replay`](../../../docs/project/replica-physical-20261222.json)
+
+对应工坊两机记录　[`controller-can-reconcile`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`retained-controller-receipt`](../../../docs/project/architecture/workshop-pair-20261222.json)

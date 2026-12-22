@@ -1,4 +1,7 @@
-"""Three physical trusted voters with retained databases and controlled failure.
+"""Three trusted voters with retained databases and controlled failure.
+
+By default, one voter per physical host. The explicit two-host workshop
+exercise shares a Linux host and must not be used as three-host evidence.
 
 Uses authorized hosts and prior SSH pins. Credentials are process-environment
 input only. Synthetic identities are temporary. No system packages, firewall
@@ -103,6 +106,116 @@ def install_replicas(remote, root, binaries):
             'trust_limit': 'Original first-use SSH pins were not independently confirmed out of band.'}
 
 
+def workshop_checks(leader, routed, request, check, processes, start, routes, client_binary, local):
+    """Single-domain shared grant trial. The native clients never depend on a portal."""
+    account, device = [40]*32, [6]*32
+    denied = {'Refused': 'Unauthorized'}
+
+    def submit(operation, action, **fields):
+        return {'Submit': {'domain': [11]*32, 'account': account, 'operation': [operation]*16,
+                           'action': {action: fields}}}
+
+    def enroll(key):
+        return submit(key, 'Enroll', device=device, epoch=0, key=[2]*32, expires=4000000000)
+
+    def delegate(key, enrollment):
+        return submit(key, 'Delegate', device=device, epoch=0, enrollment=[enrollment]*16,
+                      agents=[[3]*32, [4]*32], uses=1, expires=3999999999)
+
+    def craft(key, grant, material):
+        return submit(key, 'Craft', grant=[grant]*16, material=[material]*32)
+
+    def lookup(actor, message):
+        return {'Lookup': {'original_actor': [actor]*32, 'intent': message['Submit']}}
+
+    def events(after):
+        return {'Events': {'account': account, 'after': after}}
+
+    first, _ = leader()
+    check('stranger-enrollment-refused', routed(enroll(1), 5) == denied)
+    check('controller-enrolled-device', routed(enroll(1))['Decision']['outcome'] == 'Enrolled')
+    check('nondevice-delegation-refused', routed(delegate(2, 1), 3) == denied)
+    check('one-shared-grant', routed(delegate(2, 1), 2)['Decision']['outcome'] == 'Delegated')
+    choices = [(3, craft(3, 2, 7)), (4, craft(4, 2, 8))]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda pair: routed(pair[1], pair[0])['Decision'], choices))
+    won = [i for i, d in enumerate(results) if isinstance(d['outcome'], dict) and 'Crafted' in d['outcome']]
+    check('concurrent-agents-one-winner', len(won) == 1 and
+          sum(d['outcome'] == 'Exhausted' for d in results) == 1)
+    winner, other = won[0], 1-won[0]
+    actor, original = choices[winner]
+    item = 7+winner
+    check('one-material-one-event', results[winner]['outcome'] == {'Crafted': {'item': [item]*32, 'event': 1}}
+          and len(routed(events(0))['Events']['events']) == 1)
+    check('event-page-private', routed(events(0), actor) == denied and routed(events(0), 5) == denied)
+    check('nonparticipant-receipt-private', routed(lookup(actor, original), 5) == denied)
+    changed = craft(actor, 2, 15-item)
+    check('same-key-other-input-conflict', routed(changed, actor) == {'Refused': 'Conflict'})
+    check('no-misattributed-receipt', routed(lookup(actor, changed)) == 'Unconfirmed')
+    processes.pop(first).stop()
+    replacement, _ = leader()
+    check('replacement-has-quorum', first != replacement)
+    expected = dict(results[winner], replayed=True)
+    check('receipt-after-leader-loss', routed(lookup(actor, original), actor) == {'Decision': expected})
+    check('original-key-replay', routed(original, actor) == {'Decision': expected})
+    check('ordered-failure-retained', routed(lookup(*choices[other])) ==
+          {'Decision': dict(results[other], replayed=True)})
+    revoke = submit(5, 'RevokeDevice', device=device, epoch=0)
+    check('device-revoked', routed(revoke)['Decision']['outcome'] == 'DeviceRevoked')
+    check('revoked-agent-cannot-replay', routed(original, actor) == denied)
+    check('revoked-agent-receipt-hidden', routed(lookup(actor, original), actor) == denied and
+          routed(lookup(actor, craft(99, 2, item)), actor) == denied)
+    check('controller-can-reconcile', routed(lookup(actor, original)) == {'Decision': expected})
+    check('same-device-new-enrollment', routed(enroll(6))['Decision']['outcome'] == 'Enrolled')
+    check('old-grant-stays-revoked', routed(craft(7, 2, 15-item), actor) == denied)
+    check('new-grant', routed(delegate(8, 6), 2)['Decision']['outcome'] == 'Delegated')
+    check('used-blank-not-reissued', routed(craft(9, 8, item), actor)['Decision']['outcome'] == 'NoMaterial')
+
+    # Deliberately discard the response at the calling process. This tests
+    # caller recovery, not a transport-level packet loss injection.
+    last = craft(10, 8, 15-item)
+    dropped = subprocess.run([str(client_binary.resolve()), str(local / f'routed-{actor}.json')],
+                             input=json.dumps(last).encode(), stdout=subprocess.DEVNULL,
+                             stderr=subprocess.PIPE, timeout=20)
+    check('response-discarded-by-caller', dropped.returncode == 0)
+    processes.pop(next(i for i in processes if i != replacement)).stop()
+    check('minority-read-fenced', request(replacement, events(0)) == 'Unavailable')
+    check('minority-write-fenced', request(replacement, craft(11, 8, item), actor) == 'Unavailable')
+    check('minority-route-fenced', routed(lookup(actor, last), expect_unavailable=True))
+    for process in processes.values():
+        process.stop()
+    processes.clear()
+    for i in (1, 2, 3):
+        start(i)
+    routes()
+    restored, _ = leader()
+    recovered = routed(lookup(actor, last), actor)['Decision']
+    check('discarded-receipt-recovered-after-restart', recovered['replayed'] is True and
+          recovered['outcome'] == {'Crafted': {'item': [15-item]*32, 'event': 2}})
+    check('retained-shared-grant-exhaustion',
+          routed(craft(11, 8, item), actor)['Decision']['outcome'] == 'Exhausted')
+    check('retained-original-revocation', routed(original, actor) == denied)
+    check('retained-controller-receipt', routed(lookup(actor, original)) == {'Decision': expected})
+    check('event-cursor-recovery', [e['sequence'] for e in routed(events(1))['Events']['events']] == [2]
+          and routed(events(2))['Events']['events'] == [])
+    check('replay-never-reissues-item', routed(last, actor) == {'Decision': recovered} and
+          [e['item'] for e in routed(events(0))['Events']['events']] == [[item]*32, [15-item]*32])
+    return first, replacement, restored
+
+
+def workshop_placement(records, cohost=None):
+    """Use two private directories on one host only if explicitly requested."""
+    if len(records) != 2 or any(len({r[field] for r in records}) != 2
+                                for field in ('address', 'ssh_host_key_sha256')):
+        raise ValueError('expected two distinct prior host records')
+    if cohost is None:
+        return records
+    selected = [r for r in records if r['architecture'] == cohost]
+    if len(selected) != 1:
+        raise ValueError('expected a unique matching workshop host')
+    return selected * 2
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', required=True, type=Path)
@@ -112,17 +225,23 @@ def main():
     parser.add_argument('--include-social', action='store_true', help='Also run an independent social cluster with sibling binaries')
     parser.add_argument('--include-alpine', action='store_true', help='Exercise the cooperative survey group')
     parser.add_argument('--include-assets', action='store_true', help='Exercise authenticated asset ownership and retained balances')
+    parser.add_argument('--primary-service', choices=('world','workshop'), default='world',
+                        help='Profile of --replica-binary and --client-binary (default: world)')
+    parser.add_argument('--cohost-workshop-on', choices=('x86_64', 'aarch64'),
+                        help='Two-host fallback. Run voters 2 and 3 on one Linux host. Requires prebuilt workshop only.')
     parser.add_argument('--prebuilt-root', type=Path,
                         help='Use local <arch>-unknown-linux-musl/debug voters. Skips all remote builds and workspace tests.')
     args = parser.parse_args()
     suffix = args.replica_binary.suffix
-    binaries = {'world': (args.replica_binary, args.client_binary)}
+    binaries = {args.primary_service: (args.replica_binary, args.client_binary)}
     if args.include_social:
         binaries['social'] = tuple(args.replica_binary.with_name('wrp-social-' + name + suffix) for name in ('replica', 'client'))
     if args.include_alpine:
         binaries['alpine'] = tuple(args.replica_binary.with_name('wrp-alpine-' + name + suffix) for name in ('replica', 'client'))
     if args.include_assets:
         binaries['asset'] = tuple(args.replica_binary.with_name('wrp-asset-' + name + suffix) for name in ('replica', 'client'))
+    if args.cohost_workshop_on and (set(binaries) != {'workshop'} or not args.prebuilt_root):
+        parser.error('cohosting requires a standalone prebuilt workshop trial')
     for pair in binaries.values():
         if not all(path.is_file() for path in pair):
             parser.error('build all requested binaries first')
@@ -133,7 +252,8 @@ def main():
         parser.error('build local node binaries first')
     out.mkdir(parents=True, exist_ok=False)
     credentials = json.loads(os.environ.pop('WRP_VERIFY_SSH_CREDENTIALS'))
-    records = json.loads(args.prior_evidence.read_text(encoding='utf-8'))['remote_hosts']
+    records = workshop_placement(json.loads(args.prior_evidence.read_text(encoding='utf-8'))['remote_hosts'],
+                                 args.cohost_workshop_on)
     archive, before = bundle()
     before["tools/verify_rust_replica_multihost.py"] = digest(Path(__file__).read_bytes())
     report = {'schema': 'wrp-rust-physical-replication/1', 'started_utc': datetime.now(timezone.utc).isoformat(),
@@ -142,6 +262,14 @@ def main():
               'checks': [], 'remote_builds': [], 'cleanup': [],
               'execution_mode': 'prebuilt-no-remote-tests' if args.prebuilt_root else 'remote-workspace',
               'local_binaries': binary_hashes(binaries)}
+    report['physical_hosts'] = 2 if args.cohost_workshop_on else 3
+    report['voter_hosts'] = [1, 2, 2] if args.cohost_workshop_on else [1, 2, 3]
+    if args.cohost_workshop_on:
+        report['schema'] = 'wrp-rust-two-host-workshop/1'
+        report['scope'] = ('Three processes on TWO physical hosts. Voter 1 on Windows, voters 2 and 3 on '
+                           'one Linux host in separate directories. Private IPv4 QUIC, mutual TLS and pins. '
+                           'Loss of the Linux host removes quorum. No three-host, public IPv6, WAN, '
+                           'independent operator, malicious voter, browser or release acceptance.')
     remotes, processes = [], {}
     policy_ids = {}
     local_temp = None
@@ -204,8 +332,10 @@ def main():
             social = service == 'social'
             alpine = service == 'alpine'
             asset = service == 'asset'
+            workshop = service == 'workshop'
+            actors = (1, 2, 3, 4, 5) if workshop else (1, 2)
             quorum_error = ('no enrolled asset replica provided a matching quorum read' if asset else 'no enrolled survey replica provided a matching quorum read' if alpine else 'no enrolled social replica provided a matching quorum read' if social else 'no enrolled replica provided a matching quorum read')
-            evidence = report.setdefault(service, {}) if social or alpine or asset else report
+            evidence = report.setdefault(service, {}) if service != 'world' else report
             policy_ids = {}
             profile = 'wrp-social-raft-quic-alpha/1' if social else 'wrp-raft-quic-alpha/2'
 
@@ -214,6 +344,10 @@ def main():
 
             if asset:
                 profile = 'wrp-assets-raft-quic-alpha/1'
+
+            if workshop:
+                profile = 'wrp-workshop-raft-quic-alpha/1'
+                quorum_error = 'no enrolled workshop replica provided a matching quorum read'
 
             def decode(raw):
                 value = json.loads(raw)
@@ -224,13 +358,15 @@ def main():
                 return value['reply']
 
             ports = {1: free_port(), 2: remote_port(remotes[0]), 3: remote_port(remotes[1])}
-            certs = {name: identity(name) for name in ['voter-1', 'voter-2', 'voter-3', 'user-1', 'user-2']}
+            if args.cohost_workshop_on and ports[2] == ports[3]:
+                raise RuntimeError('cohosted voter port allocation collided')
+            certs = {name: identity(name) for name in ['voter-1', 'voter-2', 'voter-3', *(f'user-{a}' for a in actors)]}
             members = [{'id': i, 'certificate': f'voter-{i}.cert.der', 'address': f'{addresses[i]}:{ports[i]}', 'server_name': 'localhost'} for i in range(1,4)]
             local = Path(local_temp.name) / service
             local.mkdir()
             for name, (cert, key) in certs.items():
                 (local / (name + '.cert.der')).write_bytes(cert)
-                if name in ('voter-1', 'user-1', 'user-2'):
+                if name == 'voter-1' or name.startswith('user-'):
                     (local / (name + '.key.der')).write_bytes(key)
                 for i, remote in enumerate(remotes, 2):
                     remote.put(name + '.cert.der', cert)
@@ -240,12 +376,19 @@ def main():
             for i in range(1,4):
                 c = {'member': i, ('domain' if social else 'world'): [11]*32, 'replica_bind': f'0.0.0.0:{ports[i]}', 'client_bind': '0.0.0.0:0',
                      'database': service + '-replica.sqlite', 'certificate': f'voter-{i}.cert.der', 'private_key': f'voter-{i}.key.der',
-                     'members': members, 'clients': [{'certificate': f'user-{a}.cert.der', 'actor': [a]*32} for a in (1,2)]}
+                     'members': members, 'clients': [{'certificate': f'user-{a}.cert.der', 'actor': [a]*32} for a in actors]}
                 if alpine:
                     c['host_profile'] = 'alpine-raft-host/1'
                 if asset:
                     c['host_profile'] = 'assets-raft-host/1'
                     c['asset_issuers'] = [[1]*32]
+                if workshop:
+                    c['host_profile'] = 'workshop-raft-host/1'
+                    c['workshop_genesis'] = {
+                        'domain': [11]*32, 'recipe_digest': [12]*32,
+                        'accounts': [{'account': [40]*32, 'controller': [1]*32, 'recovery': [10]*32}],
+                        'materials': [[7]*32, [8]*32],
+                    }
                 if i == 1:
                     configs[i] = local / 'replica.json'
                     configs[i].write_text(json.dumps(c), encoding='utf-8')
@@ -275,26 +418,28 @@ def main():
                 policy_ids[i] = policy
 
                 port = int(ready['client_address'].rsplit(':',1)[1])
-                for actor in (1,2):
+                for actor in actors:
                     c = {'actor':[actor]*32, 'bind':'0.0.0.0:0', 'world':[11]*32, 'server_address':f'{addresses[i]}:{port}', 'server_name':'localhost',
                          'certificate':f'user-{actor}.cert.der', 'private_key':f'user-{actor}.key.der', 'server_certificate':f'voter-{i}.cert.der'}
                     if alpine:
                         c['replica_group'] = {'host_profile':'alpine-raft-host/1','enrollment_policy':policy,'alternates':[]}
                     if asset:
                         c['replica_group'] = {'host_profile':'assets-raft-host/1','enrollment_policy':policy,'alternates':[]}
+                    if workshop:
+                        c['replica_group'] = {'host_profile':'workshop-raft-host/1','enrollment_policy':policy,'alternates':[]}
                     (local / f'client-{i}-{actor}.json').write_text(json.dumps(c),encoding='utf-8')
 
             def request(i, value, actor=1):
                 r = subprocess.run([str(client_binary.resolve()),str(local / f'client-{i}-{actor}.json')],
                                    input=json.dumps(value).encode(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15)
-                if (alpine or asset) and r.returncode == 1 and json.loads(r.stderr).get('error') == quorum_error:
+                if (alpine or asset or workshop) and r.returncode == 1 and json.loads(r.stderr).get('error') == quorum_error:
                     return 'Unavailable'
                 if r.returncode:
                     raise RuntimeError('cross-host user request failed ' + r.stderr.decode(errors='replace'))
                 return decode(r.stdout)
 
             def configure_routes():
-                for actor in (1,2):
+                for actor in actors:
                     config = json.loads((local / f'client-1-{actor}.json').read_text(encoding='utf-8'))
                     alternates = []
                     for member in (2,3):
@@ -307,6 +452,8 @@ def main():
                         config['replica_group']['host_profile'] = 'social-raft-host/1'
                     if asset:
                         config['replica_group']['host_profile'] = 'assets-raft-host/1'
+                    if workshop:
+                        config['replica_group']['host_profile'] = 'workshop-raft-host/1'
                     if actor == 1:
                         primary_ipv4 = {key:config[key] for key in ('server_address','server_name','server_certificate')}
                         config['bind'] = '[::1]:0'
@@ -326,6 +473,8 @@ def main():
                 return decode(result.stdout)
 
             def snapshot(i):
+                if workshop:
+                    return request(i, 'Probe')
                 if asset:
                     return request(i, {'operation':[200]*16,'request':{'Balance':{'item':'alloy'}}})
                 if social:
@@ -337,6 +486,8 @@ def main():
                 while time.monotonic()<deadline:
                     for i in list(processes):
                         value = snapshot(i)
+                        if workshop and isinstance(value, dict) and 'Leader' in value:
+                            return i, value['Leader']
                         if social and isinstance(value, dict) and 'Found' in value:
                             return i, value
                         if asset and isinstance(value, dict) and 'Balance' in value:
@@ -356,7 +507,8 @@ def main():
 
             for i in (2,3,1):
                 start(i, i == 1)
-            check('physical-voters-share-static-authorization-policy',len({tuple(p) for p in policy_ids.values()}) == 1)
+            check('cohosted-voters-share-static-authorization-policy' if args.cohost_workshop_on else
+                  'physical-voters-share-static-authorization-policy', len({tuple(p) for p in policy_ids.values()}) == 1)
             evidence['enrollment_policy'] = policy_ids[1]
             evidence['replica_profile'] = profile
             configure_routes()
@@ -366,17 +518,23 @@ def main():
             if social:
                 routing_probe = {'operation':[201]*16,'request':{'Describe':{'profile':'social-raft-host/1'}}}
                 description = routed_request(routing_probe)['ReplicaDescription']
+            elif workshop:
+                description = routed_request('Probe')['Leader']
             else:
                 description = routed_request({'operation':[201]*16,'request':'Describe'})['Description']
             check('ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route',description['actor']==[1]*32)
             evidence['client_routing'] = {
                 'preferred_ipv6': 'held local IPv6 UDP socket with no QUIC service',
-                'fallback': 'explicitly pinned private IPv4 endpoints on three physical devices',
+                'fallback': f"explicitly pinned private IPv4 endpoints on {report['physical_hosts']} physical devices",
                 'same_voter_multiple_addresses': True,
                 'public_ipv6_acceptance': False,
             }
 
-            if asset:
+            if workshop:
+                first, replacement, restored = workshop_checks(
+                    leader, routed_request, request, check, processes, start, configure_routes,
+                    client_binary, local)
+            elif asset:
                 first, state = leader()
                 check('empty-asset-balance', state['revision']=='0' and state['available']=='0')
                 def query(kind, **fields):
@@ -588,7 +746,9 @@ def main():
             evidence['initial_leader']=first
             evidence['replacement_leader']=replacement
             evidence['restored_leader']=restored
-            evidence['physical_voters']=[{'member':1,'platform':'Windows x86_64'},{'member':2,'platform':records[0]['architecture']},{'member':3,'platform':records[1]['architecture']}]
+            platforms = ['Windows x86_64', records[0]['architecture'], records[1]['architecture']]
+            evidence['physical_voters'] = [{'member': i + 1, 'platform': platform, 'host': report['voter_hosts'][i]}
+                                           for i, platform in enumerate(platforms)]
 
             for p in processes.values(): p.stop()
             processes.clear()

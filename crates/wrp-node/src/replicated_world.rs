@@ -64,6 +64,8 @@ pub struct HostConfig {
     pub asset_issuers: Option<Vec<IdentityId>>,
     #[serde(default)]
     pub account_genesis: Option<crate::account_region::Genesis>,
+    #[serde(default)]
+    pub workshop_genesis: Option<wrp_world::workshop::Genesis>,
     pub member: u64,
     pub world: WorldId,
     pub replica_bind: SocketAddr,
@@ -96,6 +98,11 @@ pub async fn open_account_region(
     path: &Path,
 ) -> Result<Running<wrp_replication::account_region::AccountRegion>> {
     open_for(path, crate::account_region::PROFILE).await
+}
+pub async fn open_workshop(
+    path: &Path,
+) -> Result<Running<wrp_replication::workshop::WorkshopApplication>> {
+    open_for(path, crate::workshop::PROFILE).await
 }
 pub async fn open_assets(path: &Path) -> Result<Running<wrp_replication::assets::Assets>> {
     open_for(path, crate::asset_service::PROFILE).await
@@ -189,6 +196,11 @@ async fn open_for<A: Application>(path: &Path, profile: &str) -> Result<Running<
         Some(_) => return Err("account genesis requires account region profile".into()),
         None => None,
     };
+    let workshop_genesis = match (c.workshop_genesis, profile == crate::workshop::PROFILE) {
+        (Some(input), true) => Some(crate::workshop::validate_genesis(input, c.world, &clients)?),
+        (None, false) => None,
+        _ => return Err("workshop genesis and host profile must agree".into()),
+    };
     let replica_endpoint = server_endpoint(
         c.replica_bind,
         vec![certificate.clone()],
@@ -230,6 +242,14 @@ async fn open_for<A: Application>(path: &Path, profile: &str) -> Result<Running<
         outgoing = outgoing.with_governance_policy(&bytes)?;
         replica_network = replica_network.with_governance_policy(&bytes)?;
     }
+    if let Some(workshop) = &workshop_genesis {
+        // The largest accepted genesis exceeds the raw governance byte cap in
+        // JSON. Bind its typed, canonical input with a separate purpose tag.
+        let bytes = serde_json::to_vec(&("wrp-workshop-genesis/1", workshop))?;
+        let hash = ring::digest::digest(&ring::digest::SHA256, &bytes);
+        outgoing = outgoing.with_governance_policy(hash.as_ref())?;
+        replica_network = replica_network.with_governance_policy(hash.as_ref())?;
+    }
     let raft_config = Arc::new(
         Config {
             heartbeat_interval: 200,
@@ -257,6 +277,7 @@ async fn open_for<A: Application>(path: &Path, profile: &str) -> Result<Running<
         store,
         admission: Arc::new(Semaphore::new(8)),
         genesis,
+        workshop_genesis,
     });
     Ok(Running {
         replica_endpoint,
@@ -274,6 +295,7 @@ async fn open_for<A: Application>(path: &Path, profile: &str) -> Result<Running<
 
 pub struct ReplicatedHost<A: Application = WorldApplication> {
     pub(crate) genesis: Option<Vec<wrp_replication::account_region::Entry>>,
+    pub(crate) workshop_genesis: Option<wrp_world::workshop::Genesis>,
     pub(crate) enrollment_policy: [u8; 32],
     pub(crate) world: WorldId,
     pub(crate) node_id: NodeId,

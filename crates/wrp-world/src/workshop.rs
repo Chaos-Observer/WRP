@@ -132,7 +132,8 @@ pub enum Reply {
     Noop,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Event {
     pub domain: DomainId,
     pub sequence: u64,
@@ -194,6 +195,65 @@ impl Workshop {
         self.receipts
             .get(&(account, op))
             .map(|(index, value)| (*index as u64 + 1, *value))
+    }
+
+    fn controls(&self, account: AccountId, reader: IdentityId) -> bool {
+        self.accounts
+            .get(&account)
+            .is_some_and(|a| a.controllers.contains(&reader))
+    }
+
+    /// The caller must take a quorum read barrier and supply the authenticated
+    /// reader and current time. A controller can reconcile a revoked agent.
+    /// Always authorize before looking up an operation or exposing its existence.
+    pub fn receipt_for(
+        &self,
+        reader: IdentityId,
+        at: u64,
+        original_actor: IdentityId,
+        intent: &Intent,
+    ) -> Result<Option<(u64, Outcome)>, Refusal> {
+        if self.domain != Some(intent.domain) {
+            return Err(Refusal::WrongDomain);
+        }
+        if !self.controls(intent.account, reader) {
+            if reader != original_actor {
+                return Err(Refusal::Unauthorized);
+            }
+            self.verify_actor(intent, reader, at)?;
+        }
+        Ok(self
+            .lookup(intent.account, intent.operation)
+            .filter(|(position, _)| {
+                matches!(&self.history[*position as usize - 1],
+                Entry::Submit { peer, intent: old, .. } if *peer == original_actor && old == intent)
+            }))
+    }
+
+    /// Read a bounded projection at an already authorized host read barrier.
+    /// A positive cursor must name an event in this account's own stream.
+    pub fn events_for(
+        &self,
+        reader: IdentityId,
+        account: AccountId,
+        after: u64,
+        limit: usize,
+    ) -> Result<Vec<Event>, Refusal> {
+        if !self.controls(account, reader) {
+            return Err(Refusal::Unauthorized);
+        }
+        let tail = self.events_after(after).ok_or(Refusal::Invalid)?;
+        if !(1..=MAX_MATERIALS).contains(&limit)
+            || (after != 0 && self.events[after as usize - 1].account != account)
+        {
+            return Err(Refusal::Invalid);
+        }
+        Ok(tail
+            .iter()
+            .filter(|e| e.account == account)
+            .take(limit)
+            .copied()
+            .collect())
     }
 
     fn open(&mut self, genesis: &Genesis) -> Result<(), Refusal> {

@@ -1,0 +1,121 @@
+{
+  "schema": "wrp-rust-two-host-workshop/1",
+  "started_utc": "2026-12-22T06:03:47.557230+00:00",
+  "finished_utc": "2026-12-22T06:05:46.497202+00:00",
+  "passed": true,
+  "scope": "Three processes on TWO physical hosts. Voter 1 on Windows, voters 2 and 3 on one Linux host in separate directories. Private IPv4 QUIC, mutual TLS and pins. Loss of the Linux host removes quorum. No three-host, public IPv6, WAN, independent operator, malicious voter, browser or release acceptance.",
+  "physical_hosts": 2,
+  "voter_hosts": [
+    1,
+    2,
+    2
+  ],
+  "execution_mode": "prebuilt-no-remote-tests",
+  "local_binaries": {
+    "wrp-workshop-replica.exe": "3d781c7cce1f78f60d37a59c66d5221115a4215781fd4ca777849f3a9e2ad533",
+    "wrp-workshop-client.exe": "fd21ebe08d82baeff80e45199925560d6f354cb4c75ff5fc80b67067678701d8"
+  },
+  "linux_uploads_checked": 2,
+  "linux_binary": {
+    "target": "x86_64-unknown-linux-musl",
+    "verified_sha256": {
+      "wrp-workshop-replica": "05f84652c1620e18371efec5a6d9e58217e0feaf04a41be1719f4bf1c9f3ed22"
+    },
+    "ssh_pin_matches_prior_evidence": true,
+    "trust_limit": "Original first-use SSH pins were not independently confirmed out of band."
+  },
+  "workshop": {
+    "replica_profile": "wrp-workshop-raft-quic-alpha/1",
+    "client_routing": {
+      "preferred_ipv6": "held local IPv6 UDP socket with no QUIC service",
+      "fallback": "explicitly pinned private IPv4 endpoints on 2 physical devices",
+      "same_voter_multiple_addresses": true,
+      "public_ipv6_acceptance": false
+    },
+    "initial_leader": 1,
+    "replacement_leader": 3,
+    "restored_leader": 3,
+    "physical_voters": [
+      {
+        "member": 1,
+        "platform": "Windows x86_64",
+        "host": 1
+      },
+      {
+        "member": 2,
+        "platform": "x86_64",
+        "host": 2
+      },
+      {
+        "member": 3,
+        "platform": "x86_64",
+        "host": 2
+      }
+    ]
+  },
+  "checks_passed": 34,
+  "checks": [
+    "cohosted-voters-share-static-authorization-policy",
+    "ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route",
+    "stranger-enrollment-refused",
+    "controller-enrolled-device",
+    "nondevice-delegation-refused",
+    "one-shared-grant",
+    "concurrent-agents-one-winner",
+    "one-material-one-event",
+    "event-page-private",
+    "nonparticipant-receipt-private",
+    "same-key-other-input-conflict",
+    "no-misattributed-receipt",
+    "replacement-has-quorum",
+    "receipt-after-leader-loss",
+    "original-key-replay",
+    "ordered-failure-retained",
+    "device-revoked",
+    "revoked-agent-cannot-replay",
+    "revoked-agent-receipt-hidden",
+    "controller-can-reconcile",
+    "same-device-new-enrollment",
+    "old-grant-stays-revoked",
+    "new-grant",
+    "used-blank-not-reissued",
+    "response-discarded-by-caller",
+    "minority-read-fenced",
+    "minority-write-fenced",
+    "minority-route-fenced",
+    "discarded-receipt-recovered-after-restart",
+    "retained-shared-grant-exhaustion",
+    "retained-original-revocation",
+    "retained-controller-receipt",
+    "event-cursor-recovery",
+    "replay-never-reissues-item"
+  ],
+  "source_sha256_lf": {
+    "Cargo.lock": "e56b83b4045fc3b5409e1b8491644e530d915a427506a3bb5de0c6a3ae8435d8",
+    "crates/wrp-node/src/bin/wrp-workshop-client.rs": "6cb416ce6ac2e2f188adb3dc6c7c90097755889dab9608f23861ba6e7c645769",
+    "crates/wrp-node/src/bin/wrp-workshop-replica.rs": "b4380fc67912b5ae3f06dc57cb674ec23d3a1a37bdc48afd521ce525d8cc31a0",
+    "crates/wrp-node/src/config.rs": "354ab76b31e14f1bd686471e11b0486ec8ba0f2c07dc7f01f5db85d9b98f87cc",
+    "crates/wrp-node/src/pinned_group.rs": "42a3fc96cb2bb1819327fb8ce8936e7e7e0513fd44c60062f76474f2779abdd7",
+    "crates/wrp-node/src/replica_runtime.rs": "710ff0bb8a5b21d46757eac621063c3da292eca59d34a1afb144e7d17614e62f",
+    "crates/wrp-node/src/replicated_world.rs": "9f5f33ce4f9a4ad217eb82b9b9af52720a44e4b72ab8583bfcac373e76e23b20",
+    "crates/wrp-node/src/workshop/tests.rs": "c7b0457f737f5489181a08420527d7ba34edc42ad67cc2c389d9a8bd07077170",
+    "crates/wrp-node/src/workshop.rs": "a6a09e065ba546a15ac6ddee18a619f09b6ef345d461e917079e60927779a518",
+    "crates/wrp-node/src/workshop_client.rs": "5692674726a0028251a52a289acb1da6475300980b4aa9c4c1856a97b3ddc9b5",
+    "crates/wrp-node/tests/support/replica_process.rs": "3656a33abf6fd709a960b4ade306178aad3d000cfdac011947eca9ee84e33e3c",
+    "crates/wrp-node/tests/workshop_cli.rs": "35a87abcc2d6ec5ea0c48fa67457724fe0215189e4e3d7966cbaa727bf64a0c8",
+    "crates/wrp-replication/examples/workshop.rs": "9ac5f1ffad24f2e987f80cbd77641846d9d52ab2a2dc903e1b94c072cf304141",
+    "crates/wrp-replication/src/workshop/tests.rs": "f4f8297a404f5a7b3c1fbc152eca3e63ce73734981473737d4a2a16307d6a1a1",
+    "crates/wrp-replication/src/workshop.rs": "5e39c865e453e8eb73be1f784427b90f1f3c40d0aa360fd2da7b87b1aed23aa8",
+    "crates/wrp-world/src/workshop/tests.rs": "a8fa7a9e0d1c5230244ec958d3aab7b65bdfb129b94374497eb6abb1d0c60cfe",
+    "crates/wrp-world/src/workshop.rs": "bef5a4bff28a5886db18a0703992a937b5adf5a55093f364f1cce173e6acb80f",
+    "tools/verify_rust_replica_multihost.py": "9c4a7f972e1c8b3b0abed73aa0e0514143233adec3846090dba7678887331f32"
+  },
+  "changed_inputs": [],
+  "temporary_directories_removed": 3,
+  "source_report_sha256": "bd28968ad87f08ac496d916edae26bf36447fd2c256bd08ca6d4972af2ce9c60",
+  "limits": [
+    "One operator, synthetic data and trusted voters. No deliberate transport packet loss. The caller ignored stdout before restarting voters.",
+    "The ARM64 host did not respond during SSH setup. It did not participate. Native clients ran on Windows. The portal and Link client did not participate.",
+    "The Linux build used stable Rust 1.100.0. Windows built with Rust 1.89.0. SHA-256 values identify test inputs and binaries, not a reproducible build or publisher signature."
+  ]
+}

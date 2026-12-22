@@ -366,3 +366,83 @@ fn bad_genesis_is_atomic_and_cannot_reset_a_workshop() {
         Reply::Refused(Refusal::Invalid),
     );
 }
+
+#[test]
+fn receipt_rechecks_actor_and_intent_and_allows_owner_reconciliation() {
+    let mut s = setup(1);
+    let agent = IdentityId([21; 32]);
+    let owner = IdentityId([1; 32]);
+    let request = craft(1, 21, 3, 1);
+    let Entry::Submit { intent, .. } = request.clone() else {
+        unreachable!()
+    };
+    assert_eq!(s.receipt_for(agent, 11, agent, &intent), Ok(None));
+    let outcome = decided(&mut s, request);
+    assert_eq!(
+        s.receipt_for(agent, 11, agent, &intent),
+        Ok(Some((6, outcome)))
+    );
+    assert_eq!(
+        s.receipt_for(owner, 11, IdentityId([31; 32]), &intent),
+        Ok(None)
+    );
+    let mut changed = intent.clone();
+    changed.action = Action::Craft {
+        grant: op(2),
+        material: item(2),
+    };
+    assert_eq!(s.receipt_for(agent, 11, agent, &changed), Ok(None));
+    assert_eq!(
+        s.receipt_for(IdentityId([2; 32]), 11, agent, &intent),
+        Err(Refusal::Unauthorized)
+    );
+    assert_eq!(
+        s.receipt_for(agent, 90, agent, &intent),
+        Err(Refusal::Unauthorized)
+    );
+    decided(&mut s, entry(1, 1, 4, Action::RevokeGrant { grant: op(2) }));
+    for operation in [op(3), op(9)] {
+        let q = Intent {
+            operation,
+            ..intent.clone()
+        };
+        assert_eq!(
+            s.receipt_for(agent, 11, agent, &q),
+            Err(Refusal::Unauthorized)
+        );
+    }
+    assert_eq!(
+        s.receipt_for(owner, 11, agent, &intent),
+        Ok(Some((6, outcome)))
+    );
+}
+
+#[test]
+fn event_pages_require_controller_and_own_cursor() {
+    let mut s = setup(1);
+    decided(&mut s, craft(1, 21, 3, 1));
+    decided(&mut s, craft(2, 22, 3, 2));
+    let a = IdentityId([1; 32]);
+    let b = IdentityId([2; 32]);
+    assert_eq!(s.events_for(a, account(1), 0, 1).unwrap()[0].sequence, 1);
+    assert_eq!(s.events_for(b, account(2), 0, 1).unwrap()[0].sequence, 2);
+    assert_eq!(s.events_for(a, account(1), 1, 1), Ok(vec![]));
+    assert_eq!(s.events_for(b, account(2), 1, 1), Err(Refusal::Invalid));
+    for reader in [b, IdentityId([11; 32]), IdentityId([21; 32])] {
+        for cursor in [0, 1, 2, u64::MAX] {
+            assert_eq!(
+                s.events_for(reader, account(1), cursor, 1),
+                Err(Refusal::Unauthorized)
+            );
+        }
+    }
+    assert_eq!(s.events_for(a, account(1), 0, 0), Err(Refusal::Invalid));
+    assert_eq!(
+        s.events_for(a, account(1), 0, MAX_MATERIALS + 1),
+        Err(Refusal::Invalid)
+    );
+    assert_eq!(
+        s.events_for(a, account(1), u64::MAX, 1),
+        Err(Refusal::Invalid)
+    );
+}

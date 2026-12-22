@@ -221,6 +221,7 @@ pub(crate) fn open_service_client(path: &Path, profile: &str) -> Result<Client> 
     } else if profile == crate::alpine::PROFILE
         || profile == crate::asset_service::PROFILE
         || profile == crate::account_region::PROFILE
+        || profile == crate::workshop::PROFILE
     {
         return Err("survey requires explicit replica group".into());
     }
