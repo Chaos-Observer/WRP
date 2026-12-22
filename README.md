@@ -6,6 +6,10 @@ WRP 的目标是让世界、资产、创作、社交、消息和 AI 服务由参
 
 > 当前阶段为受控 alpha。已有单机多进程、独立数据库和 IPv6 loopback QUIC 证据。全球公网 IPv6、多运营者运行和生产首版验收仍未完成。
 
+## 无公网 IPv6 的双人试用
+
+[WRP Link](experiments/wrp-link/README.md) 支持通过一次性邀请加入临时 Helios 世界。房主按回车建房，访客粘贴邀请即可尝试加入。用户无需配置地址、端口或中继。Windows x64 和 Ubuntu ARM64 已完成双机直连与强制公共中继验证。这条实验路径依赖 n0 公共中继提供跨网回退，尚未接入正式账户或多副本运行时。详见[零配置互联设计](docs/project/zero-config-connectivity-v1.md)。
+
 ## 项目状态
 
 | 领域 | 当前实现 | 当前证据范围 | 主要边界 |
