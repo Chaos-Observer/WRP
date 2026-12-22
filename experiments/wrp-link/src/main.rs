@@ -1,4 +1,5 @@
 mod room;
+mod survey;
 mod transport;
 
 use iroh::{Endpoint, endpoint::Connection};
@@ -157,7 +158,15 @@ async fn check(mode: Mode) -> Result<()> {
 }
 
 async fn run() -> Result<()> {
-    let mode = match std::env::args().nth(1).as_deref() {
+    let mut args = std::env::args().skip(1);
+    let first = args.next();
+    if matches!(
+        first.as_deref(),
+        Some("--survey" | "--survey-node" | "--survey-verify")
+    ) {
+        return survey::run(first.as_deref().unwrap(), args.collect()).await;
+    }
+    let mode = match first.as_deref() {
         Some("--check-local") => return check(Mode::LocalTest).await,
         Some("--check-relay") => return check(Mode::RelayTest).await,
         Some("--check-auto") => return check(Mode::Auto).await,

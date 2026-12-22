@@ -488,6 +488,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
 dependencies = [
  "block-buffer",
+ "const-oid",
  "crypto-common",
 ]
 
@@ -3645,7 +3646,7 @@ dependencies = [
 
 [[package]]
 name = "wrp-link"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.4",
@@ -3653,6 +3654,7 @@ dependencies = [
  "iroh-mdns-address-lookup",
  "serde",
  "serde_json",
+ "sha2",
  "subtle",
  "tokio",
  "wrp-core",

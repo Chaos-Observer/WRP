@@ -1,0 +1,59 @@
+{
+  "scope": "three enrolled hosts; private network plus public relay",
+  "started_utc": "2026-12-22T02:27:17.403128+00:00",
+  "binaries": {
+    "coordinator": "33dca7aadc4430f8a29aeefba4b66fcb58a685b83dd54890e04af864e892c8a5",
+    "aarch64": "f1964340173d5a0b3b3ce23c4c5cddacd2a6bde4993aa993bc55d986551d6f05",
+    "x86_64": "dfb95ed8cd5b9e0b1963064c75d8b726c9ac9cff4b989666017f4b8daf36a5ac"
+  },
+  "helios": {
+    "aarch64": {
+      "revision": 3,
+      "paths": [
+        "direct",
+        "direct",
+        "direct"
+      ]
+    },
+    "x86_64": {
+      "revision": 3,
+      "paths": [
+        "direct",
+        "direct",
+        "direct"
+      ]
+    }
+  },
+  "runs": [
+    {
+      "mode": "auto",
+      "paths": [
+        "direct",
+        "direct"
+      ],
+      "sha256": "3bd6706d4e06c26a26affc07d88cae0325f03b5cd0c4e776b393507c23b063f9",
+      "bytes": 5633,
+      "fresh_process_replays": 3,
+      "recovery_source": "second",
+      "elapsed_ms": 8052
+    },
+    {
+      "mode": "relay-only",
+      "paths": [
+        "relay",
+        "relay"
+      ],
+      "sha256": "fad53a0f7e3c2bf414f22950d2054088078f7112515b3fe634b111bcc0d4761f",
+      "bytes": 5473,
+      "fresh_process_replays": 3,
+      "recovery_source": "second",
+      "elapsed_ms": 8346
+    }
+  ],
+  "passed": true,
+  "limitations": [
+    "One earlier repeat exited at coordinator without a diagnostic. Cause unknown.",
+    "Selected successful run, not a reliability measurement.",
+    "No forced power loss or independent carrier evidence."
+  ]
+}

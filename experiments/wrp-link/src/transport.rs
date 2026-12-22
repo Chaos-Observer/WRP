@@ -30,14 +30,18 @@ pub enum Mode {
 }
 
 pub async fn endpoint(mode: Mode, host: bool) -> Result<Endpoint> {
+    bind(mode, host.then_some(ALPN)).await
+}
+
+pub async fn bind(mode: Mode, protocol: Option<&[u8]>) -> Result<Endpoint> {
     let mut builder = Endpoint::builder(presets::Minimal).transport_config(
         iroh::endpoint::QuicTransportConfig::builder()
             .max_concurrent_bidi_streams(4u32.into())
             .keep_alive_interval(Duration::from_secs(5))
             .build(),
     );
-    if host {
-        builder = builder.alpns(vec![ALPN.to_vec()]);
+    if let Some(alpn) = protocol {
+        builder = builder.alpns(vec![alpn.to_vec()]);
     }
     match mode {
         Mode::Auto => {
@@ -55,7 +59,7 @@ pub async fn endpoint(mode: Mode, host: bool) -> Result<Endpoint> {
         // A machine with no multicast support must still be able to use relays.
         if let Ok(mdns) = MdnsAddressLookup::builder()
             .service_name("wrpvisit1")
-            .advertise(host)
+            .advertise(protocol.is_some())
             .build(ep.id())
         {
             ep.address_lookup()?.add(mdns);
@@ -148,9 +152,13 @@ pub fn route(conn: &Connection) -> &'static str {
 }
 
 pub async fn dial(ep: &Endpoint, invite: &Invite) -> Result<Connection> {
+    dial_with(ep, invite, ALPN).await
+}
+
+pub async fn dial_with(ep: &Endpoint, invite: &Invite, protocol: &[u8]) -> Result<Connection> {
     let conn = timeout(
         Duration::from_secs(25),
-        ep.connect(invite.addr.clone(), ALPN),
+        ep.connect(invite.addr.clone(), protocol),
     )
     .await??;
     if conn.remote_id() != invite.addr.id {
@@ -164,11 +172,15 @@ pub async fn dial(ep: &Endpoint, invite: &Invite) -> Result<Connection> {
 }
 
 pub async fn exchange(conn: &Connection, bytes: &[u8]) -> Result<Vec<u8>> {
+    exchange_bounded(conn, bytes, 4096).await
+}
+
+pub async fn exchange_bounded(conn: &Connection, bytes: &[u8], limit: usize) -> Result<Vec<u8>> {
     timeout(DEADLINE, async {
         let (mut tx, mut rx) = conn.open_bi().await?;
         tx.write_all(bytes).await?;
         tx.finish()?;
-        Ok(rx.read_to_end(4096).await?)
+        Ok(rx.read_to_end(limit).await?)
     })
     .await?
 }
