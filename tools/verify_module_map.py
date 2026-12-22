@@ -20,6 +20,7 @@ RELEASE = "specs/release/v1-design-plan.json"
 REPLICAS = "docs/project/replica-physical-20261222.json"
 LINK = "experiments/wrp-link/three-host-alpha2.json"
 PAIR = "docs/project/architecture/workshop-pair-20261222.json"
+WORKSHOP = "docs/project/architecture/workshop-physical-20261222.json"
 LAYERS = ("基础", "决定与恢复", "资源与计算", "应用", "接入与演进")
 ORIGINAL = {
     "Connection": "Link/WRP-Connection", "Identity": "ID", "Compute": "Calc",
@@ -100,7 +101,34 @@ def historical_checks():
     for run in link["runs"]:
         if run["fresh_process_replays"] == 3 and run["recovery_source"] == "second":
             checks.add("link/" + run["mode"])
+    checks.update("workshop/" + case for case in physical_workshop_checks(load(WORKSHOP)))
     return checks
+
+
+def physical_workshop_checks(report):
+    """Do not promote a cohosted process run to physical-host coverage."""
+    require(report["schema"] == "wrp-rust-physical-replication/1" and report["passed"] is True
+            and report["physical_hosts"] == 3 and report["voter_hosts"] == [1, 2, 3]
+            and report["changed_inputs"] == [] and report["temporary_directories_removed"] == 3,
+            "invalid three-host workshop scope")
+    workshop = report["workshop"]
+    require([(r["member"], r["host"]) for r in workshop["physical_voters"]] == [(1, 1), (2, 2), (3, 3)]
+            and workshop["client_routing"]["public_ipv6_acceptance"] is False
+            and workshop["replica_profile"] == "wrp-workshop-raft-quic-alpha/1"
+            and workshop["initial_leader"] != workshop["replacement_leader"]
+            and all(workshop[k] in (1, 2, 3) for k in ("initial_leader", "replacement_leader", "restored_leader")),
+            "inconsistent three-host placement or acceptance")
+    remotes = report["remote_prebuilt"]
+    require(len(remotes) == 2 and {r["target"] for r in remotes} ==
+            {"aarch64-unknown-linux-musl", "x86_64-unknown-linux-musl"}
+            and all(r["ssh_pin_matches_prior_evidence"] is True for r in remotes),
+            "missing remote workshop hosts")
+    cases = report["checks"]
+    require(isinstance(cases, list) and len(cases) == len(set(cases)) == report["checks_passed"]
+            and all(isinstance(case, str) and case for case in cases)
+            and "physical-voters-share-static-authorization-policy" in cases
+            and not any(case.startswith("cohosted-") for case in cases), "physical workshop case set")
+    return set(cases)
 
 
 def pair_checks(report):
@@ -167,6 +195,7 @@ def validate(data):
 
 def render(data, graph):
     rows = data["components"]
+    reports = {"workshop": WORKSHOP, "link": LINK}
     lines = [
         "# WRP 模块、代码与验收索引", "",
         "从 [模块设计](modules.md) 进入。此页由 `python tools/verify_module_map.py --write` 生成。",
@@ -204,7 +233,7 @@ def render(data, graph):
             if row["code"]:
                 lines += ["", " · ".join(f"[`{rel}`](../../../{rel})" for rel in row["code"])]
             if row["physical"]:
-                refs = [f"[`{case}`](../../../{LINK if case.startswith('link/') else REPLICAS})"
+                refs = [f"[`{case}`](../../../{reports.get(case.split('/')[0], REPLICAS)})"
                         for case in row["physical"]]
                 lines += ["", "对应三机记录　" + " · ".join(refs)]
             if row.get("two_host"):

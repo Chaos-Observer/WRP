@@ -1,0 +1,114 @@
+{
+  "schema": "wrp-rust-physical-replication/1",
+  "started_utc": "2026-12-22T06:21:24.585242+00:00",
+  "finished_utc": "2026-12-22T06:23:32.150869+00:00",
+  "passed": true,
+  "scope": "Three trusted physical voters across Windows, Linux ARM64 and Linux x86_64. Private IPv4 QUIC with mutual TLS and certificate pins. No public IPv6, independent operator, malicious voter, browser or release acceptance.",
+  "physical_hosts": 3,
+  "voter_hosts": [
+    1,
+    2,
+    3
+  ],
+  "execution_mode": "prebuilt-no-remote-tests",
+  "local_binaries": {
+    "wrp-workshop-replica.exe": "a37c7705fcefa5c7d09915d6da3b58d3a9d03e433052e5d3e63137bcf39e2abd",
+    "wrp-workshop-client.exe": "2ffa7a58585193dc22209a46554767dfe2422eab0603e6107f200e80d51e183a"
+  },
+  "remote_prebuilt": [
+    {
+      "target": "aarch64-unknown-linux-musl",
+      "verified_sha256": {
+        "wrp-workshop-replica": "c0c6439f01d7804656e09391dd81b2101400f0814268bacbbcded1460a5253d2"
+      },
+      "ssh_pin_matches_prior_evidence": true,
+      "trust_limit": "Original first-use SSH pins were not independently confirmed out of band."
+    },
+    {
+      "target": "x86_64-unknown-linux-musl",
+      "verified_sha256": {
+        "wrp-workshop-replica": "b2fa6d98a0627a793000cdbc826ebd497e6c80d1e9e39a481eebc55557ef0654"
+      },
+      "ssh_pin_matches_prior_evidence": true,
+      "trust_limit": "Original first-use SSH pins were not independently confirmed out of band."
+    }
+  ],
+  "workshop": {
+    "replica_profile": "wrp-workshop-raft-quic-alpha/1",
+    "client_routing": {
+      "preferred_ipv6": "held local IPv6 UDP socket with no QUIC service",
+      "fallback": "explicitly pinned private IPv4 endpoints on 3 physical devices",
+      "same_voter_multiple_addresses": true,
+      "public_ipv6_acceptance": false
+    },
+    "initial_leader": 1,
+    "replacement_leader": 3,
+    "restored_leader": 3,
+    "physical_voters": [
+      {
+        "member": 1,
+        "platform": "Windows x86_64",
+        "host": 1
+      },
+      {
+        "member": 2,
+        "platform": "aarch64",
+        "host": 2
+      },
+      {
+        "member": 3,
+        "platform": "x86_64",
+        "host": 3
+      }
+    ]
+  },
+  "checks_passed": 34,
+  "checks": [
+    "physical-voters-share-static-authorization-policy",
+    "ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route",
+    "stranger-enrollment-refused",
+    "controller-enrolled-device",
+    "nondevice-delegation-refused",
+    "one-shared-grant",
+    "concurrent-agents-one-winner",
+    "one-material-one-event",
+    "event-page-private",
+    "nonparticipant-receipt-private",
+    "same-key-other-input-conflict",
+    "no-misattributed-receipt",
+    "replacement-has-quorum",
+    "receipt-after-leader-loss",
+    "original-key-replay",
+    "ordered-failure-retained",
+    "device-revoked",
+    "revoked-agent-cannot-replay",
+    "revoked-agent-receipt-hidden",
+    "controller-can-reconcile",
+    "same-device-new-enrollment",
+    "old-grant-stays-revoked",
+    "new-grant",
+    "used-blank-not-reissued",
+    "response-discarded-by-caller",
+    "minority-read-fenced",
+    "minority-write-fenced",
+    "minority-route-fenced",
+    "discarded-receipt-recovered-after-restart",
+    "retained-shared-grant-exhaustion",
+    "retained-original-revocation",
+    "retained-controller-receipt",
+    "event-cursor-recovery",
+    "replay-never-reissues-item"
+  ],
+  "source_commit": "3f9ef1d1d821e2448addb181b9a3b6692039bb8b",
+  "input_paths": 171,
+  "input_set_sha256_lf": "951b930a42a8e5749c8c6da052448f241c59b9fde00fbce61c9d3a8353abcb82",
+  "input_set_format": "Sort paths in crates and specs plus Cargo.toml, Cargo.lock, tools/verify_rust_multihost.py, tools/verify_rust_replica_multihost.py. Hash each file after CRLF to LF, then hash lines of lowercase hex, two spaces, repository path using / and LF.",
+  "changed_inputs": [],
+  "temporary_directories_removed": 3,
+  "source_report_sha256": "a6398cb48e7be2d7e95efa0dfbaf075ae511dce5b9cd0a655353787d5ca1fb1d",
+  "limits": [
+    "One operator, synthetic data and trusted voters. Caller ignored stdout instead of inducing network packet loss.",
+    "All workshop clients ran on Windows. The portal, Link, generic shared agent profile and real AI did not participate. The initially unavailable IPv6 route was simulated.",
+    "Windows Rust 1.89.0 and Linux cross-builds with Rust 1.100.0. SHA-256 values identify test inputs and binaries, not a reproducible build or publisher signature."
+  ]
+}

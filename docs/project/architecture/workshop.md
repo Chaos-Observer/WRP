@@ -2,7 +2,7 @@
 
 候选内部应用 `wrp-workshop-application/1` 使用独立复制标识 `wrp-workshop-raft-quic-alpha/1` 和数据库标识 `0x5752523b`。不升级已有账户区、代理任务、资产或世界的格式。没有向旧客户端添加未经协商的消息。
 
-[独立工坊服务](workshop-service.md)在此内部状态机外增加了固定登记客户端、授权读取、多数派屏障与切主恢复。[两机运行记录](workshop-pair-20261222.json)单列这条新路径，本页保留原始本机试验的条件与证据。
+[独立工坊服务](workshop-service.md)在此内部状态机外增加了固定登记客户端、授权读取、多数派屏障与切主恢复。[三机运行记录](workshop-physical-20261222.json)与[两机运行记录](workshop-pair-20261222.json)单列这条新路径，本页保留原始本机试验的条件与证据。
 
 ## 目的
 

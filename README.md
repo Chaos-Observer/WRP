@@ -12,7 +12,7 @@ WRP 的目标是让世界、资产、创作、社交、消息和 AI 服务由参
 
 [代理共享预算](docs/project/architecture/shared-agent.md)将同一根委托下的任务、代理、执行额度和回执放在同一决定位置校验。该候选应用保留旧版任务剖面，适合开发者复验，不直接运行模型或外部工具。
 
-[协作工坊](docs/project/architecture/workshop.md)是开发分支上的 Rust 集成示例。两个合成代理争用同一份用户委托，制作同时检查材料、共享额度、唯一物品、回执和事件。可运行 `cargo run --locked -p wrp-replication --example workshop` 离线复验。[原生工坊服务](docs/project/architecture/workshop-service.md)另有[两台物理机、三个投票进程的 34 项检查](docs/project/architecture/workshop-pair-20261222.json)。需要固定登记，仅供受控试验，未收入 Link alpha.2 下载包。
+[协作工坊](docs/project/architecture/workshop.md)是开发分支上的 Rust 集成示例。两个合成代理争用同一份用户委托，制作同时检查材料、共享额度、唯一物品、回执和事件。可运行 `cargo run --locked -p wrp-replication --example workshop` 离线复验。[原生工坊服务](docs/project/architecture/workshop-service.md)在[三台独立物理机](docs/project/architecture/workshop-physical-20261222.json)和[两台物理机共用三个投票进程](docs/project/architecture/workshop-pair-20261222.json)两种部署下各通过 34 项检查。需要固定登记，仅供受控试验，未收入 Link alpha.2 下载包。
 
 ## 免网络配置的双人和三机试用
 

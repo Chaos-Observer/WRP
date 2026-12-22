@@ -46,7 +46,7 @@ class ModuleMap(TestCase):
 
     def test_two_host_checks_never_count_as_three_hosts(self):
         row = self.rows['Authorization']
-        self.assertEqual(row['status'], 'pair')
+        self.assertEqual(row['status'], 'physical')
         row['physical'] = list(row['two_host'])
         row['status'] = 'physical'
         with self.assertRaises(ValueError):
@@ -57,6 +57,16 @@ class ModuleMap(TestCase):
             row['two_host'] = refs
             with self.subTest(refs=refs), self.assertRaises(ValueError):
                 review.validate(self.data)
+
+    def test_physical_report_cannot_be_substituted_by_cohosted_processes(self):
+        with self.assertRaises(ValueError):
+            review.physical_workshop_checks(review.load(review.PAIR))
+        for key, value in [('physical_hosts', 2), ('voter_hosts', [1, 2, 2]),
+                           ('passed', False), ('changed_inputs', ['source.rs'])]:
+            report = review.load(review.WORKSHOP)
+            report[key] = value
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                review.physical_workshop_checks(report)
 
     def test_pair_report_preserves_real_placement_and_scope(self):
         for key, value in [('physical_hosts', 3), ('voter_hosts', [1, 2, 3]),

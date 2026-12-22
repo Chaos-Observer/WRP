@@ -77,11 +77,11 @@
       "architecture": ["R06", "R07"],
       "release": ["AUTH-001"],
       "code": ["crates/wrp-core/src/account.rs", "crates/wrp-node/src/account_region.rs", "crates/wrp-node/src/workshop.rs"],
-      "status": "pair",
+      "status": "physical",
       "contract": "稳定账户、设备、控制代次、恢复与可选别名。公钥与业务账户分开。",
-      "current": "工坊两机验证了域内设备登记、撤权和重登。Pelagos 账户区验证过恢复。Link 仍使用临时端点。",
+      "current": "工坊三机验证了域内设备登记、撤权和重登。Pelagos 账户区验证过恢复。Link 仍使用临时端点。",
       "gate": "同一账户换设备、换世界后保留授权范围。撤销、恢复和同键重登均隔离旧请求。",
-      "physical": [],
+      "physical": ["workshop/controller-enrolled-device", "workshop/device-revoked", "workshop/same-device-new-enrollment", "workshop/old-grant-stays-revoked"],
       "two_host": ["controller-enrolled-device", "device-revoked", "same-device-new-enrollment", "old-grant-stays-revoked"]
     },
     {
@@ -126,11 +126,11 @@
       "architecture": ["R08", "R09"],
       "release": ["AUTH-002"],
       "code": ["crates/wrp-core/src/account.rs", "crates/wrp-core/src/agent.rs", "crates/wrp-replication/src/account_region.rs", "crates/wrp-world/src/workshop.rs", "crates/wrp-node/tests/workshop_cli.rs", "crates/wrp-core/src/agent/shared.rs"],
-      "status": "pair",
+      "status": "physical",
       "contract": "有序核验用途、域、设备代次、共享预算与撤销。预检查不消费额度。",
-      "current": "工坊两机验证了同一委托的并发消费、撤销及重启。通用代理新增独立共享预算规约，仍未接跨服务授权。",
+      "current": "三机工坊验证了同一委托的并发消费、撤销及重启。通用代理有独立共享预算规约，仍未接跨服务授权。",
       "gate": "跨应用关联委托根、批准用途和可用额度。取消、超时和恢复不能产生第二次工具执行。",
-      "physical": [],
+      "physical": ["workshop/concurrent-agents-one-winner", "workshop/revoked-agent-cannot-replay", "workshop/retained-shared-grant-exhaustion"],
       "two_host": ["one-shared-grant", "concurrent-agents-one-winner", "revoked-agent-cannot-replay", "retained-shared-grant-exhaustion"]
     },
     {
@@ -194,9 +194,9 @@
       "code": ["crates/wrp-node/src/lib.rs", "crates/wrp-node/src/replicated_world.rs", "crates/wrp-replication/src/application.rs", "crates/wrp-node/src/replica_runtime.rs"],
       "status": "physical",
       "contract": "组合服务，管理启动、资源、隔离、提交与停止。插件仅获得已授权的接口。",
-      "current": "账户区与工坊共用受限启动和关闭逻辑。另有四个服务的历史三机试验。统一监督器未完成。",
+      "current": "账户区与工坊共用受限启动和关闭逻辑。五个服务有不同范围的三机试验。统一监督器未完成。",
       "gate": "恢复未完成前拒绝写入，关闭前停止新任务，受控重启后原键可查，停掉门户仍可运行。",
-      "physical": ["world/physical-quorum-write", "asset/issuer-quorum-confirmed", "alpine/cooperative-upload", "social/direct-accepted"],
+      "physical": ["world/physical-quorum-write", "asset/issuer-quorum-confirmed", "alpine/cooperative-upload", "social/direct-accepted", "workshop/replacement-has-quorum", "workshop/minority-read-fenced"],
       "two_host": ["replacement-has-quorum", "minority-read-fenced", "minority-write-fenced"]
     },
     {
@@ -275,9 +275,9 @@
       "code": ["crates/wrp-world/src/lib.rs", "crates/wrp-replication/src/alpine.rs", "crates/wrp-replication/src/workshop.rs", "crates/wrp-node/src/workshop.rs"],
       "status": "physical",
       "contract": "把输入编译为有前提的动作，在决定位置复核距离、容量、资源和权限。",
-      "current": "采集和协作校准有三机试验。工坊通过两机三进程的单域制作与恢复试验，未接跨域事务。",
+      "current": "采集、协作校准、单域制作与恢复已有三机试验。真实库存仍未接跨域事务。",
       "gate": "用户、代理和两个区域并发使用同一工具，只有一个有效持有者，跨域等待期间不重复交付。",
-      "physical": ["world/conserved-resource", "alpine/cooperative-upload"],
+      "physical": ["world/conserved-resource", "alpine/cooperative-upload", "workshop/one-material-one-event", "workshop/replay-never-reissues-item"],
       "two_host": ["one-material-one-event", "used-blank-not-reissued", "replay-never-reissues-item"]
     },
     {
@@ -324,7 +324,7 @@
       "code": ["crates/wrp-core/src/agent.rs", "crates/wrp-replication/src/agent.rs", "crates/wrp-replication/src/workshop/tests.rs", "crates/wrp-core/src/agent/shared.rs", "crates/wrp-replication/src/agent/shared.rs"],
       "status": "local",
       "contract": "受托主体对目标域提出意图，记录调用序号、预算、结果和撤销。模型不直接写权威状态。",
-      "current": "新增按根委托共享的任务状态，已做本机并发、逐笔批准、撤权和快照恢复。两机只验证工坊固定动作。尚无通用沙箱。",
+      "current": "按根委托共享的任务状态已做本机并发、逐笔批准、撤权和快照恢复。三机只验证工坊固定动作。尚无通用沙箱。",
       "gate": "在真实账户与受限执行器之间绑定目标域、费率和原调用回执。未知结果仅按原键补查，高风险动作由人确认。",
       "physical": [],
       "two_host": ["concurrent-agents-one-winner", "revoked-agent-receipt-hidden"]
@@ -438,9 +438,9 @@
       "code": ["experiments/wrp-link/src/main.rs", "crates/wrp-node/src/bin/wrp-pelagos.rs", "crates/wrp-replication/examples/workshop.rs", "crates/wrp-node/src/bin/wrp-workshop-client.rs"],
       "status": "physical",
       "contract": "用独立客户端验证接口组合，暴露差异和失败。示例不定义全局协议。",
-      "current": "三类代表世界各有局部验证。工坊有独立 Rust 客户端和两机记录，尚缺虚拟设备端到端验收。",
+      "current": "三类代表世界各有局部验证。工坊有独立 Rust 客户端和三机记录，尚缺虚拟设备端到端验收。",
       "gate": "验证跨客户端共同创作、协作工坊及虚拟设备孪生。门户断开、丢回执、撤权和重启后可逐项对账。",
-      "physical": ["link/auto", "alpine/cooperative-upload", "world/retained-original-key-replay"],
+      "physical": ["link/auto", "alpine/cooperative-upload", "world/retained-original-key-replay", "workshop/discarded-receipt-recovered-after-restart", "workshop/event-cursor-recovery"],
       "two_host": ["controller-can-reconcile", "retained-controller-receipt"]
     }
   ]

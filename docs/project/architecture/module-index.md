@@ -35,10 +35,10 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 | WRP-Security | [WRP-Security](#wrp-security) | 部分三机 | Protocol | C01 C03 C15 I01 I03 I15 | SEC-001 |
 | WRP-IO | [WRP-IO](#wrp-io) | 分散实现 | Protocol | C01 C06 C10 I04 I05 I12 | TWIN-001 |
 | WRP-Link/WRP-Connection | [WRP-Connection](#wrp-connection) | 部分三机 | Protocol, IO, Security | C06 C15 I01 I04 I15 | R04 R05 NET-001 NET-002 NET-003 |
-| WRP-ID | [WRP-Identity](#wrp-identity) | 部分两机 | Protocol, Security | C02 I02 I14 | R06 R07 AUTH-001 |
+| WRP-ID | [WRP-Identity](#wrp-identity) | 部分三机 | Protocol, Security | C02 I02 I14 | R06 R07 AUTH-001 |
 | WRP-Domain | [WRP-Domain](#wrp-domain) | 部分三机 | Protocol, Security | C01 C04 C16 I01 I16 | R03 SYS-001 |
 | WRP-State | [WRP-State](#wrp-state) | 部分三机 | Protocol, Domain | C04 C05 I04 I06 | R10 WRITE-001 |
-| 补充 | [WRP-Authorization](#wrp-authorization) | 部分两机 | Identity, State | C02 C03 C04 I02 I03 I04 | R08 R09 AUTH-002 |
+| 补充 | [WRP-Authorization](#wrp-authorization) | 部分三机 | Identity, State | C02 C03 C04 I02 I03 I04 | R08 R09 AUTH-002 |
 | WRP-Event | [WRP-Event](#wrp-event) | 分散实现 | Protocol, State | C04 C05 C13 I04 I05 I06 | R11 |
 | WRP-Store | [WRP-Store](#wrp-store) | 部分三机 | Protocol, IO | C05 C15 I05 I06 I15 | R14 R15 STORE-001 |
 | 补充 | [WRP-Replication](#wrp-replication) | 部分三机 | Connection, Domain, State, Store | C01 C04 C05 C06 I04 I06 I16 | R12 R13 WRITE-002 |
@@ -109,11 +109,13 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 稳定账户、设备、控制代次、恢复与可选别名。公钥与业务账户分开。
 
-**当前边界**　工坊两机验证了域内设备登记、撤权和重登。Pelagos 账户区验证过恢复。Link 仍使用临时端点。
+**当前边界**　工坊三机验证了域内设备登记、撤权和重登。Pelagos 账户区验证过恢复。Link 仍使用临时端点。
 
 **下一项验收**　同一账户换设备、换世界后保留授权范围。撤销、恢复和同键重登均隔离旧请求。
 
 [`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-node/src/account_region.rs`](../../../crates/wrp-node/src/account_region.rs) · [`crates/wrp-node/src/workshop.rs`](../../../crates/wrp-node/src/workshop.rs)
+
+对应三机记录　[`workshop/controller-enrolled-device`](../../../docs/project/architecture/workshop-physical-20261222.json) · [`workshop/device-revoked`](../../../docs/project/architecture/workshop-physical-20261222.json) · [`workshop/same-device-new-enrollment`](../../../docs/project/architecture/workshop-physical-20261222.json) · [`workshop/old-grant-stays-revoked`](../../../docs/project/architecture/workshop-physical-20261222.json)
 
 对应工坊两机记录　[`controller-enrolled-device`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`device-revoked`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`same-device-new-enrollment`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`old-grant-stays-revoked`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
@@ -147,11 +149,13 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 有序核验用途、域、设备代次、共享预算与撤销。预检查不消费额度。
 
-**当前边界**　工坊两机验证了同一委托的并发消费、撤销及重启。通用代理新增独立共享预算规约，仍未接跨服务授权。
+**当前边界**　三机工坊验证了同一委托的并发消费、撤销及重启。通用代理有独立共享预算规约，仍未接跨服务授权。
 
 **下一项验收**　跨应用关联委托根、批准用途和可用额度。取消、超时和恢复不能产生第二次工具执行。
 
 [`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-core/src/agent.rs`](../../../crates/wrp-core/src/agent.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs) · [`crates/wrp-node/tests/workshop_cli.rs`](../../../crates/wrp-node/tests/workshop_cli.rs) · [`crates/wrp-core/src/agent/shared.rs`](../../../crates/wrp-core/src/agent/shared.rs)
+
+对应三机记录　[`workshop/concurrent-agents-one-winner`](../../../docs/project/architecture/workshop-physical-20261222.json) · [`workshop/revoked-agent-cannot-replay`](../../../docs/project/architecture/workshop-physical-20261222.json) · [`workshop/retained-shared-grant-exhaustion`](../../../docs/project/architecture/workshop-physical-20261222.json)
 
 对应工坊两机记录　[`one-shared-grant`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`concurrent-agents-one-winner`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`revoked-agent-cannot-replay`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`retained-shared-grant-exhaustion`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
@@ -195,13 +199,13 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 组合服务，管理启动、资源、隔离、提交与停止。插件仅获得已授权的接口。
 
-**当前边界**　账户区与工坊共用受限启动和关闭逻辑。另有四个服务的历史三机试验。统一监督器未完成。
+**当前边界**　账户区与工坊共用受限启动和关闭逻辑。五个服务有不同范围的三机试验。统一监督器未完成。
 
 **下一项验收**　恢复未完成前拒绝写入，关闭前停止新任务，受控重启后原键可查，停掉门户仍可运行。
 
 [`crates/wrp-node/src/lib.rs`](../../../crates/wrp-node/src/lib.rs) · [`crates/wrp-node/src/replicated_world.rs`](../../../crates/wrp-node/src/replicated_world.rs) · [`crates/wrp-replication/src/application.rs`](../../../crates/wrp-replication/src/application.rs) · [`crates/wrp-node/src/replica_runtime.rs`](../../../crates/wrp-node/src/replica_runtime.rs)
 
-对应三机记录　[`world/physical-quorum-write`](../../../docs/project/replica-physical-20261222.json) · [`asset/issuer-quorum-confirmed`](../../../docs/project/replica-physical-20261222.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`social/direct-accepted`](../../../docs/project/replica-physical-20261222.json)
+对应三机记录　[`world/physical-quorum-write`](../../../docs/project/replica-physical-20261222.json) · [`asset/issuer-quorum-confirmed`](../../../docs/project/replica-physical-20261222.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`social/direct-accepted`](../../../docs/project/replica-physical-20261222.json) · [`workshop/replacement-has-quorum`](../../../docs/project/architecture/workshop-physical-20261222.json) · [`workshop/minority-read-fenced`](../../../docs/project/architecture/workshop-physical-20261222.json)
 
 对应工坊两机记录　[`replacement-has-quorum`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`minority-read-fenced`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`minority-write-fenced`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
@@ -257,13 +261,13 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 把输入编译为有前提的动作，在决定位置复核距离、容量、资源和权限。
 
-**当前边界**　采集和协作校准有三机试验。工坊通过两机三进程的单域制作与恢复试验，未接跨域事务。
+**当前边界**　采集、协作校准、单域制作与恢复已有三机试验。真实库存仍未接跨域事务。
 
 **下一项验收**　用户、代理和两个区域并发使用同一工具，只有一个有效持有者，跨域等待期间不重复交付。
 
 [`crates/wrp-world/src/lib.rs`](../../../crates/wrp-world/src/lib.rs) · [`crates/wrp-replication/src/alpine.rs`](../../../crates/wrp-replication/src/alpine.rs) · [`crates/wrp-replication/src/workshop.rs`](../../../crates/wrp-replication/src/workshop.rs) · [`crates/wrp-node/src/workshop.rs`](../../../crates/wrp-node/src/workshop.rs)
 
-对应三机记录　[`world/conserved-resource`](../../../docs/project/replica-physical-20261222.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json)
+对应三机记录　[`world/conserved-resource`](../../../docs/project/replica-physical-20261222.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`workshop/one-material-one-event`](../../../docs/project/architecture/workshop-physical-20261222.json) · [`workshop/replay-never-reissues-item`](../../../docs/project/architecture/workshop-physical-20261222.json)
 
 对应工坊两机记录　[`one-material-one-event`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`used-blank-not-reissued`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`replay-never-reissues-item`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
@@ -295,7 +299,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 受托主体对目标域提出意图，记录调用序号、预算、结果和撤销。模型不直接写权威状态。
 
-**当前边界**　新增按根委托共享的任务状态，已做本机并发、逐笔批准、撤权和快照恢复。两机只验证工坊固定动作。尚无通用沙箱。
+**当前边界**　按根委托共享的任务状态已做本机并发、逐笔批准、撤权和快照恢复。三机只验证工坊固定动作。尚无通用沙箱。
 
 **下一项验收**　在真实账户与受限执行器之间绑定目标域、费率和原调用回执。未知结果仅按原键补查，高风险动作由人确认。
 
@@ -371,12 +375,12 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 用独立客户端验证接口组合，暴露差异和失败。示例不定义全局协议。
 
-**当前边界**　三类代表世界各有局部验证。工坊有独立 Rust 客户端和两机记录，尚缺虚拟设备端到端验收。
+**当前边界**　三类代表世界各有局部验证。工坊有独立 Rust 客户端和三机记录，尚缺虚拟设备端到端验收。
 
 **下一项验收**　验证跨客户端共同创作、协作工坊及虚拟设备孪生。门户断开、丢回执、撤权和重启后可逐项对账。
 
 [`experiments/wrp-link/src/main.rs`](../../../experiments/wrp-link/src/main.rs) · [`crates/wrp-node/src/bin/wrp-pelagos.rs`](../../../crates/wrp-node/src/bin/wrp-pelagos.rs) · [`crates/wrp-replication/examples/workshop.rs`](../../../crates/wrp-replication/examples/workshop.rs) · [`crates/wrp-node/src/bin/wrp-workshop-client.rs`](../../../crates/wrp-node/src/bin/wrp-workshop-client.rs)
 
-对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`world/retained-original-key-replay`](../../../docs/project/replica-physical-20261222.json)
+对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`world/retained-original-key-replay`](../../../docs/project/replica-physical-20261222.json) · [`workshop/discarded-receipt-recovered-after-restart`](../../../docs/project/architecture/workshop-physical-20261222.json) · [`workshop/event-cursor-recovery`](../../../docs/project/architecture/workshop-physical-20261222.json)
 
 对应工坊两机记录　[`controller-can-reconcile`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`retained-controller-receipt`](../../../docs/project/architecture/workshop-pair-20261222.json)
