@@ -7,6 +7,31 @@ from collections import Counter
 from threading import Lock
 
 
+class ClientFailure(RuntimeError):
+    """Fixed classifications only. Client diagnostics can contain private inputs."""
+
+    def __init__(self, phase, result, quorum_error=None):
+        try:
+            failure = json.loads(result.stderr)
+        except (ValueError, TypeError, RecursionError):
+            failure = None
+        if result.returncode in (124, 137):
+            reason = "client-deadline"
+        elif not isinstance(failure, dict):
+            reason = "client-exit"
+        elif quorum_error and failure.get("error") == quorum_error:
+            reason = "quorum-read-unavailable"
+        elif failure.get("outcome") == "unknown_if_sent":
+            reason = "submission-uncertain"
+        else:
+            reason = "client-rejected"
+        if phase not in ("direct", "group", "journal"):
+            raise ValueError("invalid client phase")
+        self.phase = phase
+        self.reason = reason
+        super().__init__(phase + ": " + reason)
+
+
 class NativeClients:
     """A journal and a synthetic device key stay on the same assigned machine.
 

@@ -111,6 +111,26 @@ class ModuleMap(TestCase):
         with self.assertRaisesRegex(ValueError, 'comparison checks'):
             review.replica.validate(invalid)
 
+    def test_six_group_profile_cannot_be_downgraded_or_refingerprinted(self):
+        original = review.load(review.COMPARISON)
+        for change in ['reverse', 'substitute', 'remove', 'profile']:
+            invalid = deepcopy(original)
+            cases = invalid['checks']['world']
+            if change == 'reverse':
+                cases.reverse()
+            elif change == 'substitute':
+                cases[0] = 'another-passing-world-scenario'
+            elif change == 'remove':
+                cases.pop()
+                for trial in invalid['trials'].values():
+                    trial['checks_passed'] -= 1
+            else:
+                invalid['schema'] = (review.replica.FIRST_SCHEMA if original['schema'] == review.replica.SCHEMA
+                                     else review.replica.SCHEMA)
+            invalid['checks_sha256'] = review.replica.fingerprint(invalid['checks'])
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                review.replica.validate(invalid)
+
     def test_account_comparison_checks_clients_routes_and_scope(self):
         valid = review.load(review.ACCOUNT_ASSETS)
         passed = review.replica.validate(valid)

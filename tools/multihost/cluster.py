@@ -6,7 +6,7 @@ import platform
 import subprocess
 import time
 
-from .clients import NativeClients
+from .clients import ClientFailure, NativeClients
 from .relay import inspect
 from .inputs import identity
 from .hosts import LocalProcess, RemoteProcess, loopback_ports, free_port, remote_port
@@ -217,7 +217,7 @@ def run(
         if pinned and r.returncode == 1 and json.loads(r.stderr).get("error") == quorum_error:
             return "Unavailable"
         if r.returncode:
-            raise RuntimeError("cross-host user request failed " + r.stderr.decode(errors="replace"))
+            raise ClientFailure("direct", r, quorum_error)
         return decode(r.stdout)
 
     def configure_routes():
@@ -262,9 +262,7 @@ def run(
                 and error.get("error") == quorum_error
             )
         if result.returncode:
-            raise RuntimeError(
-                "enrolled replica client failed " + result.stderr.decode(errors="replace")
-            )
+            raise ClientFailure("group", result, quorum_error)
         return decode(result.stdout)
 
     def snapshot(i):

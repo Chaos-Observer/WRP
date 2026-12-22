@@ -22,6 +22,7 @@ import socket
 import tempfile
 
 from multihost import cluster
+from multihost.clients import ClientFailure
 from multihost.relay import AccountRelay
 from multihost.hosts import binary_hashes, install_replicas, workshop_placement
 from multihost.inputs import ROOT, bundle, digest
@@ -332,6 +333,8 @@ def main():
         report["passed"] = True
     except Exception as error:
         report["error"] = type(error).__name__
+        if isinstance(error, ClientFailure):
+            report["client_failure"] = {"phase": error.phase, "reason": error.reason}
         report["failure_locations"] = failure_locations(error)
         report["failure_lines"] = [location["line"] for location in report["failure_locations"]]
     finally:

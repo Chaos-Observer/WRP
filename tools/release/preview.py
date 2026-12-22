@@ -52,11 +52,50 @@ def host_target():
     return None
 
 
+def build_paths(root, cache, env):
+    """rustc uses the last matching prefix. Keep the specific mappings last."""
+    home = Path.home().resolve()
+    cargo = (root / env.get("CARGO_HOME", home / ".cargo")).resolve()
+    target = cache or env.get("CARGO_TARGET_DIR") or root / "target"
+    target = Path(target).resolve() if cache else (root / target).resolve()
+    mapping = {home: "/wrp/home", cargo: "/wrp/cargo", ROOT.resolve(): "/wrp/checkout",
+               target: "/wrp/target", root.resolve(): "/wrp/source"}
+    require(all(path.parent != path and "\x1f" not in str(path) for path in mapping),
+            "expected dedicated build and home directories")
+    return sorted(mapping.items(), key=lambda pair: len(str(pair[0])))
+
+
+def remap_flags(env, paths):
+    """Preserve Cargo's flag precedence and argument boundaries, including spaces."""
+    if "CARGO_ENCODED_RUSTFLAGS" in env:
+        flags = env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
+    else:
+        flags = env.get("RUSTFLAGS", "").split()
+    flags = [flag for flag in flags if flag]
+    for path, virtual in paths:
+        flags.append(f"--remap-path-prefix={path}={virtual}")
+    env.pop("RUSTFLAGS", None)
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
+
+
+def check_build_paths(data, paths, filename):
+    # Check both rustc's UTF-8 diagnostics and Windows wide paths. C objects
+    # and cached dependencies can still contain paths after compiler remapping.
+    normalized = data.replace(b"\\", b"/").lower()
+    for path, _ in paths:
+        prefix = path.as_posix().rstrip("/") + "/"
+        for encoding in ("utf-8", "utf-16le"):
+            require(prefix.encode(encoding).lower() not in normalized,
+                    "private build path found in " + filename)
+
+
 def compile_native(root, target, revision, cache):
     if cache is not None:
         require(cache.resolve() not in (root.resolve(), ROOT.resolve()), "expected a dedicated Cargo cache")
     env = dict(os.environ, WRP_SOURCE_REVISION=revision)
     env.setdefault("CARGO_BUILD_JOBS", "2")
+    paths = build_paths(root, cache, env)
+    remap_flags(env, paths)
     args = [*CARGO, "build", "--locked", "--release", "--workspace", "--bins"]
     if target != "x86_64-pc-windows-msvc":
         args += ["--target", target]
@@ -68,7 +107,7 @@ def compile_native(root, target, revision, cache):
     base = cache.resolve() if cache is not None else Path(meta["target_directory"])
     if target != "x86_64-pc-windows-msvc":
         base = base / target
-    return base / "release", meta
+    return base / "release", meta, paths
 
 
 def launcher(mode):
@@ -94,6 +133,57 @@ def pack(files, config, created, destination):
             archive.writestr(item, data, compress_type=ZIP_DEFLATED, compresslevel=6)
 
 
+def variants(output, version, target, web, with_native):
+    """Check every output name before building. Never accept loose executable inputs."""
+    require(not with_native or web is not None, "--with-native requires --web")
+    stem = f"WRP-{version}-controlled-preview-unsigned-{TARGETS[target]}"
+    planned = []
+    for includes_web in ([True, False] if with_native else [web is not None]):
+        name = stem if includes_web else stem + "-native"
+        destinations = [output / (name + suffix) for suffix in (".zip", ".zip.sha256", ".check.json")]
+        require(not any(p.exists() or p.is_symlink() for p in destinations),
+                "choose a new output directory or version")
+        planned.append((includes_web, destinations))
+    return planned
+
+
+def prepare_variant(temp, destinations, created, files, config, website):
+    """Round-trip every variant before publishing any of them."""
+    archive = temp / destinations[0].name
+    if website:
+        files = {**files, **website}
+        if config["target"] == "x86_64-pc-windows-msvc":
+            files["Play.cmd"] = launcher("Play")
+    pack(files, config, created, archive)
+    unpacked = temp / ("verify-web" if website else "verify-native")
+    unpacked.mkdir()
+    if os.name == "nt":
+        subprocess.run(["tar", "-xf", str(archive), "-C", str(unpacked)], check=True)
+    else:
+        # GNU tar does not read ZIP. This archive contains only local build outputs.
+        with ZipFile(archive) as zipped:
+            zipped.extractall(unpacked)
+        for binary in (unpacked / "bin").iterdir():
+            binary.chmod(0o755)
+    result = check(unpacked, smoke=(host_target() == config["target"]))
+    require(all((unpacked / name).read_bytes() == data for name, data in files.items()),
+            "extracted bytes differ from build inputs")
+    result["archive_sha256"] = sha(archive.read_bytes())
+    return destinations, archive, result
+
+
+def publish(destinations, archive, result):
+    digest = result["archive_sha256"]
+    with destinations[0].open("xb") as dest, archive.open("rb") as src:
+        shutil.copyfileobj(src, dest)
+    require(sha(destinations[0].read_bytes()) == digest, "published archive mismatch")
+    with destinations[1].open("xb") as dest:
+        dest.write((digest + "  " + archive.name + "\n").encode("ascii"))
+    with destinations[2].open("xb") as dest:
+        dest.write(encode(result))
+    print(json.dumps({"archive": str(destinations[0]), **result}))
+
+
 def build(args):
     revision = clean_source()
     created = datetime.fromtimestamp(int(git("show", "-s", "--format=%ct", revision)), timezone.utc)
@@ -103,13 +193,8 @@ def build(args):
     require(not windows or target == host_target(), "build Windows binaries on a Windows x64 host")
     output = args.output.resolve()
     require(ROOT != output and ROOT not in output.parents, "use a release directory outside the source checkout")
-    name = f"WRP-{args.version}-controlled-preview-unsigned-{TARGETS[target]}"
-    if args.web is None:
-        name += "-native"
-    zip_name = name + ".zip"
+    planned = variants(output, args.version, target, args.web, args.with_native)
     output.mkdir(parents=True, exist_ok=True)
-    destinations = [output / suffix for suffix in [zip_name, zip_name + ".sha256", name + ".check.json"]]
-    require(not any(path.exists() for path in destinations), "choose a new output directory or version")
     with tempfile.TemporaryDirectory(prefix="wrp-build-", dir=output) as stage:
         temp = Path(stage)
         root = temp / "source"
@@ -118,20 +203,18 @@ def build(args):
         subprocess.run(["git", "archive", "--format=tar", "-o", str(source), revision], check=True, cwd=ROOT)
         subprocess.run(["tar", "-xf", str(source), "-C", str(root)], check=True)
         files = {name: (root / name).read_bytes() for name in ("LICENSE", "NOTICE")}
-        web_info = None
+        web_info, website = None, {}
         if args.web:
             paths = scan(args.web.resolve(strict=True))
             web_info = validate_web(paths, revision)
-            files.update({"web/" + name: path.read_bytes() for name, path in paths.items()})
+            website = {"web/" + name: path.read_bytes() for name, path in paths.items()}
         tools = root / "tools/release"
         if windows:
             files.update({"Check.cmd": launcher("Check"), "Verify.ps1": (tools / "verify_pilot_release.ps1").read_bytes()})
-            if web_info:
-                files["Play.cmd"] = launcher("Play")
         files["trial-report-v1.json"] = (root / "specs/validation/trial-report-v1.json").read_bytes()
         files["check_preview.py"] = (tools / "check_preview.py").read_bytes()
         files["README.md"] = (tools / "preview-readme.md").read_bytes()
-        binaries, meta = compile_native(root, target, revision, args.target_dir)
+        binaries, meta, private_paths = compile_native(root, target, revision, args.target_dir)
         names = programs(meta)
         for program in names:
             filename = program + (".exe" if windows else "")
@@ -140,6 +223,7 @@ def build(args):
             if not windows:
                 machine = 183 if target.startswith("aarch64") else 62
                 require(int.from_bytes(data[18:20], "little") == machine, "wrong ELF architecture")
+            check_build_paths(data, private_paths, filename)
             files["bin/" + filename] = data
         lock = sha((root / "Cargo.lock").read_bytes())
         files.update(inventory(meta, target, revision, created.isoformat().replace("+00:00", "Z"), lock))
@@ -149,31 +233,15 @@ def build(args):
             "source_tar_sha256": sha(source.read_bytes()), "web": web_info, "programs": names,
             "toolchain": TOOLCHAIN, "profile": "release", "public_reachability_tested": False,
         }
-        archive = temp / zip_name
-        pack(files, config, created, archive)
-        unpacked = temp / "verify"
-        unpacked.mkdir()
-        if os.name == "nt":
-            subprocess.run(["tar", "-xf", str(archive), "-C", str(unpacked)], check=True)
-        else:
-            # GNU tar does not read ZIP. This archive contains only local build outputs.
-            with ZipFile(archive) as zipped:
-                zipped.extractall(unpacked)
-            for binary in (unpacked / "bin").iterdir():
-                binary.chmod(0o755)
-        result = check(unpacked, smoke=(host_target() == target))
+        verified = [
+            prepare_variant(temp, destinations, created, files,
+                            {**config, "web": web_info if includes_web else None},
+                            website if includes_web else {})
+            for includes_web, destinations in planned
+        ]
         require(revision == clean_source(), "source moved during build")
-        digest = sha(archive.read_bytes())
-        result["archive_sha256"] = digest
-        # Publish only after round-tripping the ZIP and checking the exact extracted contents.
-        with destinations[0].open("xb") as dest, archive.open("rb") as src:
-            shutil.copyfileobj(src, dest)
-        require(sha(destinations[0].read_bytes()) == digest, "published archive mismatch")
-        with destinations[1].open("xb") as dest:
-            dest.write((digest + "  " + zip_name + "\n").encode("ascii"))
-        with destinations[2].open("xb") as dest:
-            dest.write(encode(result))
-        print(json.dumps({"archive": str(destinations[0]), **result}))
+        for entry in verified:
+            publish(*entry)
 
 
 def main():
@@ -181,8 +249,10 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--target", choices=sorted(TARGETS), default=host_target())
     parser.add_argument("--target-dir", type=Path, help="Optional Cargo build cache. Release compilation is mandatory.")
-    parser.add_argument("--version", default="0.1.0-alpha.11")
+    parser.add_argument("--version", default="0.1.0-alpha.12")
     parser.add_argument("--web", type=Path, help="Verified clean WRP-Platform dist directory")
+    parser.add_argument("--with-native", action="store_true",
+                        help="Also package and recheck the same executables without the website")
     args = parser.parse_args()
     if not re.fullmatch(r"0\.\d+\.\d+-alpha\.\d+", args.version):
         parser.error("expected an alpha preview version")

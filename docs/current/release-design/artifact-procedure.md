@@ -27,12 +27,20 @@ Stop on any failing step. Follow the portal repository's browser setup instructi
 ## 2. Produce a fresh archive
 
 ```powershell
-python -B tools/release/preview.py --output ../WRP-Pilot-Release --web ../WRP-Platform/dist
+python -B tools/release/preview.py --output ../WRP-Pilot-Release --web ../WRP-Platform/dist --with-native
 ```
 
-The [builder](../../../tools/release/preview.py) exports HEAD to a disposable source directory, builds every binary with Cargo's locked release profile, and reads the executable targets from Cargo metadata. A custom `--target-dir` selects a build cache. The [PowerShell wrapper](../../../tools/release/build_pilot_release.ps1) accepts `-OutputRoot`, `-WebDirectory`, `-TargetDirectory` and `-Version`. Omit the web directory for a native-only build.
+The [builder](../../../tools/release/preview.py) exports HEAD to a disposable source directory, builds every binary with Cargo's locked release profile, and reads the executable targets from Cargo metadata. A custom `--target-dir` selects a build cache. The [PowerShell wrapper](../../../tools/release/build_pilot_release.ps1) accepts `-OutputRoot`, `-WebDirectory`, `-TargetDirectory`, `-Version` and `-WithNative`. Omit both website switches for a native-only build.
 
-The default artifact is `WRP-0.1.0-alpha.11-controlled-preview-unsigned-win-x64.zip` on Windows x64 with the portal. Linux targets are `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`. Supply the matching Rust target and C compiler when cross-compiling, then pass `--target`. A cross-build records `smoke: false` until the archive is independently exercised on its target. Keep per-target observations separate.
+With `--web` and `--with-native`, the two ZIPs share one locked compilation. The builder verifies both extracted variants against the same in-memory executables before writing any output. Rust source, user home, Cargo and target paths use virtual prefixes. Residual private build paths block packaging.
+
+The default artifact is `WRP-0.1.0-alpha.12-controlled-preview-unsigned-win-x64.zip` on Windows x64 with the portal. Linux targets are `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`. Supply the matching Rust target and C compiler when cross-compiling, then pass `--target`. A cross-build records `smoke: false` until the archive is independently exercised on its target. Keep per-target observations separate.
+
+When all three pairs and one independently packaged website are available, collect exactly those seven ZIPs and their adjacent `.zip.sha256` files under a new version directory. Subdirectories are allowed. From the WRP checkout, run the [catalog verifier](../../../tools/release/catalog.py) to compare every pair, every embedded web file, and both revisions. The first invocation creates a checksum list exclusively. Omit `--write` on subsequent checks.
+
+```powershell
+python -B tools/release/catalog.py ../WRP-Pilot-Release/0.1.0-alpha.12 --version 0.1.0-alpha.12 --write
+```
 
 ## 3. Check the extracted artifact
 

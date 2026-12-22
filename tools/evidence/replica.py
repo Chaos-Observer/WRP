@@ -24,7 +24,15 @@ PROFILES = {
     "workshop": "wrp-workshop-raft-quic-alpha/1",
 }
 TARGETS = ("aarch64-unknown-linux-musl", "x86_64-unknown-linux-musl")
-SCHEMA = "wrp-replica-comparison/1"
+SCHEMA = "wrp-replica-comparison/2"
+# A reduced or reordered trial cannot qualify by recomputing its own digest.
+# The first profile is retained solely to verify its original source revision.
+FIRST_SCHEMA = "wrp-replica-comparison/1"
+FIRST_REVISION = "24198d883f538a9d9de5b1304e75a699f80261b1"
+SIX_INVENTORIES = {
+    FIRST_SCHEMA: (178, "cef2bc6ca855a8fa53ee77289d33cc3a6f065fa374f91a2fd9087e5f3e5ec2a0"),
+    SCHEMA: (184, "d283fd3450402c9bec6263db43f9d13ccee683947ada5a8ac7d3b19589f0fe68"),
+}
 SHA256 = re.compile("[0-9a-f]{64}")
 REVISION = re.compile("[0-9a-f]{40}")
 TEST_ID = re.compile("[A-Za-z0-9-]{1,120}")
@@ -363,7 +371,7 @@ def validate(data, *, verify_git=False):
             "checks",
             "checks_sha256",
         }
-        and data["schema"] in (SCHEMA, ACCOUNT_SCHEMA)
+        and data["schema"] in (SCHEMA, FIRST_SCHEMA, ACCOUNT_SCHEMA)
         and data["passed"] is True
         and data["scope"] == (ACCOUNT_SCOPE if single else SCOPE)
         and data["profiles"] == profiles
@@ -425,6 +433,12 @@ def validate(data, *, verify_git=False):
             and len(passed) == 74
             and data["checks_sha256"] == ACCOUNT_CASES_SHA256,
             "missing ordered account comparison checks",
+        )
+    else:
+        require(
+            (len(passed), data["checks_sha256"]) == SIX_INVENTORIES[data["schema"]]
+            and (data["schema"] != FIRST_SCHEMA or source["revision"] == FIRST_REVISION),
+            "missing or substituted ordered six-group comparison checks",
         )
     trials = data["trials"]
     require(

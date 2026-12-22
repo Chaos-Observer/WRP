@@ -6,9 +6,13 @@
 | --- | --- | --- |
 | 规则、向量与反例 | 字节是否一致，拒绝条件和有限模型是否满足约束 | 进程重启和真实链路行为 |
 | [回环多进程](../../tools/multihost/README.md) | 多写入者、角色权限、少数派、换主、丢确认和重启 | 多个独立故障域 |
-| [三机私网对照](../../specs/validation/runs/replica-comparison-20261222.json) | 在所记录的源码和各自顺序运行的六组服务上核对本机与物理机 | 多组同时承压、最新提交已跨机复验或公开互联 |
-| [账户资产联合组](../../specs/validation/runs/account-assets-comparison-20261222-v4.json) | 覆盖分布式客户端、设备恢复、额度竞争和中继路径 | 独立运营者、全网身份撤销和生产支付 |
+| [三机私网对照](../../specs/validation/runs/replica-comparison-alpha11.json) | 在所记录的源码和各自顺序运行的六组服务上核对本机与物理机 | 多组同时承压、最新提交已跨机复验或公开互联 |
+| [账户资产联合组](../../specs/validation/runs/account-assets-comparison-alpha11.json) | 覆盖分布式客户端、设备恢复、额度竞争和中继路径 | 独立运营者、全网身份撤销和生产支付 |
 | [门户验收](https://github.com/Chaos-Observer/WRP-Platform/blob/main/docs/verification.md) | 浏览器与 Rust 进程协作，关闭门户后独立核对原交易 | 公网 DNS、生产加密通信和全球持续运行 |
+
+## 已核对的程序版本
+
+以上两份对照使用 `0.1.0-alpha.11` 的固定程序，源码为 [`d800807`](https://github.com/Chaos-Observer/WRP/commit/d80080789b13cd9bf5fd047f6cf6edd47c9ae8f2)。六组服务在两种拓扑各完成 184 项，包含样本交接、竞争扣减和重启后重试。账户与资产联合组第一次三机试验完成 23 项，随后竞争转账后的余额读取中断，原因未确定。保留失败记录后以同一批程序独立复测，74 项与本机对照一致。不能据此推断长期稳定性。
 
 ## 本机复验
 

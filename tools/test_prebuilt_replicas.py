@@ -16,6 +16,22 @@ import verify_rust_replica_multihost as runner
 from verify_rust_replica_multihost import digest, install_replicas, workshop_placement
 
 
+class ClientFailureTests(unittest.TestCase):
+    def test_failure_codes_do_not_publish_client_diagnostics(self):
+        for code, text, expected in (
+            (1, '{"error":"offline","input":"private"}', "quorum-read-unavailable"),
+            (1, '{"outcome":"unknown_if_sent","input":"private"}', "submission-uncertain"),
+            (1, '{"error":"private"}', "client-rejected"),
+            (124, 'private', "client-deadline"),
+            (1, 'private', "client-exit"),
+        ):
+            result = Mock(stderr=text.encode(), returncode=code)
+            failure = runner.ClientFailure("group", result, "offline")
+            self.assertEqual(failure.reason, expected)
+            self.assertEqual(vars(failure), {"phase": "group", "reason": expected})
+            self.assertNotIn("private", str(failure))
+
+
 class WorkshopPlacement(unittest.TestCase):
     def setUp(self):
         self.records = [

@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 
 from . import Trial
+from .clients import ClientFailure
 from .account import ACTORS as ACCOUNT_ACTORS
 
 PROFILE = "account-assets-raft-host/1"
@@ -96,7 +97,7 @@ def journal(trial, command, actor=1, *options, error=None, discard=False):
     if error:
         return result.returncode == 1 and error in json.loads(result.stderr)["error"]
     if result.returncode:
-        raise RuntimeError("account assets journal failed")
+        raise ClientFailure("journal", result, "no enrolled account assets replica provided a matching quorum read")
     return None if discard else json.loads(result.stdout)
 
 
