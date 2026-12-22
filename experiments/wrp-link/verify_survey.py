@@ -80,7 +80,7 @@ def run_pair(workers, binary, relay_only):
         for _, stdout, _ in streams:
             stdout.readline()
             ticket = stdout.readline().strip()
-            require(re.fullmatch(r"survey1-wrp1-[a-zA-Z0-9_-]{66}", ticket), "no invite")
+            require(re.fullmatch(r"survey1-(?:wrp1-[a-zA-Z0-9_-]{66}|wrp2-[a-zA-Z0-9_-]{107})", ticket), "no invite")
             tickets.append(ticket)
         with tempfile.TemporaryDirectory() as work:
             result = subprocess.run([binary, "--survey", *flag], cwd=work,
@@ -137,7 +137,7 @@ def visit(worker, binary):
 
     def reader():
         for line in host.stdout:
-            if line.startswith("wrp1-"):
+            if line.startswith(("wrp1-", "wrp2-")):
                 events.put(line.strip())
             elif "Helios #3" in line:
                 events.put("moved")
@@ -147,7 +147,7 @@ def visit(worker, binary):
         host.stdin.write("\n")
         host.stdin.flush()
         ticket = events.get(timeout=35)
-        require(re.fullmatch("wrp1-[a-zA-Z0-9_-]{66}", ticket), "no Helios invitation")
+        require(re.fullmatch(r"wrp1-[a-zA-Z0-9_-]{66}|wrp2-[a-zA-Z0-9_-]{107}", ticket), "no Helios invitation")
         stdin, stdout, _ = client.exec_command("cd " + folder + " && timeout 75 ./wrp-link", timeout=85)
         stdin.write(ticket + "\nd\n\nq\n")
         stdin.flush()
@@ -160,7 +160,9 @@ def visit(worker, binary):
         host.stdin.write("q\n")
         host.stdin.flush()
         require(host.wait(timeout=10) == 0, "host failed")
-        return {"revision": 3, "paths": re.findall("路径 (direct|relay|unknown)", output)}
+        paths = re.findall("路径 (direct|relay|unknown)", output)
+        require(len(paths) == 3, "incomplete guest routing evidence")
+        return {"revision": 3, "paths": paths}
     finally:
         if host.poll() is None:
             host.kill()

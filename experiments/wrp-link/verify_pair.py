@@ -19,7 +19,7 @@ def run(exe: Path) -> dict:
     def reader():
         for line in host.stdout:
             # Only retain a ticket in memory until it can be piped to the peer.
-            if line.startswith("wrp1-"):
+            if line.startswith(("wrp1-", "wrp2-")):
                 lines.put(line.strip())
             elif "Helios #3" in line:
                 lines.put("moved")
@@ -30,7 +30,7 @@ def run(exe: Path) -> dict:
         host.stdin.write("\n")
         host.stdin.flush()
         invite = lines.get(timeout=35)
-        if not re.fullmatch(r"wrp1-[a-zA-Z0-9_-]{66}", invite):
+        if not re.fullmatch(r"wrp1-[a-zA-Z0-9_-]{66}|wrp2-[a-zA-Z0-9_-]{107}", invite):
             raise RuntimeError("host did not return a valid ticket")
         guest = subprocess.run([exe], input=invite + "\nd\n\nq\n", capture_output=True,
                                text=True, encoding="utf-8", timeout=75)
@@ -59,7 +59,7 @@ def run(exe: Path) -> dict:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Uses n0 relays and local discovery with synthetic Helios data.")
+    parser = argparse.ArgumentParser(description="Uses configured relays and local discovery with synthetic Helios data.")
     parser.add_argument("binary", type=Path)
     try:
         print(json.dumps(run(parser.parse_args().binary.resolve())))
