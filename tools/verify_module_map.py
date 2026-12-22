@@ -24,6 +24,7 @@ PLAN = "specs/architecture/v1.2.json"
 RELEASE = "specs/release/v1-design-plan.json"
 REPLICAS = "docs/project/replica-physical-20261222.json"
 COMPARISON = "docs/project/architecture/replica-comparison-20261222.json"
+ACCOUNT_ASSETS = "docs/project/architecture/account-assets-comparison-20261222.json"
 LINK = "experiments/wrp-link/three-host-alpha2.json"
 PAIR = "docs/project/architecture/workshop-pair-20261222.json"
 WORKSHOP = "docs/project/architecture/workshop-journal-physical-20261222.json"
@@ -116,7 +117,10 @@ def historical_checks():
     matched = replica.validate(load(COMPARISON))
     require({name for name in checks if not name.startswith("link/")} <= matched,
             "six-group trial must include prior four-service and workshop checks")
-    return checks | matched
+    joint = replica.validate(load(ACCOUNT_ASSETS))
+    require(joint and all(name.startswith("account-assets/") for name in joint),
+            "missing separate distributed account trial")
+    return checks | matched | joint
 
 
 def physical_workshop_checks(report):
@@ -255,7 +259,7 @@ def release_impact(rows, plan):
 
 def render(data, graph):
     rows = data["components"]
-    reports = {"link": LINK}
+    reports = {"link": LINK, "account-assets": ACCOUNT_ASSETS}
     lines = [
         "# WRP 模块、代码与验收索引", "",
         "从 [模块设计](modules.md) 进入。此页由 `python tools/verify_module_map.py --write` 生成。",
@@ -265,6 +269,8 @@ def render(data, graph):
         "工坊两机试验有三个进程，其中两个在同一台 Linux 主机。", "",
         "[六组对照记录](../../../" + COMPARISON + ")分别列出本机回环和三机私网的实际席位、"
         "程序摘要、各组主节点变化和逐项检查。服务依次运行。"
+        "另一次[账户与资产联合试验](../../../" + ACCOUNT_ASSETS + ")将原生客户端也分布到三台物理机，"
+        "以单独的 74 项检查对照本机回环。两轮采用不同提交，均由一个试验控制器管理。"
         "另保留[较早的四组记录](../../../" + REPLICAS + ")和[工坊记录](../../../" + WORKSHOP + ")。", "",
         "R 编号和发布编号各选一个推进负责人，方便排查无人负责和重复记账。"
         "原 [v1.2 组件及接口](../../../" + PLAN + ") 与[发布计划](../../../" + RELEASE + ") 保留原定义。"

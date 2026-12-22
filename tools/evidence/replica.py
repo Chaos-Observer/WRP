@@ -1,4 +1,4 @@
-"""Compare six-service local and physical trials without publishing deployed identities.
+"""Compare matched local and physical trials without publishing deployed identities.
 
 The offline check validates the shape and scope of the public summary. The
 optional Git check compares the exact input manifest to a historical revision,
@@ -40,6 +40,103 @@ SCOPE = {
     "independent_operators": False,
     "release_acceptance": False,
 }
+
+
+ACCOUNT_SCHEMA = "wrp-account-asset-comparison/1"
+ACCOUNT_PROFILES = {"account-assets": "wrp-account-assets-raft-quic-alpha/1"}
+ACCOUNT_SCOPE = {
+    **SCOPE,
+    "groups": "one static CFT account-assets domain, three voters",
+    "relay": "private WRP datagram tunnel to voter 1 user port, same end-to-end pin, separate read probes",
+    "path_limit": "diagnostics show observed probe paths, not which connection won each later business race",
+    "clients": "native CLIs, Windows controller, synthetic keys, per-device journals",
+    "device_administration": "single test controller creates all temporary credentials",
+    "acknowledgment_loss": "discarded CLI stdout after a completed reservation",
+}
+# This version documents an exact, ordered scenario inventory. Changing the
+# scenarios requires a reviewed inventory and a new comparison profile.
+ACCOUNT_CASES_SHA256 = "cd8fe5da707b46fa3772258de6c21bd3838e6ae9efb5bdf6e45a8ba63517f2c4"
+ACCOUNT_REQUIRED = {
+    "device-8-pinned-quorum-route",
+    "device-7-pinned-quorum-route",
+    "device-8-pinned-relay-quorum-read",
+    "device-7-pinned-relay-quorum-read",
+    "two-devices-compete-one-accepted-one-stale",
+    "conserved-after-contention",
+    "stale-page-fenced",
+    "changed-original-grant-conflict",
+    "one-of-two-guardians-insufficient",
+    "second-guardian-approval",
+    "guardian-recovery-committed",
+    "all-old-devices-fenced",
+    "no-retry-from-unconfirmed-file",
+    "cross-device-receipt-confirmed",
+    "reader-cannot-spend",
+    "old-journal-no-authority",
+    "revoked-reader-fenced",
+    "same-epoch-stale-grant-fenced",
+    "minority-balance-fenced",
+    "minority-inventory-fenced",
+    "minority-recovery-fenced",
+    "minority-intent-not-committed",
+    "explicit-resend-on-current-device",
+    "no-double-release",
+    "supply-conserved-after-full-restart",
+}
+
+
+def check_placement(rows, local):
+    expected = {1: list(range(1, 10))} if local else {1: [1, 3, 5], 2: [2, 4, 6, 8], 3: [7, 9]}
+    require(
+        isinstance(rows, list)
+        and len(rows) == len(expected)
+        and all(
+            isinstance(row, dict)
+            and set(row) == {"host", "synthetic_devices", "completed_calls"}
+            and type(row["host"]) is int
+            and row["host"] == host
+            and row["synthetic_devices"] == devices
+            and all(type(n) is int for n in row["synthetic_devices"])
+            and type(row["completed_calls"]) is int
+            and row["completed_calls"] > 0
+            for row, (host, devices) in zip(rows, expected.items())
+        ),
+        "wrong client placement or no native calls",
+    )
+
+
+def check_paths(paths, local):
+    require(
+        isinstance(paths, dict) and set(paths) == {"7", "8"},
+        "missing assigned client path observations",
+    )
+    for rows in paths.values():
+        require(
+            isinstance(rows, list)
+            and len(rows) == 4
+            and all(
+                isinstance(row, dict)
+                and set(row) == {"index", "adapter", "family", "status"}
+                and type(row["index"]) is int
+                and row["index"] == i
+                and row["family"] == "ipv4"
+                and row["adapter"] == ("tunnel" if i == 1 else "direct")
+                and row["status"]
+                in {
+                    "quorum_read",
+                    "handshake_timeout",
+                    "handshake",
+                    "read_timeout",
+                    "read",
+                    "unavailable",
+                }
+                for i, row in enumerate(rows)
+            )
+            and rows[1]["status"] == "quorum_read"
+            and (not local or rows[0]["status"] == "quorum_read")
+            and all(row["status"] != "quorum_read" for row in rows[2:]),
+            "unexpected pinned path observations",
+        )
 
 
 def require(condition, message):
@@ -132,12 +229,14 @@ def git_source(revision, crlf=None, observed=None):
     }
 
 
-def binary_set(binaries, local):
+def binary_set(binaries, local, profiles, target=None):
     names = {
         f"wrp-{name}-{role}{'.exe' if local else ''}"
-        for name in PROFILES
-        for role in (("replica", "client") if local else ("replica",))
+        for name in profiles
+        for role in (("replica", "client") if local or profiles == ACCOUNT_PROFILES else ("replica",))
     }
+    if profiles == ACCOUNT_PROFILES and (local or target == "x86_64-unknown-linux-musl"):
+        names.add("wrp-zeroconf.exe" if local else "wrp-zeroconf")
     require(
         set(binaries) == names and all(SHA256.fullmatch(h) for h in binaries.values()),
         "missing or invalid executable hashes",
@@ -147,6 +246,13 @@ def binary_set(binaries, local):
 def read_trial(path, local):
     raw = path.read_bytes()
     report = json.loads(raw, object_pairs_hook=distinct)
+    single = report["services"] == list(ACCOUNT_PROFILES)
+    profiles = ACCOUNT_PROFILES if single else PROFILES
+    if single:
+        require(
+            report.get("distributed_account_clients", False) is (not local),
+            "unexpected account client mode",
+        )
     layout = [1, 1, 1] if local else [1, 2, 3]
     mode = "local-processes" if local else "prebuilt-no-remote-tests"
     schema = "wrp-rust-process-replication/1" if local else "wrp-rust-physical-replication/1"
@@ -157,7 +263,7 @@ def read_trial(path, local):
         and report["execution_mode"] == mode
         and report["voter_hosts"] == layout
         and report["physical_hosts"] == len(set(layout))
-        and report["services"] == list(PROFILES)
+        and report["services"] == list(profiles)
         and report["changed_inputs"] == []
         and report["source_before"] == report["source_after"]
         and report["source_archive_uploaded"] is False
@@ -172,7 +278,7 @@ def read_trial(path, local):
         ] + expected_cleanup
     require(report["cleanup"] == expected_cleanup, "unexpected cleanup result")
     binaries = report["local_binaries"]
-    binary_set(binaries, True)
+    binary_set(binaries, True, profiles)
     platforms = ["Windows x86_64"] * 3 if local else ["Windows x86_64", "aarch64", "x86_64"]
     voters = [{"member": i + 1, "platform": platforms[i], "host": layout[i]} for i in range(3)]
     remote = report.get("remote_prebuilt", [])
@@ -182,10 +288,10 @@ def read_trial(path, local):
     installed = {}
     for entry in remote:
         require(entry["ssh_pin_matches_prior_evidence"] is True, "unconfirmed SSH pin")
-        binary_set(entry["verified_sha256"], False)
+        binary_set(entry["verified_sha256"], False, profiles, entry["target"])
         installed[entry["target"]] = entry["verified_sha256"]
     leaders = {}
-    for service, profile in PROFILES.items():
+    for service, profile in profiles.items():
         group = report if service == "world" else report[service]
         path_label = (
             "pinned loopback IPv4 endpoints"
@@ -207,7 +313,7 @@ def read_trial(path, local):
         leaders[service] = [
             group[k] for k in ("initial_leader", "replacement_leader", "restored_leader")
         ]
-    cases = {key: [] for key in PROFILES}
+    cases = {key: [] for key in profiles}
     for case in report["checks"]:
         name = case["name"]
         require(
@@ -229,11 +335,19 @@ def read_trial(path, local):
         "checks_passed": len(report["checks"]),
         "leaders": leaders,
     }
+    if single:
+        run["client_placement"] = report["account-assets"]["client_placement"]
+        check_placement(run["client_placement"], local)
+        run["relay_host"] = report["account_relay_host"]
+        run["paths"] = report["account-assets"]["paths"]
+        check_paths(run["paths"], local)
     return run, cases, binaries, installed, report["source_before"], report["archive_sha256"]
 
 
 def validate(data, *, verify_git=False):
     """Return the exact physical checks eligible for explicit module citations."""
+    single = data.get("schema") == ACCOUNT_SCHEMA
+    profiles = ACCOUNT_PROFILES if single else PROFILES
     require(
         set(data)
         == {
@@ -249,10 +363,10 @@ def validate(data, *, verify_git=False):
             "checks",
             "checks_sha256",
         }
-        and data["schema"] == SCHEMA
+        and data["schema"] in (SCHEMA, ACCOUNT_SCHEMA)
         and data["passed"] is True
-        and data["scope"] == SCOPE
-        and data["profiles"] == PROFILES
+        and data["scope"] == (ACCOUNT_SCOPE if single else SCOPE)
+        and data["profiles"] == profiles
         and SHA256.fullmatch(data["archive_sha256"]),
         "invalid comparison scope",
     )
@@ -276,15 +390,15 @@ def validate(data, *, verify_git=False):
     )
     if verify_git:
         require(source == git_source(source["revision"], crlf=crlf), "historical source mismatch")
-    binary_set(data["local_binaries"], True)
+    binary_set(data["local_binaries"], True, profiles)
     installed = data["verified_remote_binaries"]
     require(set(installed) == set(TARGETS), "missing remote architecture")
-    for binaries in installed.values():
-        binary_set(binaries, False)
+    for target, binaries in installed.items():
+        binary_set(binaries, False, profiles, target)
 
     cases = data["checks"]
     require(
-        set(cases) == set(PROFILES) and data["checks_sha256"] == fingerprint(cases),
+        set(cases) == set(profiles) and data["checks_sha256"] == fingerprint(cases),
         "scenario inventory mismatch",
     )
     passed = set()
@@ -305,6 +419,13 @@ def validate(data, *, verify_git=False):
             "missing or duplicate comparison checks",
         )
         passed.update(f"{service}/{name}" for name in names)
+    if single:
+        require(
+            ACCOUNT_REQUIRED <= set(cases["account-assets"])
+            and len(passed) == 74
+            and data["checks_sha256"] == ACCOUNT_CASES_SHA256,
+            "missing ordered account comparison checks",
+        )
     trials = data["trials"]
     require(
         set(trials) == {"local", "physical"}
@@ -313,6 +434,15 @@ def validate(data, *, verify_git=False):
     )
     for label, run in trials.items():
         local = label == "local"
+        if single:
+            check_placement(run.get("client_placement"), local)
+            check_paths(run.get("paths"), local)
+            require(
+                type(run.get("relay_host")) is int
+                and run["relay_host"] == (1 if local else 3)
+                and run["leaders"]["account-assets"][0] == 1,
+                "wrong relay placement",
+            )
         start, finish = [datetime.fromisoformat(run[k]) for k in ("started_utc", "finished_utc")]
         require(
             set(run)
@@ -327,15 +457,19 @@ def validate(data, *, verify_git=False):
                 "checks_passed",
                 "leaders",
             }
+            | ({"client_placement", "relay_host", "paths"} if single else set())
             and SHA256.fullmatch(run["report_sha256"])
             and start.utcoffset() == finish.utcoffset() == timedelta(0)
             and finish > start
+            and type(run["checks_passed"]) is int
             and run["checks_passed"] == len(passed)
             and run["execution_mode"] == ("local-processes" if local else "prebuilt-no-remote-tests")
             and run["network"] == ("loopback IPv4" if local else "private IPv4")
             and run["voter_hosts"] == ([1, 1, 1] if local else [1, 2, 3])
+            and all(type(i) is int for i in run["voter_hosts"])
+            and type(run["temporary_directories_removed"]) is int
             and run["temporary_directories_removed"] == (1 if local else 3)
-            and set(run["leaders"]) == set(PROFILES),
+            and set(run["leaders"]) == set(profiles),
             "inconsistent trial scope",
         )
         for elected in run["leaders"].values():
@@ -356,13 +490,14 @@ def compare(local, physical, revision):
         checks == other and clients == paired and inputs == sources and archive == other_archive,
         "different local and physical scenarios, sources or controller binaries",
     )
+    single = set(checks) == set(ACCOUNT_PROFILES)
     result = {
-        "schema": SCHEMA,
+        "schema": ACCOUNT_SCHEMA if single else SCHEMA,
         "passed": True,
-        "scope": SCOPE,
+        "scope": ACCOUNT_SCOPE if single else SCOPE,
         "source": git_source(revision, observed=inputs),
         "archive_sha256": archive,
-        "profiles": PROFILES,
+        "profiles": ACCOUNT_PROFILES if single else PROFILES,
         "local_binaries": clients,
         "verified_remote_binaries": remote,
         "trials": {"local": loop, "physical": hosts},
@@ -397,7 +532,9 @@ def main():
     else:
         report = json.loads(args.summary.read_bytes(), object_pairs_hook=distinct)
     passed = validate(report, verify_git=getattr(args, "git", False))
-    print(f"PASS {len(passed)} matched checks per topology across {len(PROFILES)} independent services")
+    print(
+        f"PASS {len(passed)} matched checks per topology across {len(report['profiles'])} service group(s)"
+    )
 
 
 if __name__ == "__main__":

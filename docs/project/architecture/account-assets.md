@@ -1,6 +1,6 @@
 # 账户与资产共用一条决定日志
 
-`account-assets-raft-host/1` 是可选实验剖面。一个用户可加入多个互不依赖的域。每个域有自己的账户登记、发行上限、控制策略和持久状态。该剖面给同一域内的设备授权、余额与转账建立共同顺序。不会把门户变成账户中心，也不会自动接管其他资产域的余额。
+`account-assets-raft-host/1` 是可选实验剖面。一个用户可加入多个互不依赖的域。每个域有自己的账户登记、发行清单、控制策略和持久状态。该剖面给同一域内的设备授权、余额与转账建立共同顺序。不会把门户变成账户中心，也不会自动接管其他资产域的余额。
 
 ## 边界与角色
 
@@ -25,6 +25,35 @@
 | 剩余少数派 | 无当前确认读、无成功写。不能把本地旧状态当成最新余额 |
 | 历史达到容量 | 先为每个活动设备保留撤权空间。新资产操作不能占用保留位 |
 | 检查点损坏、乱序、重复、剖面错误或分叉 | 拒绝安装。重启从同一创世和已确认事件重建派生状态 |
+
+## 运行和恢复
+
+从根目录执行 `cargo build --locked -p wrp-node --bins`。首次试用可从[本机三进程命令](../../../tools/multihost/README.md#账户与资产联合组)开始，自动准备短期证书、独立数据库、控制者、守护者和两个账户，结束后删除临时数据。手工部署要先读[组配置](../../../crates/wrp-node/src/runtime/group/mod.rs)和[试验配置装配](../../../tools/multihost/cluster.py)。每个组独立配置 `host_profile`、`members`、`clients` 和 `account_assets_genesis`。只在首次建组时给最小编号的成员传 `--initialize`。其余成员和正常重启均省略。监听就绪后还要向多数派核对策略、账户和域。
+
+```sh
+wrp-account-assets-replica CONFIG.json
+wrp-account-assets-client DEVICE.json --diagnose
+printf '%s' '"Probe"' | wrp-account-assets-client DEVICE.json
+printf '%s' '"Access"' | wrp-account-assets-client DEVICE.json
+printf '%s' '{"Inventory":{"limit":8,"cursor":null}}' | wrp-account-assets-client DEVICE.json
+```
+
+这组命令采用 POSIX shell，在另一个终端运行客户端。每次调用处理一个 JSON 输入。设备与控制者使用各自的配置。控制者提交 `Control` 登记设备后，设备通过 `Access` 取得当前授权。库存页的 `next` 原样作为下一页游标，`null` 表示当次读取结束。收到 `Stale` 时丢弃该轮全部页，从头查询。操作金额和账本版本使用十进制字符串，避免浏览器舍入。
+
+1. 发送新操作前准备好长期保存的唯一操作键和完整的 `Submit`。在私有工作目录执行 `wrp-account-assets-client DEVICE.json --journal PRIVATE.sqlite < submit.json`。本机先记录原件再发起业务调用。同一次 `Submit` 重开只查询原件。不要把本机操作日志共享给另一台设备。
+2. 未得到回复时保存原件，以 `{"Recover":{"operation":[…]}}` 查询。方括号中的省略符应替换为原操作的 16 个字节。未知、无多数派、未确认与已拒绝均不能显示为已付款。仅当确实希望再次提交原意图，且设备仍具有所需授权时，显式使用 `Resend`。已确认条目只查不发。
+3. 原设备用 `wrp-account-assets-client DEVICE.json --journal PRIVATE.sqlite --export < key.json > original.json` 导出，其中 `key.json` 仅包含 16 字节数组。文件含策略和完整操作，可能暴露数量、收款人及设备标识，应私下传递。无须为导出取得多数读。
+4. 新设备完成独立登记后，执行 `wrp-account-assets-client NEW.json --journal NEW.sqlite --recover-file < original.json`。客户端校验域、账户、策略和原始内容。新设备只用当前读取权查询历史操作，服务端核对旧授权原件。确认相符才保存决定，未确认不会建立可重发的记录。已有本机决定与在线结果矛盾时应停止并核查历史。
+
+`wrp-account-asset-recovery/1` 不携带端点、凭据、受信余额或重发许可。该实验要求私有磁盘和合成数据，SQLite 日志与导出文件没有额外加密。参见[客户端日志代码](../../../crates/wrp-node/src/clients/account_assets/journal.rs)和[服务端复核](../../../crates/wrp-replication/src/account_assets/views.rs)。
+
+## 实验容量和实测范围
+
+- 每个实验域至多 16 个登记账户、64 个客户证书、256 个含创世的已确认事件。状态预算 256 KiB，创世最多 16 KiB，单条内部事件最多 2 KiB。活动设备消耗预留的撤权空间，实际可接纳数量可能更少。容量耗尽应停止并保留原始状态，尚未提供在线扩容或历史轮换。
+- 每页最多 16 个非空持仓。线上请求与回复的 JSON 上限分别为 8192 和 16384 字节。状态机上限不能用于预测一个世界的人数、吞吐量或在线时长。
+- 两轮仅直连的三机试验均在第二个账户首次登记设备时未能完成。随后加入独立只读诊断和 WRP 私网中继候选，继续要求同一端到端证书与策略。两台 Linux 上的直连探测均在握手阶段超时，经中继取得多数读。现有记录无法判断直连超时根因，也不代表后续每次操作都选择了中继。
+- [对照记录](account-assets-comparison-20261222.json)在本机回环和三机私网各通过 74 项。三机各一席，初始主节点为 Windows，后由 Linux ARM64 接管，整组重启后再次选出 ARM64。按 Windows、ARM64、Linux x64 分别记录到 31、17、21 次原生客户端正常退出。次数包含业务拒绝和只读查询。丢回执场景丢弃的是已经完成的预留请求的命令行输出。
+- 三机有同一个试验控制器。只使用固定互信成员、私网 IPv4 QUIC 和合成凭据。故障通过停副本进程施加，保留原数据库。没有模拟物理断电、跨运营商访问、独立运营者或恶意成员。归档文件不含临时证书、邀请、地址、账户内容或原始请求。
 
 ## 兼容性
 

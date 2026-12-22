@@ -12,7 +12,7 @@ WRP 的目标是让世界、资产、创作、社交、消息和 AI 服务由参
 | --- | --- |
 | 评审协议与首版范围 | [文档入口](docs/README.md) · [机器规约与向量](specs/README.md) · [发布依赖表](docs/project/architecture/module-index.md#发布依赖与验证范围) |
 | 修改 Rust 实现 | [Cargo 工作区](Cargo.toml) · [运行节点分层](crates/wrp-node/README.md) · [复制状态机](crates/wrp-replication/src/) |
-| 运行实例 | [Rust 工坊](docs/project/architecture/workshop.md) · [独立 Link 试验](experiments/wrp-link/README.md) · [门户源码](https://github.com/Chaos-Observer/WRP-Platform) |
+| 运行实例 | [账户与资产](docs/project/architecture/account-assets.md) · [Rust 工坊](docs/project/architecture/workshop.md) · [独立 Link 试验](experiments/wrp-link/README.md) · [门户源码](https://github.com/Chaos-Observer/WRP-Platform) |
 | 复验与贡献 | [贡献指南](CONTRIBUTING.md) · [合规验证](conformance/README.md) · [工程工具](tools/README.md) · [历史资料](docs/history/README.md) |
 
 ## 框架怎样组合
@@ -37,6 +37,10 @@ alpha.2 允许两台设备分别计算和存储同一份 Pelagos 调查结果，
 
 ## 三台物理设备上的多数派复制
 
+[账户与资产联合服务](docs/project/architecture/account-assets.md)另有[独立的 74 项对照](docs/project/architecture/account-assets-comparison-20261222.json)，对应[源码 d238ea1](https://github.com/Chaos-Observer/WRP/commit/d238ea1507c112425ac69e90241a24603049d8a3)。本机回环和三机私网各通过一轮。三台机器同时各运行一个副本，原生客户端也分布在三台机器上。两台设备竞争同一余额版本，只有一个操作成功。两名守护者恢复账户后，旧设备被拒绝，新设备能查询原有余额并复核旧操作。全部副本重启后再次核对了供应量。
+
+两台 Linux 客户端对 Windows 初始主节点的只读直连探测均在握手时超时。通过同一主节点证书绑定的 WRP 私网中继路径，两者都取得多数读。这组诊断只记录探测结果，无法还原每次写入的实际路径。试验使用预先登记的合成身份和一台控制机。
+
 [六组实测与本机对照](docs/project/architecture/replica-comparison-20261222.json)对应[核心源码 24198d8](https://github.com/Chaos-Observer/WRP/commit/24198d883f538a9d9de5b1304e75a699f80261b1)。Windows x64、Linux ARM64、Linux x64 各一席，Windows 运行独立原生客户端。六个服务依次建立三副本组。相同的 178 项检查在单机回环和三台物理设备上分别通过，门户全程无需运行。
 
 | 服务 | 每轮通过 | 实际检查 |
@@ -60,12 +64,12 @@ alpha.2 允许两台设备分别计算和存储同一份 Pelagos 调查结果，
 | --- | --- | --- | --- |
 | Rust 运行时 | `wrp-core`、`wrp-protocol`、`wrp-replication`、`wrp-node` | workspace 测试、Clippy、格式检查 | 固定成员、互信 CFT 副本 profile |
 | 网络与复制 | QUIC、TLS 1.3、证书 pinning、OpenRaft、SQLite、快照恢复 | 三机私网与 IPv6 loopback | 尚无全球公网验收、动态成员和多运营者互信 |
-| 账户区域 | 账户控制 epoch、设备登记/撤销、恢复、Pelagos 调查客户端和受限 companion | 三副本进程测试，包含重启、故障转移、少数派停写和撤销 fencing | 尚未将账户 admission 统一接入所有服务 |
-| 资产 | 可替代余额、预留、唯一物品实例和容器状态机 | 三机原件恢复、浏览器交接和公共向量 | 完整世界库存原子事务和跨域结算仍未完成 |
+| 账户区域 | 账户控制 epoch、设备登记/撤销、恢复、Pelagos 调查客户端和受限 companion | 三机切主、少数派停写、守护者恢复和旧设备隔离 | 尚未将账户 admission 统一接入所有服务 |
+| 资产 | 可替代余额、预留、唯一物品实例和容器状态机 | 三机并发争用、个人持仓分页、换设备复核。原资产组另有本机浏览器交接 | 完整世界库存原子事务和跨域结算仍未完成 |
 | 社交与消息 | 同意、屏蔽、房间成员、私有 mailbox、复制服务 | 三机 QUIC 和浏览器本地场景 | 生产 MLS 端到端加密 profile 仍未完成 |
 | AI | 有界 delegation 和任务状态机 | 状态机与恢复测试 | 生产工具沙箱、跨服务授权和 AI-NPC 执行链仍未完成 |
 | 内容与世界 | 有界内容 manifest、Helios/Alpine/Pelagos 代表场景 | Rust 与 Node.js 向量、本机浏览器场景 | 不是完整星球或宇宙城，不含生产内容分发和发布者认证 |
-| 门户 | `WRP-Platform` Web 应用和 companion 接入 | [b0145ec](https://github.com/Chaos-Observer/WRP-Platform/commit/b0145ec) 本机构建、94 项 Vitest 与 14 项浏览器测试通过 | 尚未验收生产部署和跨运营者接入 |
+| 门户 | `WRP-Platform` Web 应用和 companion 接入 | [e0c8f9a](https://github.com/Chaos-Observer/WRP-Platform/commit/e0c8f9a68649138d8a3ddd828b89fd46c8926c8e) 本机构建、136 项 Vitest、18 项生产构建与 17 项开发服务器浏览器测试通过 | 尚未验收生产部署和跨运营者接入 |
 
 前一阶段的复核见[项目全面复核](docs/history/20261221/project-review-20261221.md)。设计基线见[完整工程设计](docs/project/WRP-v1-complete-design.md)和[发布设计包](docs/project/release-design/README.md)。
 

@@ -13,6 +13,12 @@
 
 新代码可使用 `wrp_node::clients::workshop_client` 或 `wrp_node::connection::discovery`。原有的 `wrp_node::workshop_client` 和 `wrp_node::discovery` 等路径由 [lib.rs](src/lib.rs) 重导出。单宿主世界类型移到 [services/world.rs](src/services/world.rs)，保留根级公开类型。没有改变线协议、组成员、数据文件格式或业务键。
 
+## 账户与资产
+
+[共享运行组](src/runtime/group/mod.rs)负责 QUIC、持久化、复制与生命周期。[策略装配](src/runtime/group/governance.rs)把服务及创世配置绑定到登记策略。[账户资产服务](src/services/account_assets/mod.rs)在同一复制组处理设备控制与资产操作，使用独立的[请求与回复](src/services/account_assets/wire.rs)。[原生客户端](src/clients/account_assets/mod.rs)分开处理[回复校验](src/clients/account_assets/verify.rs)、[私有操作日志](src/clients/account_assets/journal.rs)和[只读诊断](src/clients/account_assets/diagnostics.rs)。
+
+使用 `wrp-account-assets-replica` 与 `wrp-account-assets-client`。参见[操作与故障说明](../../docs/project/architecture/account-assets.md)和[三副本试验](../../tools/multihost/README.md)。保留原账户与资产程序的独立 profile、日志和数据库。
+
 ## 零配置试验程序
 
 [wrp-zeroconf](src/bin/wrp-zeroconf/main.rs) 使用 Cargo 的多文件二进制布局。该程序供连接试验使用，和独立 [WRP Link](../../experiments/wrp-link/README.md) 的邀请协议分别验证。

@@ -1,6 +1,6 @@
 {
   "document": "wrp-release-design",
-  "revision": 6,
+  "revision": 7,
   "status": "design-candidate",
   "last_reviewed": "2026-12-22",
   "normative_status": "candidate-design; not a frozen public wire profile",
@@ -109,7 +109,12 @@
         "tools/verify_account_region.py",
         "docs/project/evidence/account-region-20261221.json",
         "docs/project/architecture/replica-comparison-20261222.json",
-        "tools/multihost/account.py"
+        "tools/multihost/account.py",
+        "docs/project/architecture/account-assets.md",
+        "docs/project/architecture/account-assets-comparison-20261222.json",
+        "crates/wrp-replication/src/account_assets/admission.rs",
+        "crates/wrp-node/src/services/account_assets/mod.rs",
+        "tools/multihost/account_assets.py"
       ],
       "blocking_reason": "Pelagos guardian recovery and workshop device enrollment passed separate trusted three-host trials. Link still uses temporary endpoint identities. No shared account admission or cross-service recovery has been validated.",
       "acceptance_scenarios": [
@@ -167,7 +172,9 @@
         "docs/project/replica-physical-20261222.json",
         "docs/project/architecture/replica-comparison-20261222.json",
         "specs/assets/recovery.schema.json",
-        "specs/assets/recovery-vectors.json"
+        "specs/assets/recovery-vectors.json",
+        "docs/project/architecture/account-assets.md",
+        "docs/project/architecture/account-assets-comparison-20261222.json"
       ],
       "blocking_reason": "Workshop and asset journals recover retained requests across leader loss. The two runs used six separate groups, with all clients on Windows. The portal handoff is a separate loopback test. No proof of cross-device recovery or public relay change.",
       "acceptance_scenarios": [
@@ -190,7 +197,9 @@
       "implementation_status": "candidate",
       "test_status": "candidate",
       "evidence": [
-        "docs/project/runtime/membership-transition-v1.md"
+        "docs/project/runtime/membership-transition-v1.md",
+        "docs/project/architecture/account-assets.md",
+        "docs/project/architecture/account-assets-comparison-20261222.json"
       ],
       "blocking_reason": "Dynamic membership and operator lifecycle are not implemented for public operation.",
       "acceptance_scenarios": [
@@ -215,7 +224,9 @@
         "docs/project/v1-runtime-implementation-status.md",
         "docs/project/architecture/client-journal.md",
         "docs/project/architecture/workshop-journal-physical-20261222.json",
-        "docs/project/architecture/replica-comparison-20261222.json"
+        "docs/project/architecture/replica-comparison-20261222.json",
+        "docs/project/architecture/account-assets.md",
+        "docs/project/architecture/account-assets-comparison-20261222.json"
       ],
       "blocking_reason": "Archive lifecycle, full backup/restore and disk-exhaustion runbooks need a common candidate evidence set.",
       "acceptance_scenarios": [
@@ -285,7 +296,10 @@
         "crates/wrp-node/src/connection/discovery.rs",
         "crates/wrp-store/src/publisher.rs",
         "crates/wrp-node/src/bin/wrp-zeroconf/node/publisher.rs",
-        "crates/wrp-node/tests/zeroconf_cli/publisher.rs"
+        "crates/wrp-node/tests/zeroconf_cli/publisher.rs",
+        "crates/wrp-node/src/clients/account_assets/diagnostics.rs",
+        "tools/multihost/relay.py",
+        "docs/project/architecture/account-assets-comparison-20261222.json"
       ],
       "blocking_reason": "Persistent sequence allocation, signed withdrawal, partial confirmation and late directory reconciliation are covered by loopback tests. No acceptance for cross-device key reuse, operator independence or public deployment.",
       "acceptance_scenarios": [
@@ -346,7 +360,12 @@
         "docs/project/architecture/replica-comparison-20261222.json",
         "specs/assets/recovery.schema.json",
         "specs/assets/recovery-vectors.json",
-        "docs/project/architecture/client-journal.md"
+        "docs/project/architecture/client-journal.md",
+        "docs/project/architecture/account-assets.md",
+        "docs/project/architecture/account-assets-comparison-20261222.json",
+        "crates/wrp-replication/src/account_assets/admission.rs",
+        "crates/wrp-node/src/services/account_assets/mod.rs",
+        "tools/multihost/account_assets.py"
       ],
       "blocking_reason": "Ownership-independent location, authenticated account binding and all-service composition remain incomplete.",
       "acceptance_scenarios": [
@@ -370,7 +389,11 @@
       "implementation_status": "implemented_unverified",
       "test_status": "candidate",
       "evidence": [
-        "docs/project/release-design/applications.md"
+        "docs/project/release-design/applications.md",
+        "docs/project/architecture/account-assets.md",
+        "docs/project/architecture/account-assets-comparison-20261222.json",
+        "crates/wrp-replication/src/account_assets/views.rs",
+        "crates/wrp-node/src/clients/account_assets/journal.rs"
       ],
       "blocking_reason": "There is no complete federated index, revocation-aware import or user-facing proof verification flow.",
       "acceptance_scenarios": [
@@ -641,7 +664,10 @@
         "tools/collect_real_machine_preflight.ps1",
         "docs/project/architecture/replica-comparison-20261222.json",
         "tools/multihost/README.md",
-        "tools/evidence/replica.py"
+        "tools/evidence/replica.py",
+        "crates/wrp-node/src/clients/account_assets/diagnostics.rs",
+        "tools/multihost/relay.py",
+        "docs/project/architecture/account-assets-comparison-20261222.json"
       ],
       "blocking_reason": "Unified fault-drill and long-soak report does not cover all capacity, archive, disk and rollback paths.",
       "acceptance_scenarios": [

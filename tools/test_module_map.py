@@ -111,6 +111,52 @@ class ModuleMap(TestCase):
         with self.assertRaisesRegex(ValueError, 'comparison checks'):
             review.replica.validate(invalid)
 
+    def test_account_comparison_checks_clients_routes_and_scope(self):
+        valid = review.load(review.ACCOUNT_ASSETS)
+        passed = review.replica.validate(valid)
+        self.assertEqual(len(passed), 74)
+        self.assertIn('account-assets/cross-device-receipt-confirmed', passed)
+        self.assertIn('account-assets/device-8-pinned-relay-quorum-read', passed)
+        for path, replacement in [
+            (('trials', 'physical', 'client_placement'), valid['trials']['local']['client_placement']),
+            (('trials', 'physical', 'client_placement', 2, 'completed_calls'), 0),
+            (('trials', 'physical', 'client_placement', 1, 'synthetic_devices'), [2, 4, 6, 9]),
+            (('trials', 'physical', 'client_placement', 0, 'host'), True),
+            (('trials', 'physical', 'relay_host'), 1),
+            (('trials', 'physical', 'paths', '7', 1, 'adapter'), 'direct'),
+            (('trials', 'physical', 'paths', '8', 1, 'status'), 'handshake_timeout'),
+            (('trials', 'physical', 'paths', '8', 0, 'address'), 'private'),
+            (('trials', 'local', 'paths', '7', 0, 'status'), 'unavailable'),
+            (('trials', 'physical', 'leaders', 'account-assets'), [3, 1, 2]),
+            (('trials', 'physical', 'voter_hosts'), [1, 2, 2]),
+            (('scope', 'independent_operators'), True),
+            (('scope', 'public_ipv6'), True),
+            (('scope', 'remote_workspace_tests'), True),
+        ]:
+            invalid = deepcopy(valid)
+            target = invalid
+            for key in path[:-1]:
+                target = target[key]
+            target[path[-1]] = replacement
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                review.replica.validate(invalid)
+        for target, binary in [('aarch64-unknown-linux-musl', 'wrp-account-assets-client'),
+                               ('x86_64-unknown-linux-musl', 'wrp-zeroconf')]:
+            invalid = deepcopy(valid)
+            del invalid['verified_remote_binaries'][target][binary]
+            with self.subTest(missing=binary), self.assertRaises(ValueError):
+                review.replica.validate(invalid)
+
+    def test_account_inventory_cannot_be_substituted_and_refingerprinted(self):
+        for case in ('no-cross-account-device', 'minority-balance-fenced',
+                     'no-unregistered-recipient', 'supply-conserved-after-full-restart'):
+            invalid = review.load(review.ACCOUNT_ASSETS)
+            checks = invalid['checks']['account-assets']
+            checks[checks.index(case)] = 'replacement-test'
+            invalid['checks_sha256'] = review.replica.fingerprint(invalid['checks'])
+            with self.subTest(missing=case), self.assertRaisesRegex(ValueError, 'comparison checks'):
+                review.replica.validate(invalid)
+
     def test_pair_report_preserves_real_placement_and_scope(self):
         for key, value in [('physical_hosts', 3), ('voter_hosts', [1, 2, 3]),
                            ('passed', False), ('changed_inputs', ['source.rs'])]:

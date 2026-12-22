@@ -1,7 +1,7 @@
 {
   "schema": "wrp-module-map/1",
   "baseline": "1.2-candidate",
-  "release_revision": 6,
+  "release_revision": 7,
   "components": [
     {
       "id": "Protocol",
@@ -60,12 +60,12 @@
       "interfaces": ["I01", "I04", "I15"],
       "architecture": ["R04", "R05"],
       "release": ["NET-001", "NET-002", "NET-003"],
-      "code": ["crates/wrp-node/src/connection/discovery.rs", "crates/wrp-node/src/connection/turn_relay.rs", "crates/wrp-node/src/connection/tunnel/host.rs", "crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs", "experiments/wrp-link/src/transport.rs", "crates/wrp-node/src/bin/wrp-zeroconf/node/publisher.rs", "crates/wrp-node/src/bin/wrp-zeroconf/directory/tunnels.rs"],
+      "code": ["crates/wrp-node/src/connection/discovery.rs", "crates/wrp-node/src/connection/turn_relay.rs", "crates/wrp-node/src/connection/tunnel/host.rs", "crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs", "experiments/wrp-link/src/transport.rs", "crates/wrp-node/src/bin/wrp-zeroconf/node/publisher.rs", "crates/wrp-node/src/bin/wrp-zeroconf/directory/tunnels.rs", "crates/wrp-node/src/clients/account_assets/diagnostics.rs", "tools/multihost/relay.py"],
       "status": "physical",
       "contract": "发现候选端点，认证、选路、迁移与重连。Link 是使用接口的客户端。",
-      "current": "Link 有三机自动和强制公共中继记录。固定成员 QUIC 另有选路实现。目录重启、发布端序号、撤销补发和短租约恢复只在本机验证。",
+      "current": "Link 有三机自动和强制公共中继记录。两台 Linux 原生客户端对固定成员的直连探测超时，经私网 WRP 中继取得多数读。目录撤销补发和短租约恢复限本机试验。",
       "gate": "跨运营商及 UDP 受限网络中切换直连和独立中继，主体、权限和原操作键保持一致。",
-      "physical": ["link/auto", "link/relay-only", "world/ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route"]
+      "physical": ["link/auto", "link/relay-only", "world/ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route", "account-assets/device-7-pinned-relay-quorum-read", "account-assets/device-8-pinned-relay-quorum-read"]
     },
     {
       "id": "Identity",
@@ -76,12 +76,12 @@
       "interfaces": ["I02", "I14"],
       "architecture": ["R06", "R07"],
       "release": ["AUTH-001"],
-      "code": ["crates/wrp-core/src/account.rs", "crates/wrp-node/src/services/account_region.rs", "crates/wrp-node/src/services/workshop.rs", "crates/wrp-node/src/clients/account_client.rs", "tools/multihost/account.py"],
+      "code": ["crates/wrp-core/src/account.rs", "crates/wrp-node/src/services/account_region.rs", "crates/wrp-node/src/services/workshop.rs", "crates/wrp-node/src/clients/account_client.rs", "tools/multihost/account.py", "crates/wrp-replication/src/account_assets/admission.rs", "crates/wrp-replication/src/registry.rs"],
       "status": "physical",
       "contract": "稳定账户、设备、控制代次、恢复与可选别名。公钥与业务账户分开。",
-      "current": "Pelagos 账户组在三机切主后完成守护者恢复。旧控制者和旧设备在全组重启后仍被拒绝，新设备可以继续操作。工坊与 Link 的身份仍各自独立。",
+      "current": "Pelagos 和账户资产组分别验证了守护者恢复。后者在三个设备上核对同一账户的不同证书、两人门限与新设备延续余额。两组不共享创世、代次或撤权决定。工坊与 Link 仍独立。",
       "gate": "同一账户换设备、换世界后保留授权范围。撤销、恢复和同键重登均隔离旧请求。",
-      "physical": ["workshop/controller-enrolled-device", "workshop/device-revoked", "workshop/same-device-new-enrollment", "workshop/old-grant-stays-revoked", "account/guardian-CommitRecovery", "account/replacement-device-continues", "account/old-device-still-denied-after-restart", "account/old-controller-still-denied-after-restart"],
+      "physical": ["workshop/controller-enrolled-device", "workshop/device-revoked", "workshop/same-device-new-enrollment", "workshop/old-grant-stays-revoked", "account/guardian-CommitRecovery", "account/replacement-device-continues", "account/old-device-still-denied-after-restart", "account/old-controller-still-denied-after-restart", "account-assets/account-identity-is-shared-between-distinct-keys", "account-assets/one-of-two-guardians-insufficient", "account-assets/guardian-recovery-committed", "account-assets/new-device-retains-account", "account-assets/old-device-still-fenced-after-restart"],
       "two_host": ["controller-enrolled-device", "device-revoked", "same-device-new-enrollment", "old-grant-stays-revoked"]
     },
     {
@@ -125,12 +125,12 @@
       "interfaces": ["I02", "I03", "I04"],
       "architecture": ["R08", "R09"],
       "release": ["AUTH-002"],
-      "code": ["crates/wrp-core/src/account.rs", "crates/wrp-core/src/agent.rs", "crates/wrp-replication/src/account_region.rs", "crates/wrp-world/src/workshop.rs", "crates/wrp-node/tests/workshop_cli.rs", "crates/wrp-core/src/agent/shared.rs"],
+      "code": ["crates/wrp-core/src/account.rs", "crates/wrp-core/src/agent.rs", "crates/wrp-replication/src/account_region.rs", "crates/wrp-world/src/workshop.rs", "crates/wrp-node/tests/workshop_cli.rs", "crates/wrp-core/src/agent/shared.rs", "crates/wrp-replication/src/account_assets/admission.rs", "crates/wrp-node/src/services/account_assets/mod.rs"],
       "status": "physical",
       "contract": "有序核验用途、域、设备代次、共享预算与撤销。预检查不消费额度。",
-      "current": "三机工坊验证了同一委托的并发消费、撤销及重启。通用代理有独立共享预算规约，仍未接跨服务授权。",
+      "current": "工坊验证同一委托的并发消费、撤销及重启。账户资产组按代次、登记键与权限复核，发行还要求域授权。通用代理尚未接入跨服务授权。",
       "gate": "跨应用关联委托根、批准用途和可用额度。取消、超时和恢复不能产生第二次工具执行。",
-      "physical": ["workshop/concurrent-agents-one-winner", "workshop/revoked-agent-cannot-replay", "workshop/retained-shared-grant-exhaustion"],
+      "physical": ["workshop/concurrent-agents-one-winner", "workshop/revoked-agent-cannot-replay", "workshop/retained-shared-grant-exhaustion", "account-assets/issuer-list-and-grant-are-both-required", "account-assets/reader-cannot-spend", "account-assets/same-epoch-stale-grant-fenced", "account-assets/old-journal-no-authority"],
       "two_host": ["one-shared-grant", "concurrent-agents-one-winner", "revoked-agent-cannot-replay", "retained-shared-grant-exhaustion"]
     },
     {
@@ -159,12 +159,12 @@
       "interfaces": ["I05", "I06", "I15"],
       "architecture": ["R14", "R15"],
       "release": ["STORE-001"],
-      "code": ["crates/wrp-replication/src/store.rs", "crates/wrp-store/src/lib.rs", "crates/wrp-world-store/src/lib.rs", "crates/wrp-social-store/src/lib.rs", "crates/wrp-store/src/client.rs", "crates/wrp-store/src/client/tests.rs", "crates/wrp-store/src/publisher.rs"],
+      "code": ["crates/wrp-replication/src/store.rs", "crates/wrp-store/src/lib.rs", "crates/wrp-world-store/src/lib.rs", "crates/wrp-social-store/src/lib.rs", "crates/wrp-store/src/client.rs", "crates/wrp-store/src/client/tests.rs", "crates/wrp-store/src/publisher.rs", "crates/wrp-node/src/clients/account_assets/journal.rs"],
       "status": "physical",
       "contract": "持久化日志、投票、快照、去重与待发记录，保证恢复前缀连续。",
-      "current": "三机保留数据库重启，工坊收件游标和资产原操作均可恢复。只读导入一次保存原件和决定。本机事务中断已测，物理断电与长期归档未验收。",
+      "current": "复制组保留数据库重启，工坊收件游标和资产原操作均可恢复。账户资产组跨设备只读复核并保留原回执。物理断电与长期归档未验收。",
       "gate": "磁盘满、旧快照回灌、损坏、冷恢复和断电分开测试，未决事务与去重键不丢失。",
-      "physical": ["world/all-physical-hosts-restart-retained-databases", "asset/all-balances-retained-after-full-restart", "workshop/journal-prepared-while-quorum-unavailable", "workshop/journal-key-only-after-restart", "asset/journal-import-retained-after-restart", "account/replacement-retained-after-restart"]
+      "physical": ["world/all-physical-hosts-restart-retained-databases", "asset/all-balances-retained-after-full-restart", "workshop/journal-prepared-while-quorum-unavailable", "workshop/journal-key-only-after-restart", "asset/journal-import-retained-after-restart", "account/replacement-retained-after-restart", "account-assets/cross-device-receipt-confirmed", "account-assets/retained-receipt-reverified", "account-assets/minority-intent-not-committed"]
     },
     {
       "id": "Replication",
@@ -175,12 +175,12 @@
       "interfaces": ["I04", "I06", "I16"],
       "architecture": ["R12", "R13"],
       "release": ["WRITE-002"],
-      "code": ["crates/wrp-replication/src/quic.rs", "crates/wrp-replication/src/store.rs"],
+      "code": ["crates/wrp-replication/src/quic.rs", "crates/wrp-replication/src/store.rs", "crates/wrp-replication/src/account_assets/mod.rs"],
       "status": "physical",
       "contract": "按故障模型选举、排序、复制、读屏障和成员切换。每个成员最多一票。",
-      "current": "六个静态互信的三副本组逐组验证多数派接管、少数派拒绝及重启恢复。未验证独立运营者、动态成员或六组同时承压。",
+      "current": "六个静态互信的三副本组逐组验证接管和恢复。账户资产组另测少数派拒绝余额、库存及原件确认。未验证独立运营者、动态成员或所有组同时承压。",
       "gate": "新旧配置联合确认、退役成员回归和快照追赶。未经独立验收不可承诺拜占庭容错。",
-      "physical": ["world/majority-continues-with-second-actor", "world/minority-read-refused", "account/minority-read-fenced", "account/minority-replay-fenced"]
+      "physical": ["world/majority-continues-with-second-actor", "world/minority-read-refused", "account/minority-read-fenced", "account/minority-replay-fenced", "account-assets/replacement-quorum", "account-assets/minority-balance-fenced", "account-assets/minority-recovery-fenced", "account-assets/controller-and-device-retained-after-restart"]
     },
     {
       "id": "Runtime",
@@ -191,12 +191,12 @@
       "interfaces": ["I03", "I04", "I05", "I06", "I15"],
       "architecture": [],
       "release": [],
-      "code": ["crates/wrp-node/src/lib.rs", "crates/wrp-node/src/services/replicated_world.rs", "crates/wrp-replication/src/application.rs", "crates/wrp-node/src/runtime/replica_runtime.rs"],
+      "code": ["crates/wrp-node/src/lib.rs", "crates/wrp-node/src/services/replicated_world.rs", "crates/wrp-replication/src/application.rs", "crates/wrp-node/src/runtime/replica_runtime.rs", "crates/wrp-node/src/runtime/group/mod.rs", "crates/wrp-node/src/runtime/group/governance.rs"],
       "status": "physical",
       "contract": "组合服务，管理启动、资源、隔离、提交与停止。插件仅获得已授权的接口。",
-      "current": "账户区与工坊共用受限启动和关闭逻辑。五个服务有不同范围的三机试验。统一监督器未完成。",
+      "current": "七个固定成员服务各有范围明确的三机记录。世界、社交等共用组启动、存储和策略装配。独立程序各管自身生命周期，统一监督器未完成。",
       "gate": "恢复未完成前拒绝写入，关闭前停止新任务，受控重启后原键可查，停掉门户仍可运行。",
-      "physical": ["world/physical-quorum-write", "asset/issuer-quorum-confirmed", "alpine/cooperative-upload", "social/direct-accepted", "workshop/replacement-has-quorum", "workshop/minority-read-fenced"],
+      "physical": ["world/physical-quorum-write", "asset/issuer-quorum-confirmed", "alpine/cooperative-upload", "social/direct-accepted", "workshop/replacement-has-quorum", "workshop/minority-read-fenced", "account-assets/same-version-read-after-leader-loss", "account-assets/controller-and-device-retained-after-restart"],
       "two_host": ["replacement-has-quorum", "minority-read-fenced", "minority-write-fenced"]
     },
     {
@@ -240,12 +240,12 @@
       "interfaces": ["I08", "I09"],
       "architecture": ["R19", "R20"],
       "release": ["ASSET-001", "TRANSFER-001"],
-      "code": ["crates/wrp-core/src/lib.rs", "crates/wrp-core/src/transfer.rs", "crates/wrp-replication/src/assets.rs", "crates/wrp-protocol/src/transfer_proof.rs", "crates/wrp-node/src/services/asset_service.rs", "crates/wrp-node/src/clients/asset_client.rs", "crates/wrp-node/src/clients/asset_client/journal.rs", "specs/assets/recovery.schema.json"],
+      "code": ["crates/wrp-core/src/lib.rs", "crates/wrp-core/src/transfer.rs", "crates/wrp-replication/src/assets.rs", "crates/wrp-protocol/src/transfer_proof.rs", "crates/wrp-node/src/services/asset_service.rs", "crates/wrp-node/src/clients/asset_client.rs", "crates/wrp-node/src/clients/asset_client/journal.rs", "specs/assets/recovery.schema.json", "crates/wrp-replication/src/account_assets/mod.rs", "crates/wrp-node/src/services/account_assets/wire.rs", "tools/multihost/account_assets.py"],
       "status": "physical",
       "contract": "余额、所有权、预留、释放和跨域交接。跨域以源域唯一终局为准。",
-      "current": "三机验证并发转账、预留、完整原件匹配、已确认导入和拒绝重复扣款。静态登记主体仍未绑定统一的设备代次，跨域协调器尚未原子接入库存。",
+      "current": "原资产组验证并发转账、预留和完整原件查询。可选账户资产组在一个日志中排序设备控制和资产决定，两台主机竞争同一版本时只有一笔成功。跨域协调器尚未原子接入库存。",
       "gate": "目标已准备而源失联时不重复花费、不单方面退款，恢复后能查唯一终局。",
-      "physical": ["asset/concurrent-transfer-single-winner", "asset/supply-conserved-after-contention", "asset/reservation-key-retained", "asset/exact-lookup-mismatch-rejected", "asset/exact-lookup-mismatch-hidden-from-other-actor", "asset/journal-read-only-import-after-leader-loss", "asset/journal-confirmed-resend-only-reads"]
+      "physical": ["asset/concurrent-transfer-single-winner", "asset/supply-conserved-after-contention", "asset/reservation-key-retained", "asset/exact-lookup-mismatch-rejected", "asset/exact-lookup-mismatch-hidden-from-other-actor", "asset/journal-read-only-import-after-leader-loss", "asset/journal-confirmed-resend-only-reads", "account-assets/two-devices-compete-one-accepted-one-stale", "account-assets/conserved-after-contention", "account-assets/changed-original-grant-conflict", "account-assets/no-double-release", "account-assets/supply-conserved-after-full-restart"]
     },
     {
       "id": "Things",
@@ -370,12 +370,12 @@
       "interfaces": ["I07", "I08", "I14"],
       "architecture": ["R17"],
       "release": ["ASSET-002"],
-      "code": ["crates/wrp-node/src/services/asset_service.rs", "crates/wrp-node/src/clients/workshop_client/journal.rs"],
-      "status": "fragment",
+      "code": ["crates/wrp-node/src/services/asset_service.rs", "crates/wrp-node/src/clients/workshop_client/journal.rs", "crates/wrp-replication/src/account_assets/views.rs", "crates/wrp-node/src/clients/account_assets/verify.rs"],
+      "status": "physical",
       "contract": "个人资产库按许可聚合域签发的权利与来源，可导出与重建。索引不能直接批准消费。",
-      "current": "已有单域余额、物件及工坊制作记录的历史视图。仍没有跨域个人资产索引或可转移的权利证明。",
+      "current": "部分三机证据限单域。原生客户端可按当前账户分页查看非空持仓，版本变化后重新读取。换设备后能复核原决定。未验证跨域索引、权利证明或跨域消费。",
       "gate": "同一人换世界仍能重建索引，失效证明标过期，重复引用不叠加可花余额。",
-      "physical": []
+      "physical": ["account-assets/ordered-inventory-first-page", "account-assets/ordered-inventory-last-page", "account-assets/only-local-holdings-visible", "account-assets/stale-page-fenced", "account-assets/minority-inventory-fenced"]
     },
     {
       "id": "SDK",
@@ -386,12 +386,12 @@
       "interfaces": ["I01", "I04", "I05", "I10", "I13", "I14"],
       "architecture": ["R33", "R34", "R40"],
       "release": ["WORLD-003"],
-      "code": ["crates/wrp-node/src/clients/world_client.rs", "crates/wrp-node/src/clients/account_client.rs", "crates/wrp-node/src/clients/social_client.rs", "crates/wrp-node/src/clients/pinned_group.rs", "crates/wrp-node/src/clients/workshop_client.rs", "crates/wrp-node/src/clients/workshop_client/journal.rs", "crates/wrp-node/src/clients/recorded.rs", "crates/wrp-node/src/clients/asset_client/journal.rs", "specs/assets/recovery-vectors.json"],
+      "code": ["crates/wrp-node/src/clients/world_client.rs", "crates/wrp-node/src/clients/account_client.rs", "crates/wrp-node/src/clients/social_client.rs", "crates/wrp-node/src/clients/pinned_group.rs", "crates/wrp-node/src/clients/workshop_client.rs", "crates/wrp-node/src/clients/workshop_client/journal.rs", "crates/wrp-node/src/clients/recorded.rs", "crates/wrp-node/src/clients/asset_client/journal.rs", "specs/assets/recovery-vectors.json", "crates/wrp-node/src/clients/account_assets/mod.rs", "crates/wrp-node/src/clients/account_assets/journal.rs", "crates/wrp-node/src/bin/wrp-account-assets-client.rs"],
       "status": "physical",
       "contract": "封装协商、原键持久化、查询、订阅和离线恢复。门户只依赖公开接口。",
-      "current": "工坊和资产客户端共用本机操作日志。资产可由门户导出、原生客户端独立只读复核。账户区另有换设备试验。尚未打通多服务设备迁移或稳定多语言 SDK。",
+      "current": "工坊、资产与账户资产客户端复用本机操作日志。原资产支持从门户导出。账户资产另有独立的原件格式，换设备复核不会带入重发权。多服务迁移和多语言 SDK 尚未完成。",
       "gate": "门户停机后独立客户端继续查询、写入和导出，低带宽及无图形模式得到相同业务结果。",
-      "physical": ["workshop/journal-key-only-after-leader-loss", "workshop/journal-cached-result-cannot-bypass-revocation", "workshop/journal-repeat-submission-queries-only", "workshop/journal-explicit-resend-of-unconfirmed-original", "asset/journal-imported-operation-never-resubmitted", "asset/journal-minority-prepares-without-effect"],
+      "physical": ["workshop/journal-key-only-after-leader-loss", "workshop/journal-cached-result-cannot-bypass-revocation", "workshop/journal-repeat-submission-queries-only", "workshop/journal-explicit-resend-of-unconfirmed-original", "asset/journal-imported-operation-never-resubmitted", "asset/journal-minority-prepares-without-effect", "account-assets/export-contains-only-policy-and-original", "account-assets/unconfirmed-import-is-read-only", "account-assets/no-retry-from-unconfirmed-file", "account-assets/cross-device-receipt-confirmed"],
       "two_host": ["no-misattributed-receipt", "discarded-receipt-recovered-after-restart"]
     },
     {
@@ -403,12 +403,12 @@
       "interfaces": ["I14", "I15", "I16"],
       "architecture": ["R37", "R38"],
       "release": ["OPS-001", "REL-001"],
-      "code": ["experiments/wrp-link/src/diagnostics.rs", "tools/verify_rust_replica_multihost.py", "tools/evidence/replica.py", "tools/multihost/cluster.py"],
-      "status": "local",
+      "code": ["experiments/wrp-link/src/diagnostics.rs", "tools/verify_rust_replica_multihost.py", "tools/evidence/replica.py", "tools/multihost/cluster.py", "crates/wrp-node/src/clients/account_assets/diagnostics.rs", "tools/multihost/clients.py"],
+      "status": "physical",
       "contract": "健康、资源、隐私诊断、演练与供应链记录。观测不授予节点管理权。",
-      "current": "相同六组场景可在本机三进程和三台设备运行，摘要记录拓扑、输入、程序指纹、切主及清理结果。缺少长稳、介质损坏和多运营者验收。",
+      "current": "两份对照分别记录六组和账户资产组的输入、程序、切主和清理。三机只读诊断只披露路径编号、适配器、地址族和结果，不能据此推断每笔写入的路径。缺长稳、介质损坏和多运营者证据。",
       "gate": "区分监听就绪、能取得多数派、能安全写入。低磁盘时停写并恢复，发行物可复核。",
-      "physical": []
+      "physical": ["account-assets/device-7-pinned-quorum-route", "account-assets/device-8-pinned-quorum-route"]
     },
     {
       "id": "Evolution",

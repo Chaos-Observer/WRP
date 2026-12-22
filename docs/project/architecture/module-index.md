@@ -5,7 +5,7 @@
 
 “仅设计”缺独立实现。“分散实现”有相关代码，尚无统一能力。“局部验证”限于已有局部测试。“部分两机”与“部分三机”限于下方列出的历史检查，不能当作整个模块、所有源码或独立运营者通过验收。工坊两机试验有三个进程，其中两个在同一台 Linux 主机。
 
-[六组对照记录](../../../docs/project/architecture/replica-comparison-20261222.json)分别列出本机回环和三机私网的实际席位、程序摘要、各组主节点变化和逐项检查。服务依次运行。另保留[较早的四组记录](../../../docs/project/replica-physical-20261222.json)和[工坊记录](../../../docs/project/architecture/workshop-journal-physical-20261222.json)。
+[六组对照记录](../../../docs/project/architecture/replica-comparison-20261222.json)分别列出本机回环和三机私网的实际席位、程序摘要、各组主节点变化和逐项检查。服务依次运行。另一次[账户与资产联合试验](../../../docs/project/architecture/account-assets-comparison-20261222.json)将原生客户端也分布到三台物理机，以单独的 74 项检查对照本机回环。两轮采用不同提交，均由一个试验控制器管理。另保留[较早的四组记录](../../../docs/project/replica-physical-20261222.json)和[工坊记录](../../../docs/project/architecture/workshop-journal-physical-20261222.json)。
 
 R 编号和发布编号各选一个推进负责人，方便排查无人负责和重复记账。原 [v1.2 组件及接口](../../../specs/architecture/v1.2.json) 与[发布计划](../../../specs/release/v1-design-plan.json) 保留原定义。横向模块可以参与其他模块的验收。
 
@@ -55,15 +55,15 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 | WRP-Agent | [WRP-Agent](#wrp-agent) | 局部验证 | Authorization, Event | C03 C10 I03 I12 | R25 R26 AI-001 |
 | WRP-Arbitrament | [WRP-Arbitration](#wrp-arbitration) | 仅设计 | Domain, Authorization, Event | C03 C04 C16 I03 I04 I09 | 协作验收 |
 | WRP-World | [WRP-World](#wrp-world) | 部分三机 | State, Interaction, Content | C11 I11 I13 I15 | R28 R30 R31 WORLD-001 WORLD-002 |
-| 补充 | [WRP-Vault](#wrp-vault) | 分散实现 | Identity, Authorization, Asset, Content, Event | C02 C08 C12 I07 I08 I14 | R17 ASSET-002 |
+| 补充 | [WRP-Vault](#wrp-vault) | 部分三机 | Identity, Authorization, Asset, Content, Event | C02 C08 C12 I07 I08 I14 | R17 ASSET-002 |
 | 补充 | [WRP-SDK](#wrp-sdk) | 部分三机 | Protocol, Connection, Identity, Store, Event | C13 C14 I01 I04 I05 I10 I13 I14 | R33 R34 R40 WORLD-003 |
-| 补充 | [WRP-Ops](#wrp-ops) | 局部验证 | IO, Event | C05 C15 C16 I14 I15 I16 | R37 R38 OPS-001 REL-001 |
+| 补充 | [WRP-Ops](#wrp-ops) | 部分三机 | IO, Event | C05 C15 C16 I14 I15 I16 | R37 R38 OPS-001 REL-001 |
 | 补充 | [WRP-Evolution](#wrp-evolution) | 分散实现 | Protocol, Domain, Store | C01 C16 I01 I06 I16 | R35 R36 R39 EVOL-001 |
 | WRP-Examples | [WRP-Examples](#wrp-examples) | 部分三机 | Runtime, SDK | C09 C10 C11 C13 C14 I08 I10 I12 I13 I14 | R32 |
 
 ## 发布依赖与验证范围
 
-按[发布清单](../../../specs/release/v1-design-plan.json)第 6 版的依赖去重计算。统一账户影响 14 项后续工作，严格写入影响 14 项。两者共有 10 项，合计影响 18 个不同事项。数量不含自身，也不代表必须串行开发或已通过验收。
+按[发布清单](../../../specs/release/v1-design-plan.json)第 7 版的依赖去重计算。统一账户影响 14 项后续工作，严格写入影响 14 项。两者共有 10 项，合计影响 18 个不同事项。数量不含自身，也不代表必须串行开发或已通过验收。
 
 每行列出直接前置项与所有直接、间接下游。试验状态沿用原清单。verified_scoped 表示已在限定范围内验证，candidate 表示仍待验证，blocked_external 表示缺少外部条件。REL-001 只跟踪发行工件，不包含所有产品验收。
 
@@ -133,25 +133,25 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 发现候选端点，认证、选路、迁移与重连。Link 是使用接口的客户端。
 
-**当前边界**　Link 有三机自动和强制公共中继记录。固定成员 QUIC 另有选路实现。目录重启、发布端序号、撤销补发和短租约恢复只在本机验证。
+**当前边界**　Link 有三机自动和强制公共中继记录。两台 Linux 原生客户端对固定成员的直连探测超时，经私网 WRP 中继取得多数读。目录撤销补发和短租约恢复限本机试验。
 
 **下一项验收**　跨运营商及 UDP 受限网络中切换直连和独立中继，主体、权限和原操作键保持一致。
 
-[`crates/wrp-node/src/connection/discovery.rs`](../../../crates/wrp-node/src/connection/discovery.rs) · [`crates/wrp-node/src/connection/turn_relay.rs`](../../../crates/wrp-node/src/connection/turn_relay.rs) · [`crates/wrp-node/src/connection/tunnel/host.rs`](../../../crates/wrp-node/src/connection/tunnel/host.rs) · [`crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs`](../../../crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs) · [`experiments/wrp-link/src/transport.rs`](../../../experiments/wrp-link/src/transport.rs) · [`crates/wrp-node/src/bin/wrp-zeroconf/node/publisher.rs`](../../../crates/wrp-node/src/bin/wrp-zeroconf/node/publisher.rs) · [`crates/wrp-node/src/bin/wrp-zeroconf/directory/tunnels.rs`](../../../crates/wrp-node/src/bin/wrp-zeroconf/directory/tunnels.rs)
+[`crates/wrp-node/src/connection/discovery.rs`](../../../crates/wrp-node/src/connection/discovery.rs) · [`crates/wrp-node/src/connection/turn_relay.rs`](../../../crates/wrp-node/src/connection/turn_relay.rs) · [`crates/wrp-node/src/connection/tunnel/host.rs`](../../../crates/wrp-node/src/connection/tunnel/host.rs) · [`crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs`](../../../crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs) · [`experiments/wrp-link/src/transport.rs`](../../../experiments/wrp-link/src/transport.rs) · [`crates/wrp-node/src/bin/wrp-zeroconf/node/publisher.rs`](../../../crates/wrp-node/src/bin/wrp-zeroconf/node/publisher.rs) · [`crates/wrp-node/src/bin/wrp-zeroconf/directory/tunnels.rs`](../../../crates/wrp-node/src/bin/wrp-zeroconf/directory/tunnels.rs) · [`crates/wrp-node/src/clients/account_assets/diagnostics.rs`](../../../crates/wrp-node/src/clients/account_assets/diagnostics.rs) · [`tools/multihost/relay.py`](../../../tools/multihost/relay.py)
 
-对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`link/relay-only`](../../../experiments/wrp-link/three-host-alpha2.json) · [`world/ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route`](../../../docs/project/architecture/replica-comparison-20261222.json)
+对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`link/relay-only`](../../../experiments/wrp-link/three-host-alpha2.json) · [`world/ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account-assets/device-7-pinned-relay-quorum-read`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/device-8-pinned-relay-quorum-read`](../../../docs/project/architecture/account-assets-comparison-20261222.json)
 
 ### WRP-Identity
 
 稳定账户、设备、控制代次、恢复与可选别名。公钥与业务账户分开。
 
-**当前边界**　Pelagos 账户组在三机切主后完成守护者恢复。旧控制者和旧设备在全组重启后仍被拒绝，新设备可以继续操作。工坊与 Link 的身份仍各自独立。
+**当前边界**　Pelagos 和账户资产组分别验证了守护者恢复。后者在三个设备上核对同一账户的不同证书、两人门限与新设备延续余额。两组不共享创世、代次或撤权决定。工坊与 Link 仍独立。
 
 **下一项验收**　同一账户换设备、换世界后保留授权范围。撤销、恢复和同键重登均隔离旧请求。
 
-[`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-node/src/services/account_region.rs`](../../../crates/wrp-node/src/services/account_region.rs) · [`crates/wrp-node/src/services/workshop.rs`](../../../crates/wrp-node/src/services/workshop.rs) · [`crates/wrp-node/src/clients/account_client.rs`](../../../crates/wrp-node/src/clients/account_client.rs) · [`tools/multihost/account.py`](../../../tools/multihost/account.py)
+[`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-node/src/services/account_region.rs`](../../../crates/wrp-node/src/services/account_region.rs) · [`crates/wrp-node/src/services/workshop.rs`](../../../crates/wrp-node/src/services/workshop.rs) · [`crates/wrp-node/src/clients/account_client.rs`](../../../crates/wrp-node/src/clients/account_client.rs) · [`tools/multihost/account.py`](../../../tools/multihost/account.py) · [`crates/wrp-replication/src/account_assets/admission.rs`](../../../crates/wrp-replication/src/account_assets/admission.rs) · [`crates/wrp-replication/src/registry.rs`](../../../crates/wrp-replication/src/registry.rs)
 
-对应三机记录　[`workshop/controller-enrolled-device`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/device-revoked`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/same-device-new-enrollment`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/old-grant-stays-revoked`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account/guardian-CommitRecovery`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account/replacement-device-continues`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account/old-device-still-denied-after-restart`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account/old-controller-still-denied-after-restart`](../../../docs/project/architecture/replica-comparison-20261222.json)
+对应三机记录　[`workshop/controller-enrolled-device`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/device-revoked`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/same-device-new-enrollment`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/old-grant-stays-revoked`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account/guardian-CommitRecovery`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account/replacement-device-continues`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account/old-device-still-denied-after-restart`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account/old-controller-still-denied-after-restart`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account-assets/account-identity-is-shared-between-distinct-keys`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/one-of-two-guardians-insufficient`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/guardian-recovery-committed`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/new-device-retains-account`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/old-device-still-fenced-after-restart`](../../../docs/project/architecture/account-assets-comparison-20261222.json)
 
 对应工坊两机记录　[`controller-enrolled-device`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`device-revoked`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`same-device-new-enrollment`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`old-grant-stays-revoked`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
@@ -185,13 +185,13 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 有序核验用途、域、设备代次、共享预算与撤销。预检查不消费额度。
 
-**当前边界**　三机工坊验证了同一委托的并发消费、撤销及重启。通用代理有独立共享预算规约，仍未接跨服务授权。
+**当前边界**　工坊验证同一委托的并发消费、撤销及重启。账户资产组按代次、登记键与权限复核，发行还要求域授权。通用代理尚未接入跨服务授权。
 
 **下一项验收**　跨应用关联委托根、批准用途和可用额度。取消、超时和恢复不能产生第二次工具执行。
 
-[`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-core/src/agent.rs`](../../../crates/wrp-core/src/agent.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs) · [`crates/wrp-node/tests/workshop_cli.rs`](../../../crates/wrp-node/tests/workshop_cli.rs) · [`crates/wrp-core/src/agent/shared.rs`](../../../crates/wrp-core/src/agent/shared.rs)
+[`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-core/src/agent.rs`](../../../crates/wrp-core/src/agent.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs) · [`crates/wrp-node/tests/workshop_cli.rs`](../../../crates/wrp-node/tests/workshop_cli.rs) · [`crates/wrp-core/src/agent/shared.rs`](../../../crates/wrp-core/src/agent/shared.rs) · [`crates/wrp-replication/src/account_assets/admission.rs`](../../../crates/wrp-replication/src/account_assets/admission.rs) · [`crates/wrp-node/src/services/account_assets/mod.rs`](../../../crates/wrp-node/src/services/account_assets/mod.rs)
 
-对应三机记录　[`workshop/concurrent-agents-one-winner`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/revoked-agent-cannot-replay`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/retained-shared-grant-exhaustion`](../../../docs/project/architecture/replica-comparison-20261222.json)
+对应三机记录　[`workshop/concurrent-agents-one-winner`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/revoked-agent-cannot-replay`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/retained-shared-grant-exhaustion`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account-assets/issuer-list-and-grant-are-both-required`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/reader-cannot-spend`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/same-epoch-stale-grant-fenced`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/old-journal-no-authority`](../../../docs/project/architecture/account-assets-comparison-20261222.json)
 
 对应工坊两机记录　[`one-shared-grant`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`concurrent-agents-one-winner`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`revoked-agent-cannot-replay`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`retained-shared-grant-exhaustion`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
@@ -213,37 +213,37 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 持久化日志、投票、快照、去重与待发记录，保证恢复前缀连续。
 
-**当前边界**　三机保留数据库重启，工坊收件游标和资产原操作均可恢复。只读导入一次保存原件和决定。本机事务中断已测，物理断电与长期归档未验收。
+**当前边界**　复制组保留数据库重启，工坊收件游标和资产原操作均可恢复。账户资产组跨设备只读复核并保留原回执。物理断电与长期归档未验收。
 
 **下一项验收**　磁盘满、旧快照回灌、损坏、冷恢复和断电分开测试，未决事务与去重键不丢失。
 
-[`crates/wrp-replication/src/store.rs`](../../../crates/wrp-replication/src/store.rs) · [`crates/wrp-store/src/lib.rs`](../../../crates/wrp-store/src/lib.rs) · [`crates/wrp-world-store/src/lib.rs`](../../../crates/wrp-world-store/src/lib.rs) · [`crates/wrp-social-store/src/lib.rs`](../../../crates/wrp-social-store/src/lib.rs) · [`crates/wrp-store/src/client.rs`](../../../crates/wrp-store/src/client.rs) · [`crates/wrp-store/src/client/tests.rs`](../../../crates/wrp-store/src/client/tests.rs) · [`crates/wrp-store/src/publisher.rs`](../../../crates/wrp-store/src/publisher.rs)
+[`crates/wrp-replication/src/store.rs`](../../../crates/wrp-replication/src/store.rs) · [`crates/wrp-store/src/lib.rs`](../../../crates/wrp-store/src/lib.rs) · [`crates/wrp-world-store/src/lib.rs`](../../../crates/wrp-world-store/src/lib.rs) · [`crates/wrp-social-store/src/lib.rs`](../../../crates/wrp-social-store/src/lib.rs) · [`crates/wrp-store/src/client.rs`](../../../crates/wrp-store/src/client.rs) · [`crates/wrp-store/src/client/tests.rs`](../../../crates/wrp-store/src/client/tests.rs) · [`crates/wrp-store/src/publisher.rs`](../../../crates/wrp-store/src/publisher.rs) · [`crates/wrp-node/src/clients/account_assets/journal.rs`](../../../crates/wrp-node/src/clients/account_assets/journal.rs)
 
-对应三机记录　[`world/all-physical-hosts-restart-retained-databases`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/all-balances-retained-after-full-restart`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/journal-prepared-while-quorum-unavailable`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/journal-key-only-after-restart`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/journal-import-retained-after-restart`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account/replacement-retained-after-restart`](../../../docs/project/architecture/replica-comparison-20261222.json)
+对应三机记录　[`world/all-physical-hosts-restart-retained-databases`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/all-balances-retained-after-full-restart`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/journal-prepared-while-quorum-unavailable`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/journal-key-only-after-restart`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/journal-import-retained-after-restart`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account/replacement-retained-after-restart`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account-assets/cross-device-receipt-confirmed`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/retained-receipt-reverified`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/minority-intent-not-committed`](../../../docs/project/architecture/account-assets-comparison-20261222.json)
 
 ### WRP-Replication
 
 按故障模型选举、排序、复制、读屏障和成员切换。每个成员最多一票。
 
-**当前边界**　六个静态互信的三副本组逐组验证多数派接管、少数派拒绝及重启恢复。未验证独立运营者、动态成员或六组同时承压。
+**当前边界**　六个静态互信的三副本组逐组验证接管和恢复。账户资产组另测少数派拒绝余额、库存及原件确认。未验证独立运营者、动态成员或所有组同时承压。
 
 **下一项验收**　新旧配置联合确认、退役成员回归和快照追赶。未经独立验收不可承诺拜占庭容错。
 
-[`crates/wrp-replication/src/quic.rs`](../../../crates/wrp-replication/src/quic.rs) · [`crates/wrp-replication/src/store.rs`](../../../crates/wrp-replication/src/store.rs)
+[`crates/wrp-replication/src/quic.rs`](../../../crates/wrp-replication/src/quic.rs) · [`crates/wrp-replication/src/store.rs`](../../../crates/wrp-replication/src/store.rs) · [`crates/wrp-replication/src/account_assets/mod.rs`](../../../crates/wrp-replication/src/account_assets/mod.rs)
 
-对应三机记录　[`world/majority-continues-with-second-actor`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`world/minority-read-refused`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account/minority-read-fenced`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account/minority-replay-fenced`](../../../docs/project/architecture/replica-comparison-20261222.json)
+对应三机记录　[`world/majority-continues-with-second-actor`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`world/minority-read-refused`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account/minority-read-fenced`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account/minority-replay-fenced`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account-assets/replacement-quorum`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/minority-balance-fenced`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/minority-recovery-fenced`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/controller-and-device-retained-after-restart`](../../../docs/project/architecture/account-assets-comparison-20261222.json)
 
 ### WRP-Runtime
 
 组合服务，管理启动、资源、隔离、提交与停止。插件仅获得已授权的接口。
 
-**当前边界**　账户区与工坊共用受限启动和关闭逻辑。五个服务有不同范围的三机试验。统一监督器未完成。
+**当前边界**　七个固定成员服务各有范围明确的三机记录。世界、社交等共用组启动、存储和策略装配。独立程序各管自身生命周期，统一监督器未完成。
 
 **下一项验收**　恢复未完成前拒绝写入，关闭前停止新任务，受控重启后原键可查，停掉门户仍可运行。
 
-[`crates/wrp-node/src/lib.rs`](../../../crates/wrp-node/src/lib.rs) · [`crates/wrp-node/src/services/replicated_world.rs`](../../../crates/wrp-node/src/services/replicated_world.rs) · [`crates/wrp-replication/src/application.rs`](../../../crates/wrp-replication/src/application.rs) · [`crates/wrp-node/src/runtime/replica_runtime.rs`](../../../crates/wrp-node/src/runtime/replica_runtime.rs)
+[`crates/wrp-node/src/lib.rs`](../../../crates/wrp-node/src/lib.rs) · [`crates/wrp-node/src/services/replicated_world.rs`](../../../crates/wrp-node/src/services/replicated_world.rs) · [`crates/wrp-replication/src/application.rs`](../../../crates/wrp-replication/src/application.rs) · [`crates/wrp-node/src/runtime/replica_runtime.rs`](../../../crates/wrp-node/src/runtime/replica_runtime.rs) · [`crates/wrp-node/src/runtime/group/mod.rs`](../../../crates/wrp-node/src/runtime/group/mod.rs) · [`crates/wrp-node/src/runtime/group/governance.rs`](../../../crates/wrp-node/src/runtime/group/governance.rs)
 
-对应三机记录　[`world/physical-quorum-write`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/issuer-quorum-confirmed`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`alpine/cooperative-upload`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`social/direct-accepted`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/replacement-has-quorum`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/minority-read-fenced`](../../../docs/project/architecture/replica-comparison-20261222.json)
+对应三机记录　[`world/physical-quorum-write`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/issuer-quorum-confirmed`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`alpine/cooperative-upload`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`social/direct-accepted`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/replacement-has-quorum`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/minority-read-fenced`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account-assets/same-version-read-after-leader-loss`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/controller-and-device-retained-after-restart`](../../../docs/project/architecture/account-assets-comparison-20261222.json)
 
 对应工坊两机记录　[`replacement-has-quorum`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`minority-read-fenced`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`minority-write-fenced`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
@@ -275,13 +275,13 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 余额、所有权、预留、释放和跨域交接。跨域以源域唯一终局为准。
 
-**当前边界**　三机验证并发转账、预留、完整原件匹配、已确认导入和拒绝重复扣款。静态登记主体仍未绑定统一的设备代次，跨域协调器尚未原子接入库存。
+**当前边界**　原资产组验证并发转账、预留和完整原件查询。可选账户资产组在一个日志中排序设备控制和资产决定，两台主机竞争同一版本时只有一笔成功。跨域协调器尚未原子接入库存。
 
 **下一项验收**　目标已准备而源失联时不重复花费、不单方面退款，恢复后能查唯一终局。
 
-[`crates/wrp-core/src/lib.rs`](../../../crates/wrp-core/src/lib.rs) · [`crates/wrp-core/src/transfer.rs`](../../../crates/wrp-core/src/transfer.rs) · [`crates/wrp-replication/src/assets.rs`](../../../crates/wrp-replication/src/assets.rs) · [`crates/wrp-protocol/src/transfer_proof.rs`](../../../crates/wrp-protocol/src/transfer_proof.rs) · [`crates/wrp-node/src/services/asset_service.rs`](../../../crates/wrp-node/src/services/asset_service.rs) · [`crates/wrp-node/src/clients/asset_client.rs`](../../../crates/wrp-node/src/clients/asset_client.rs) · [`crates/wrp-node/src/clients/asset_client/journal.rs`](../../../crates/wrp-node/src/clients/asset_client/journal.rs) · [`specs/assets/recovery.schema.json`](../../../specs/assets/recovery.schema.json)
+[`crates/wrp-core/src/lib.rs`](../../../crates/wrp-core/src/lib.rs) · [`crates/wrp-core/src/transfer.rs`](../../../crates/wrp-core/src/transfer.rs) · [`crates/wrp-replication/src/assets.rs`](../../../crates/wrp-replication/src/assets.rs) · [`crates/wrp-protocol/src/transfer_proof.rs`](../../../crates/wrp-protocol/src/transfer_proof.rs) · [`crates/wrp-node/src/services/asset_service.rs`](../../../crates/wrp-node/src/services/asset_service.rs) · [`crates/wrp-node/src/clients/asset_client.rs`](../../../crates/wrp-node/src/clients/asset_client.rs) · [`crates/wrp-node/src/clients/asset_client/journal.rs`](../../../crates/wrp-node/src/clients/asset_client/journal.rs) · [`specs/assets/recovery.schema.json`](../../../specs/assets/recovery.schema.json) · [`crates/wrp-replication/src/account_assets/mod.rs`](../../../crates/wrp-replication/src/account_assets/mod.rs) · [`crates/wrp-node/src/services/account_assets/wire.rs`](../../../crates/wrp-node/src/services/account_assets/wire.rs) · [`tools/multihost/account_assets.py`](../../../tools/multihost/account_assets.py)
 
-对应三机记录　[`asset/concurrent-transfer-single-winner`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/supply-conserved-after-contention`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/reservation-key-retained`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/exact-lookup-mismatch-rejected`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/exact-lookup-mismatch-hidden-from-other-actor`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/journal-read-only-import-after-leader-loss`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/journal-confirmed-resend-only-reads`](../../../docs/project/architecture/replica-comparison-20261222.json)
+对应三机记录　[`asset/concurrent-transfer-single-winner`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/supply-conserved-after-contention`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/reservation-key-retained`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/exact-lookup-mismatch-rejected`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/exact-lookup-mismatch-hidden-from-other-actor`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/journal-read-only-import-after-leader-loss`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/journal-confirmed-resend-only-reads`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account-assets/two-devices-compete-one-accepted-one-stale`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/conserved-after-contention`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/changed-original-grant-conflict`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/no-double-release`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/supply-conserved-after-full-restart`](../../../docs/project/architecture/account-assets-comparison-20261222.json)
 
 ### WRP-Things
 
@@ -369,11 +369,13 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 个人资产库按许可聚合域签发的权利与来源，可导出与重建。索引不能直接批准消费。
 
-**当前边界**　已有单域余额、物件及工坊制作记录的历史视图。仍没有跨域个人资产索引或可转移的权利证明。
+**当前边界**　部分三机证据限单域。原生客户端可按当前账户分页查看非空持仓，版本变化后重新读取。换设备后能复核原决定。未验证跨域索引、权利证明或跨域消费。
 
 **下一项验收**　同一人换世界仍能重建索引，失效证明标过期，重复引用不叠加可花余额。
 
-[`crates/wrp-node/src/services/asset_service.rs`](../../../crates/wrp-node/src/services/asset_service.rs) · [`crates/wrp-node/src/clients/workshop_client/journal.rs`](../../../crates/wrp-node/src/clients/workshop_client/journal.rs)
+[`crates/wrp-node/src/services/asset_service.rs`](../../../crates/wrp-node/src/services/asset_service.rs) · [`crates/wrp-node/src/clients/workshop_client/journal.rs`](../../../crates/wrp-node/src/clients/workshop_client/journal.rs) · [`crates/wrp-replication/src/account_assets/views.rs`](../../../crates/wrp-replication/src/account_assets/views.rs) · [`crates/wrp-node/src/clients/account_assets/verify.rs`](../../../crates/wrp-node/src/clients/account_assets/verify.rs)
+
+对应三机记录　[`account-assets/ordered-inventory-first-page`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/ordered-inventory-last-page`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/only-local-holdings-visible`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/stale-page-fenced`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/minority-inventory-fenced`](../../../docs/project/architecture/account-assets-comparison-20261222.json)
 
 ## 接入与演进
 
@@ -381,13 +383,13 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 封装协商、原键持久化、查询、订阅和离线恢复。门户只依赖公开接口。
 
-**当前边界**　工坊和资产客户端共用本机操作日志。资产可由门户导出、原生客户端独立只读复核。账户区另有换设备试验。尚未打通多服务设备迁移或稳定多语言 SDK。
+**当前边界**　工坊、资产与账户资产客户端复用本机操作日志。原资产支持从门户导出。账户资产另有独立的原件格式，换设备复核不会带入重发权。多服务迁移和多语言 SDK 尚未完成。
 
 **下一项验收**　门户停机后独立客户端继续查询、写入和导出，低带宽及无图形模式得到相同业务结果。
 
-[`crates/wrp-node/src/clients/world_client.rs`](../../../crates/wrp-node/src/clients/world_client.rs) · [`crates/wrp-node/src/clients/account_client.rs`](../../../crates/wrp-node/src/clients/account_client.rs) · [`crates/wrp-node/src/clients/social_client.rs`](../../../crates/wrp-node/src/clients/social_client.rs) · [`crates/wrp-node/src/clients/pinned_group.rs`](../../../crates/wrp-node/src/clients/pinned_group.rs) · [`crates/wrp-node/src/clients/workshop_client.rs`](../../../crates/wrp-node/src/clients/workshop_client.rs) · [`crates/wrp-node/src/clients/workshop_client/journal.rs`](../../../crates/wrp-node/src/clients/workshop_client/journal.rs) · [`crates/wrp-node/src/clients/recorded.rs`](../../../crates/wrp-node/src/clients/recorded.rs) · [`crates/wrp-node/src/clients/asset_client/journal.rs`](../../../crates/wrp-node/src/clients/asset_client/journal.rs) · [`specs/assets/recovery-vectors.json`](../../../specs/assets/recovery-vectors.json)
+[`crates/wrp-node/src/clients/world_client.rs`](../../../crates/wrp-node/src/clients/world_client.rs) · [`crates/wrp-node/src/clients/account_client.rs`](../../../crates/wrp-node/src/clients/account_client.rs) · [`crates/wrp-node/src/clients/social_client.rs`](../../../crates/wrp-node/src/clients/social_client.rs) · [`crates/wrp-node/src/clients/pinned_group.rs`](../../../crates/wrp-node/src/clients/pinned_group.rs) · [`crates/wrp-node/src/clients/workshop_client.rs`](../../../crates/wrp-node/src/clients/workshop_client.rs) · [`crates/wrp-node/src/clients/workshop_client/journal.rs`](../../../crates/wrp-node/src/clients/workshop_client/journal.rs) · [`crates/wrp-node/src/clients/recorded.rs`](../../../crates/wrp-node/src/clients/recorded.rs) · [`crates/wrp-node/src/clients/asset_client/journal.rs`](../../../crates/wrp-node/src/clients/asset_client/journal.rs) · [`specs/assets/recovery-vectors.json`](../../../specs/assets/recovery-vectors.json) · [`crates/wrp-node/src/clients/account_assets/mod.rs`](../../../crates/wrp-node/src/clients/account_assets/mod.rs) · [`crates/wrp-node/src/clients/account_assets/journal.rs`](../../../crates/wrp-node/src/clients/account_assets/journal.rs) · [`crates/wrp-node/src/bin/wrp-account-assets-client.rs`](../../../crates/wrp-node/src/bin/wrp-account-assets-client.rs)
 
-对应三机记录　[`workshop/journal-key-only-after-leader-loss`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/journal-cached-result-cannot-bypass-revocation`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/journal-repeat-submission-queries-only`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/journal-explicit-resend-of-unconfirmed-original`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/journal-imported-operation-never-resubmitted`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/journal-minority-prepares-without-effect`](../../../docs/project/architecture/replica-comparison-20261222.json)
+对应三机记录　[`workshop/journal-key-only-after-leader-loss`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/journal-cached-result-cannot-bypass-revocation`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/journal-repeat-submission-queries-only`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/journal-explicit-resend-of-unconfirmed-original`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/journal-imported-operation-never-resubmitted`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/journal-minority-prepares-without-effect`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account-assets/export-contains-only-policy-and-original`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/unconfirmed-import-is-read-only`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/no-retry-from-unconfirmed-file`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/cross-device-receipt-confirmed`](../../../docs/project/architecture/account-assets-comparison-20261222.json)
 
 对应工坊两机记录　[`no-misattributed-receipt`](../../../docs/project/architecture/workshop-pair-20261222.json) · [`discarded-receipt-recovered-after-restart`](../../../docs/project/architecture/workshop-pair-20261222.json)
 
@@ -395,11 +397,13 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 健康、资源、隐私诊断、演练与供应链记录。观测不授予节点管理权。
 
-**当前边界**　相同六组场景可在本机三进程和三台设备运行，摘要记录拓扑、输入、程序指纹、切主及清理结果。缺少长稳、介质损坏和多运营者验收。
+**当前边界**　两份对照分别记录六组和账户资产组的输入、程序、切主和清理。三机只读诊断只披露路径编号、适配器、地址族和结果，不能据此推断每笔写入的路径。缺长稳、介质损坏和多运营者证据。
 
 **下一项验收**　区分监听就绪、能取得多数派、能安全写入。低磁盘时停写并恢复，发行物可复核。
 
-[`experiments/wrp-link/src/diagnostics.rs`](../../../experiments/wrp-link/src/diagnostics.rs) · [`tools/verify_rust_replica_multihost.py`](../../../tools/verify_rust_replica_multihost.py) · [`tools/evidence/replica.py`](../../../tools/evidence/replica.py) · [`tools/multihost/cluster.py`](../../../tools/multihost/cluster.py)
+[`experiments/wrp-link/src/diagnostics.rs`](../../../experiments/wrp-link/src/diagnostics.rs) · [`tools/verify_rust_replica_multihost.py`](../../../tools/verify_rust_replica_multihost.py) · [`tools/evidence/replica.py`](../../../tools/evidence/replica.py) · [`tools/multihost/cluster.py`](../../../tools/multihost/cluster.py) · [`crates/wrp-node/src/clients/account_assets/diagnostics.rs`](../../../crates/wrp-node/src/clients/account_assets/diagnostics.rs) · [`tools/multihost/clients.py`](../../../tools/multihost/clients.py)
+
+对应三机记录　[`account-assets/device-7-pinned-quorum-route`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/device-8-pinned-quorum-route`](../../../docs/project/architecture/account-assets-comparison-20261222.json)
 
 ### WRP-Evolution
 
