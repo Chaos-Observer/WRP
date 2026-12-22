@@ -21,6 +21,7 @@ util = { package = "webrtc-util", version = "=0.17.4", default-features = false,
 serde_json = "1.0"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "signal", "net"] }
 wrp-core = { path = "../wrp-core" }
+wrp-store = { path = "../wrp-store" }
 wrp-social = { path = "../wrp-social" }
 wrp-social-store = { path = "../wrp-social-store" }
 wrp-protocol = { path = "../wrp-protocol" }

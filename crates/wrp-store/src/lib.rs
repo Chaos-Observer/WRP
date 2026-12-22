@@ -1,5 +1,7 @@
 //! Local operator-controlled journal. Authentication, networking, consensus and
 //! external rollback protection must be supplied by the runtime profile.
+pub mod client;
+
 use rusqlite::{Connection, TransactionBehavior};
 use std::{fmt, path::Path, time::Duration};
 use wrp_core::{ApplyError, Decision, Intent, WorldState, MAX_RECORDED_OPERATIONS};

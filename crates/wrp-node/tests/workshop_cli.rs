@@ -96,6 +96,18 @@ fn separate_processes_fence_agents_and_reconcile_effects_after_election_and_rest
         }
         leader(base, hosts)
     };
+    let recorded = |id, actor, body| {
+        client_with(
+            base,
+            id,
+            actor,
+            body,
+            Some(&base.join(format!("client-{actor}.sqlite"))),
+        )
+    };
+    let sync = || json!({"Sync":{"account":vec![40;32]}});
+    let recover = |n: u8| json!({"Recover":{"account":vec![40;32],"operation":vec![n;16]}});
+    let resend = |n: u8| json!({"Resend":{"account":vec![40;32],"operation":vec![n;16]}});
     let first = boot(&mut hosts, true);
     let denied = json!({"Refused":"Unauthorized"});
     assert_eq!(client(base, first, 5, enroll(1)), denied);
@@ -108,8 +120,8 @@ fn separate_processes_fence_agents_and_reconcile_effects_after_election_and_rest
         "Delegated"
     );
     let (a, b) = std::thread::scope(|scope| {
-        let a = scope.spawn(|| client(base, first, 3, craft(3, 2, 7)));
-        let b = scope.spawn(|| client(base, first, 4, craft(4, 2, 8)));
+        let a = scope.spawn(|| recorded(first, 3, craft(3, 2, 7))["Online"].clone());
+        let b = scope.spawn(|| recorded(first, 4, craft(4, 2, 8))["Online"].clone());
         (a.join().unwrap(), b.join().unwrap())
     });
     let (win, lose, actor, item) = if a["Decision"]["outcome"] == "Exhausted" {
@@ -127,8 +139,13 @@ fn separate_processes_fence_agents_and_reconcile_effects_after_election_and_rest
     let replay = json!({"Submit":win["Decision"]["intent"]});
     let mut recovered = win;
     recovered["Decision"]["replayed"] = json!(true);
+    assert_eq!(recorded(first, 1, sync())["Synced"]["added"], 1);
     drop(hosts.remove(&first));
     let next = leader(base, &hosts);
+    assert_eq!(recorded(next, actor, recover(actor))["Online"], recovered);
+    assert_eq!(recorded(next, actor, replay.clone())["Online"], recovered);
+    assert_eq!(recorded(next, 1, sync())["Synced"]["added"], 0);
+    assert_eq!(recorded(next, actor, sync())["Online"], denied);
     assert_eq!(client(base, next, actor, lookup.clone()), recovered);
     assert_eq!(client(base, next, actor, replay.clone()), recovered);
     assert_eq!(client(base, next, 5, lookup.clone()), denied);
@@ -146,12 +163,14 @@ fn separate_processes_fence_agents_and_reconcile_effects_after_election_and_rest
         "DeviceRevoked"
     );
     assert_eq!(client(base, next, actor, lookup.clone()), denied);
+    // A cached receipt must not override a live permission check.
+    assert_eq!(recorded(next, actor, recover(actor))["Online"], denied);
     assert_eq!(client(base, next, actor, replay.clone()), denied);
     assert_eq!(client(base, next, 1, lookup.clone()), recovered);
     let other = *hosts.keys().find(|id| **id != next).unwrap();
     drop(hosts.remove(&other));
     assert_eq!(client(base, next, 1, events(0)), "Unavailable");
-    assert_eq!(client(base, next, 1, enroll(6)), "Unavailable");
+    assert_eq!(recorded(next, 1, enroll(6)), "Unavailable");
     hosts.clear();
 
     let path = base.join("member-1.json");
@@ -166,8 +185,10 @@ fn separate_processes_fence_agents_and_reconcile_effects_after_election_and_rest
 
     let restored = boot(&mut hosts, false);
     assert_eq!(client(base, restored, 1, lookup), recovered);
+    assert_eq!(recorded(restored, 1, enroll(6))["Online"], "Unconfirmed");
+    assert_eq!(recorded(restored, 1, recover(6))["Online"], "Unconfirmed");
     assert_eq!(
-        client(base, restored, 1, enroll(6))["Decision"]["replayed"],
+        recorded(restored, 1, resend(6))["Online"]["Decision"]["replayed"],
         false
     );
     assert_eq!(client(base, restored, actor, replay), denied);
@@ -184,6 +205,12 @@ fn separate_processes_fence_agents_and_reconcile_effects_after_election_and_rest
             ["event"],
         2
     );
+    let synced = recorded(restored, 1, sync());
+    assert_eq!(synced["Synced"]["added"], 1);
+    assert_eq!(synced["Synced"]["after"], 1);
+    assert_eq!(synced["Synced"]["through"], 2);
+    assert_eq!(synced["Synced"]["observed"].as_array().unwrap().len(), 2);
+    assert_eq!(recorded(restored, 1, sync())["Synced"]["added"], 0);
     let page = client(base, restored, 1, events(1));
     let delta = page["Events"]["events"].as_array().unwrap();
     assert_eq!(delta.len(), 1);

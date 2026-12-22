@@ -131,6 +131,24 @@ def workshop_checks(leader, routed, request, check, processes, start, routes, cl
     def events(after):
         return {'Events': {'account': account, 'after': after}}
 
+    def recorded(command, actor=1, *, offline=False):
+        result = subprocess.run([str(client_binary.resolve()), str(local / f'routed-{actor}.json'),
+                                 '--journal', str(local / f'journal-{actor}.sqlite')],
+                                input=json.dumps(command).encode(), stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, timeout=20)
+        if offline:
+            return (result.returncode == 1 and
+                    json.loads(result.stderr).get('error') == 'no enrolled workshop replica provided a matching quorum read')
+        if result.returncode:
+            raise RuntimeError('recorded client failed ' + result.stderr.decode(errors='replace'))
+        return json.loads(result.stdout)
+
+    def sync():
+        return recorded({'Sync': {'account': account}})['Synced']
+
+    def by_key(command, key):
+        return {command: {'account': account, 'operation': [key]*16}}
+
     first, _ = leader()
     check('stranger-enrollment-refused', routed(enroll(1), 5) == denied)
     check('controller-enrolled-device', routed(enroll(1))['Decision']['outcome'] == 'Enrolled')
@@ -138,7 +156,7 @@ def workshop_checks(leader, routed, request, check, processes, start, routes, cl
     check('one-shared-grant', routed(delegate(2, 1), 2)['Decision']['outcome'] == 'Delegated')
     choices = [(3, craft(3, 2, 7)), (4, craft(4, 2, 8))]
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(lambda pair: routed(pair[1], pair[0])['Decision'], choices))
+        results = list(pool.map(lambda pair: recorded(pair[1], pair[0])['Online']['Decision'], choices))
     won = [i for i, d in enumerate(results) if isinstance(d['outcome'], dict) and 'Crafted' in d['outcome']]
     check('concurrent-agents-one-winner', len(won) == 1 and
           sum(d['outcome'] == 'Exhausted' for d in results) == 1)
@@ -147,6 +165,9 @@ def workshop_checks(leader, routed, request, check, processes, start, routes, cl
     item = 7+winner
     check('one-material-one-event', results[winner]['outcome'] == {'Crafted': {'item': [item]*32, 'event': 1}}
           and len(routed(events(0))['Events']['events']) == 1)
+    synced = sync()
+    check('journal-first-event-installed', synced['after'] == 0 and synced['through'] == 1
+          and synced['added'] == 1 and [e['item'] for e in synced['observed']] == [[item]*32])
     check('event-page-private', routed(events(0), actor) == denied and routed(events(0), 5) == denied)
     check('nonparticipant-receipt-private', routed(lookup(actor, original), 5) == denied)
     changed = craft(actor, 2, 15-item)
@@ -157,6 +178,9 @@ def workshop_checks(leader, routed, request, check, processes, start, routes, cl
     check('replacement-has-quorum', first != replacement)
     expected = dict(results[winner], replayed=True)
     check('receipt-after-leader-loss', routed(lookup(actor, original), actor) == {'Decision': expected})
+    check('journal-key-only-after-leader-loss', recorded(by_key('Recover', actor), actor)['Online'] ==
+          {'Decision': expected})
+    check('journal-repeated-event-not-added', sync()['added'] == 0)
     check('original-key-replay', routed(original, actor) == {'Decision': expected})
     check('ordered-failure-retained', routed(lookup(*choices[other])) ==
           {'Decision': dict(results[other], replayed=True)})
@@ -165,6 +189,8 @@ def workshop_checks(leader, routed, request, check, processes, start, routes, cl
     check('revoked-agent-cannot-replay', routed(original, actor) == denied)
     check('revoked-agent-receipt-hidden', routed(lookup(actor, original), actor) == denied and
           routed(lookup(actor, craft(99, 2, item)), actor) == denied)
+    check('journal-cached-result-cannot-bypass-revocation',
+          recorded(by_key('Recover', actor), actor)['Online'] == denied)
     check('controller-can-reconcile', routed(lookup(actor, original)) == {'Decision': expected})
     check('same-device-new-enrollment', routed(enroll(6))['Decision']['outcome'] == 'Enrolled')
     check('old-grant-stays-revoked', routed(craft(7, 2, 15-item), actor) == denied)
@@ -174,7 +200,8 @@ def workshop_checks(leader, routed, request, check, processes, start, routes, cl
     # Deliberately discard the response at the calling process. This tests
     # caller recovery, not a transport-level packet loss injection.
     last = craft(10, 8, 15-item)
-    dropped = subprocess.run([str(client_binary.resolve()), str(local / f'routed-{actor}.json')],
+    dropped = subprocess.run([str(client_binary.resolve()), str(local / f'routed-{actor}.json'),
+                              '--journal', str(local / f'journal-{actor}.sqlite')],
                              input=json.dumps(last).encode(), stdout=subprocess.DEVNULL,
                              stderr=subprocess.PIPE, timeout=20)
     check('response-discarded-by-caller', dropped.returncode == 0)
@@ -182,6 +209,8 @@ def workshop_checks(leader, routed, request, check, processes, start, routes, cl
     check('minority-read-fenced', request(replacement, events(0)) == 'Unavailable')
     check('minority-write-fenced', request(replacement, craft(11, 8, item), actor) == 'Unavailable')
     check('minority-route-fenced', routed(lookup(actor, last), expect_unavailable=True))
+    pending = craft(11, 8, item)
+    check('journal-prepared-while-quorum-unavailable', recorded(pending, actor, offline=True))
     for process in processes.values():
         process.stop()
     processes.clear()
@@ -192,8 +221,17 @@ def workshop_checks(leader, routed, request, check, processes, start, routes, cl
     recovered = routed(lookup(actor, last), actor)['Decision']
     check('discarded-receipt-recovered-after-restart', recovered['replayed'] is True and
           recovered['outcome'] == {'Crafted': {'item': [15-item]*32, 'event': 2}})
+    check('journal-key-only-after-restart', recorded(by_key('Recover', 10), actor)['Online'] ==
+          {'Decision': recovered})
+    check('journal-repeat-submission-queries-only', recorded(pending, actor)['Online'] == 'Unconfirmed')
+    check('journal-explicit-resend-of-unconfirmed-original',
+          recorded(by_key('Resend', 11), actor)['Online']['Decision']['replayed'] is False)
     check('retained-shared-grant-exhaustion',
           routed(craft(11, 8, item), actor)['Decision']['outcome'] == 'Exhausted')
+    synced = sync()
+    check('journal-cursor-and-items-after-restart', synced['after'] == 1 and synced['through'] == 2 and
+          synced['added'] == 1 and [e['item'] for e in synced['observed']] == [[item]*32, [15-item]*32])
+    check('journal-repeated-sync-does-not-duplicate', sync()['added'] == 0)
     check('retained-original-revocation', routed(original, actor) == denied)
     check('retained-controller-receipt', routed(lookup(actor, original)) == {'Decision': expected})
     check('event-cursor-recovery', [e['sequence'] for e in routed(events(1))['Events']['events']] == [2]

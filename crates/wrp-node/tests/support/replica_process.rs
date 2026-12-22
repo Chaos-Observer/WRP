@@ -90,8 +90,16 @@ pub fn configure_clients(base: &Path, id: u64, address: &str) {
     }
 }
 pub fn client(base: &Path, id: u64, actor: u8, input: Value) -> Value {
-    let mut child = Command::new(CLIENT)
-        .arg(base.join(format!("client-{id}-{actor}.json")))
+    client_with(base, id, actor, input, None)
+}
+
+pub fn client_with(base: &Path, id: u64, actor: u8, input: Value, journal: Option<&Path>) -> Value {
+    let mut command = Command::new(CLIENT);
+    command.arg(base.join(format!("client-{id}-{actor}.json")));
+    if let Some(path) = journal {
+        command.arg("--journal").arg(path);
+    }
+    let mut child = command
         .current_dir(std::env::temp_dir())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

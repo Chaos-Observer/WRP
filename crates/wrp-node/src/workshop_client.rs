@@ -86,6 +86,20 @@ fn valid_reply(body: &Command, reply: &Response, actor: IdentityId, world: World
     }
 }
 
+pub mod journal;
+
+fn payload(policy: [u8; 32], command: Command) -> Result<Vec<u8>> {
+    let bytes = serde_json::to_vec(&Input {
+        profile: PROFILE.into(),
+        enrollment_policy: policy,
+        command,
+    })?;
+    if bytes.len() > MAX_INPUT {
+        return Err("workshop request budget".into());
+    }
+    Ok(bytes)
+}
+
 pub async fn execute(client: &Client, body: &Command) -> Result<Response> {
     let group = client.replicas.as_ref().ok_or("missing workshop group")?;
     let actor = client.config.actor.ok_or("missing workshop actor")?;
@@ -99,17 +113,7 @@ pub async fn execute(client: &Client, body: &Command) -> Result<Response> {
         Command::Submit(i) => i.operation,
         _ => pinned_group::read_key()?,
     };
-    let encode = |command| -> Result<Vec<u8>> {
-        let bytes = serde_json::to_vec(&Input {
-            profile: PROFILE.into(),
-            enrollment_policy: group.policy,
-            command,
-        })?;
-        if bytes.len() > MAX_INPUT {
-            return Err("workshop request budget".into());
-        }
-        Ok(bytes)
-    };
+    let encode = |command| payload(group.policy, command);
     timeout(Duration::from_secs(12), async {
         let (session, leader) =
             pinned_group::select(client, operation, encode(Command::Probe)?, |frame| {

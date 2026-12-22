@@ -2117,6 +2117,7 @@ dependencies = [
  "wrp-replication",
  "wrp-social",
  "wrp-social-store",
+ "wrp-store",
  "wrp-transport-quic",
  "wrp-world",
  "wrp-world-store",
