@@ -28,7 +28,7 @@ cargo test --locked -p wrp-node --test workshop_cli
 wrp-workshop-client CONFIG.json --journal PRIVATE.sqlite < command.json
 ```
 
-[通用存储](../../../crates/wrp-store/src/client.rs) · [工坊适配](../../../crates/wrp-node/src/workshop_client/journal.rs) · [进程恢复用例](../../../crates/wrp-node/tests/workshop_cli.rs)
+[通用存储](../../../crates/wrp-store/src/client.rs) · [工坊适配](../../../crates/wrp-node/src/clients/workshop_client/journal.rs) · [进程恢复用例](../../../crates/wrp-node/tests/workshop_cli.rs)
 
 客户端命令只用于本机。网络仍然使用工坊原有的探测、提交、查询和事件读取。业务键是 16 字节数组，账户标识为 32 字节数组。不同执行者使用不同的日志文件。下面四个命令的对象均只含一项同名字段。
 

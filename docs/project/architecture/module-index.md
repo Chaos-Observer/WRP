@@ -125,7 +125,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 **下一项验收**　虚拟设备收件后断连，保持履约未知，原键查询恢复。慢传输不能阻塞撤权。
 
-[`crates/wrp-transport-quic/src/lib.rs`](../../../crates/wrp-transport-quic/src/lib.rs) · [`crates/wrp-node/src/companion.rs`](../../../crates/wrp-node/src/companion.rs)
+[`crates/wrp-transport-quic/src/lib.rs`](../../../crates/wrp-transport-quic/src/lib.rs) · [`crates/wrp-node/src/runtime/companion.rs`](../../../crates/wrp-node/src/runtime/companion.rs)
 
 ### WRP-Connection
 
@@ -135,7 +135,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 **下一项验收**　跨运营商及 UDP 受限网络中切换直连和独立中继，主体、权限和原操作键保持一致。
 
-[`crates/wrp-node/src/discovery.rs`](../../../crates/wrp-node/src/discovery.rs) · [`crates/wrp-node/src/turn_relay.rs`](../../../crates/wrp-node/src/turn_relay.rs) · [`experiments/wrp-link/src/transport.rs`](../../../experiments/wrp-link/src/transport.rs)
+[`crates/wrp-node/src/connection/discovery.rs`](../../../crates/wrp-node/src/connection/discovery.rs) · [`crates/wrp-node/src/connection/turn_relay.rs`](../../../crates/wrp-node/src/connection/turn_relay.rs) · [`experiments/wrp-link/src/transport.rs`](../../../experiments/wrp-link/src/transport.rs)
 
 对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`link/relay-only`](../../../experiments/wrp-link/three-host-alpha2.json) · [`world/ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route`](../../../docs/project/replica-physical-20261222.json)
 
@@ -147,7 +147,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 **下一项验收**　同一账户换设备、换世界后保留授权范围。撤销、恢复和同键重登均隔离旧请求。
 
-[`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-node/src/account_region.rs`](../../../crates/wrp-node/src/account_region.rs) · [`crates/wrp-node/src/workshop.rs`](../../../crates/wrp-node/src/workshop.rs)
+[`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-node/src/services/account_region.rs`](../../../crates/wrp-node/src/services/account_region.rs) · [`crates/wrp-node/src/services/workshop.rs`](../../../crates/wrp-node/src/services/workshop.rs)
 
 对应三机记录　[`workshop/controller-enrolled-device`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/device-revoked`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/same-device-new-enrollment`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/old-grant-stays-revoked`](../../../docs/project/architecture/workshop-journal-physical-20261222.json)
 
@@ -163,7 +163,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 **下一项验收**　移除门户并切换域配置，拒绝过时成员和不同故障模型的证明混用。
 
-[`crates/wrp-node/src/config.rs`](../../../crates/wrp-node/src/config.rs) · [`crates/wrp-replication/src/quic.rs`](../../../crates/wrp-replication/src/quic.rs)
+[`crates/wrp-node/src/runtime/config.rs`](../../../crates/wrp-node/src/runtime/config.rs) · [`crates/wrp-replication/src/quic.rs`](../../../crates/wrp-replication/src/quic.rs)
 
 对应三机记录　[`world/physical-voters-share-static-authorization-policy`](../../../docs/project/replica-physical-20261222.json) · [`social/physical-voters-share-static-authorization-policy`](../../../docs/project/replica-physical-20261222.json) · [`asset/physical-voters-share-static-authorization-policy`](../../../docs/project/replica-physical-20261222.json) · [`alpine/physical-voters-share-static-authorization-policy`](../../../docs/project/replica-physical-20261222.json)
 
@@ -201,7 +201,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 **下一项验收**　原子提交后通知前退出，重启后补投。重复通知只产生一次消费，撤权后不继续泄露内容。
 
-[`crates/wrp-social/src/checkpoint.rs`](../../../crates/wrp-social/src/checkpoint.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs) · [`crates/wrp-node/src/workshop.rs`](../../../crates/wrp-node/src/workshop.rs) · [`crates/wrp-store/src/client.rs`](../../../crates/wrp-store/src/client.rs)
+[`crates/wrp-social/src/checkpoint.rs`](../../../crates/wrp-social/src/checkpoint.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs) · [`crates/wrp-node/src/services/workshop.rs`](../../../crates/wrp-node/src/services/workshop.rs) · [`crates/wrp-store/src/client.rs`](../../../crates/wrp-store/src/client.rs)
 
 对应三机记录　[`workshop/event-page-private`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/journal-cursor-and-items-after-restart`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/journal-repeated-sync-does-not-duplicate`](../../../docs/project/architecture/workshop-journal-physical-20261222.json)
 
@@ -239,7 +239,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 **下一项验收**　恢复未完成前拒绝写入，关闭前停止新任务，受控重启后原键可查，停掉门户仍可运行。
 
-[`crates/wrp-node/src/lib.rs`](../../../crates/wrp-node/src/lib.rs) · [`crates/wrp-node/src/replicated_world.rs`](../../../crates/wrp-node/src/replicated_world.rs) · [`crates/wrp-replication/src/application.rs`](../../../crates/wrp-replication/src/application.rs) · [`crates/wrp-node/src/replica_runtime.rs`](../../../crates/wrp-node/src/replica_runtime.rs)
+[`crates/wrp-node/src/lib.rs`](../../../crates/wrp-node/src/lib.rs) · [`crates/wrp-node/src/services/replicated_world.rs`](../../../crates/wrp-node/src/services/replicated_world.rs) · [`crates/wrp-replication/src/application.rs`](../../../crates/wrp-replication/src/application.rs) · [`crates/wrp-node/src/runtime/replica_runtime.rs`](../../../crates/wrp-node/src/runtime/replica_runtime.rs)
 
 对应三机记录　[`world/physical-quorum-write`](../../../docs/project/replica-physical-20261222.json) · [`asset/issuer-quorum-confirmed`](../../../docs/project/replica-physical-20261222.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`social/direct-accepted`](../../../docs/project/replica-physical-20261222.json) · [`workshop/replacement-has-quorum`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/minority-read-fenced`](../../../docs/project/architecture/workshop-journal-physical-20261222.json)
 
@@ -301,7 +301,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 **下一项验收**　用户、代理和两个区域并发使用同一工具，只有一个有效持有者，跨域等待期间不重复交付。
 
-[`crates/wrp-world/src/lib.rs`](../../../crates/wrp-world/src/lib.rs) · [`crates/wrp-replication/src/alpine.rs`](../../../crates/wrp-replication/src/alpine.rs) · [`crates/wrp-replication/src/workshop.rs`](../../../crates/wrp-replication/src/workshop.rs) · [`crates/wrp-node/src/workshop.rs`](../../../crates/wrp-node/src/workshop.rs)
+[`crates/wrp-world/src/lib.rs`](../../../crates/wrp-world/src/lib.rs) · [`crates/wrp-replication/src/alpine.rs`](../../../crates/wrp-replication/src/alpine.rs) · [`crates/wrp-replication/src/workshop.rs`](../../../crates/wrp-replication/src/workshop.rs) · [`crates/wrp-node/src/services/workshop.rs`](../../../crates/wrp-node/src/services/workshop.rs)
 
 对应三机记录　[`world/conserved-resource`](../../../docs/project/replica-physical-20261222.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`workshop/one-material-one-event`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/replay-never-reissues-item`](../../../docs/project/architecture/workshop-journal-physical-20261222.json)
 
@@ -315,7 +315,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 **下一项验收**　迁移托管者时不扩大可见性，退出成员不得接收随后发布的受限内容。
 
-[`crates/wrp-social/src/lib.rs`](../../../crates/wrp-social/src/lib.rs) · [`crates/wrp-node/src/replicated_social.rs`](../../../crates/wrp-node/src/replicated_social.rs)
+[`crates/wrp-social/src/lib.rs`](../../../crates/wrp-social/src/lib.rs) · [`crates/wrp-node/src/services/replicated_social.rs`](../../../crates/wrp-node/src/services/replicated_social.rs)
 
 对应三机记录　[`social/retained-room-revocation`](../../../docs/project/replica-physical-20261222.json) · [`social/retained-blocked-mailbox`](../../../docs/project/replica-physical-20261222.json)
 
@@ -327,7 +327,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 **下一项验收**　采用成熟 MLS 实现做跨客户端互操作，离线移除设备不得获新密钥，补投不重复。
 
-[`crates/wrp-social/src/lib.rs`](../../../crates/wrp-social/src/lib.rs) · [`crates/wrp-node/src/social_service.rs`](../../../crates/wrp-node/src/social_service.rs) · [`crates/wrp-social-store/src/lib.rs`](../../../crates/wrp-social-store/src/lib.rs)
+[`crates/wrp-social/src/lib.rs`](../../../crates/wrp-social/src/lib.rs) · [`crates/wrp-node/src/services/social_service.rs`](../../../crates/wrp-node/src/services/social_service.rs) · [`crates/wrp-social-store/src/lib.rs`](../../../crates/wrp-social-store/src/lib.rs)
 
 对应三机记录　[`social/one-direct-message`](../../../docs/project/replica-physical-20261222.json) · [`social/minority-mailbox-unavailable`](../../../docs/project/replica-physical-20261222.json)
 
@@ -371,7 +371,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 **下一项验收**　同一人换世界仍能重建索引，失效证明标过期，重复引用不叠加可花余额。
 
-[`crates/wrp-node/src/asset_service.rs`](../../../crates/wrp-node/src/asset_service.rs) · [`crates/wrp-node/src/workshop_client/journal.rs`](../../../crates/wrp-node/src/workshop_client/journal.rs)
+[`crates/wrp-node/src/services/asset_service.rs`](../../../crates/wrp-node/src/services/asset_service.rs) · [`crates/wrp-node/src/clients/workshop_client/journal.rs`](../../../crates/wrp-node/src/clients/workshop_client/journal.rs)
 
 ## 接入与演进
 
@@ -383,7 +383,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 **下一项验收**　门户停机后独立客户端继续查询、写入和导出，低带宽及无图形模式得到相同业务结果。
 
-[`crates/wrp-node/src/world_client.rs`](../../../crates/wrp-node/src/world_client.rs) · [`crates/wrp-node/src/account_client.rs`](../../../crates/wrp-node/src/account_client.rs) · [`crates/wrp-node/src/social_client.rs`](../../../crates/wrp-node/src/social_client.rs) · [`crates/wrp-node/src/pinned_group.rs`](../../../crates/wrp-node/src/pinned_group.rs) · [`crates/wrp-node/src/workshop_client.rs`](../../../crates/wrp-node/src/workshop_client.rs) · [`crates/wrp-node/src/workshop_client/journal.rs`](../../../crates/wrp-node/src/workshop_client/journal.rs)
+[`crates/wrp-node/src/clients/world_client.rs`](../../../crates/wrp-node/src/clients/world_client.rs) · [`crates/wrp-node/src/clients/account_client.rs`](../../../crates/wrp-node/src/clients/account_client.rs) · [`crates/wrp-node/src/clients/social_client.rs`](../../../crates/wrp-node/src/clients/social_client.rs) · [`crates/wrp-node/src/clients/pinned_group.rs`](../../../crates/wrp-node/src/clients/pinned_group.rs) · [`crates/wrp-node/src/clients/workshop_client.rs`](../../../crates/wrp-node/src/clients/workshop_client.rs) · [`crates/wrp-node/src/clients/workshop_client/journal.rs`](../../../crates/wrp-node/src/clients/workshop_client/journal.rs)
 
 对应三机记录　[`workshop/journal-key-only-after-leader-loss`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/journal-cached-result-cannot-bypass-revocation`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/journal-repeat-submission-queries-only`](../../../docs/project/architecture/workshop-journal-physical-20261222.json) · [`workshop/journal-explicit-resend-of-unconfirmed-original`](../../../docs/project/architecture/workshop-journal-physical-20261222.json)
 

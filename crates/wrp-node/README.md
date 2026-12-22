@@ -1,0 +1,33 @@
+# wrp-node
+
+本包把协议、确定性规则、持久化和 QUIC 适配成可运行的服务。现有二进制名称与命令行保持兼容。独立客户端直接访问已登记服务。门户只通过本机伴随进程使用获准接口。
+
+| 要找的实现 | 入口 | 责任 |
+| --- | --- | --- |
+| 客户端 | [clients](src/clients/mod.rs) | 选择已登记的路径、校验回执、处理原操作查询和本机日志 |
+| 连接 | [connection](src/connection/mod.rs) | 候选发现、探测和中继。发现记录不能赋予业务权限 |
+| 运行管理 | [runtime](src/runtime/mod.rs) | 读取配置、启动节点、管理伴随进程和服务生命周期 |
+| 服务 | [services](src/services/mod.rs) | 使用认证身份执行请求，检查授权、决定一致性和视图范围 |
+| CLI | [bin](src/bin) | 解析参数、装配服务并转交业务逻辑 |
+| 跨进程验证 | [tests](tests) | 实际启动独立进程，验证断连、切主、重启和未授权行为 |
+
+新代码可使用 `wrp_node::clients::workshop_client` 或 `wrp_node::connection::discovery`。原有的 `wrp_node::workshop_client` 和 `wrp_node::discovery` 等路径由 [lib.rs](src/lib.rs) 重导出。单宿主世界类型移到 [services/world.rs](src/services/world.rs)，保留根级公开类型。没有改变线协议、组成员、数据文件格式或业务键。
+
+## 零配置试验程序
+
+[wrp-zeroconf](src/bin/wrp-zeroconf/main.rs) 使用 Cargo 的多文件二进制布局。该程序供连接试验使用，和独立 [WRP Link](../../experiments/wrp-link/README.md) 的邀请协议分别验证。
+
+- [参数](src/bin/wrp-zeroconf/args.rs)和[公共字段](src/bin/wrp-zeroconf/common.rs)定义 CLI 边界和候选限制。
+- [目录](src/bin/wrp-zeroconf/directory/mod.rs)处理登记、查找、撤销、租约与传播。[存储](src/bin/wrp-zeroconf/directory/store.rs)处理本机文件。[转发](src/bin/wrp-zeroconf/directory/relay.rs)处理有界数据报与隧道。
+- [节点](src/bin/wrp-zeroconf/node/mod.rs)组合路径与登记，[通告](src/bin/wrp-zeroconf/advertisement.rs)生成签名候选，[试验客户端](src/bin/wrp-zeroconf/node/client.rs)执行消息交换。
+- [TURN 服务适配](src/bin/wrp-zeroconf/turn_service.rs)由独立子命令启动。
+
+## 复验
+
+从仓库根执行以下命令。需要 Rust 1.89、锁定依赖与本机回环套接字。多机试验另行登记，证据范围见[模块索引](../../docs/project/architecture/module-index.md)。
+
+```sh
+cargo +1.89.0 fmt -p wrp-node -- --check
+cargo +1.89.0 clippy --locked -p wrp-node --all-targets -- -D warnings
+cargo +1.89.0 test --locked -p wrp-node
+```

@@ -308,9 +308,10 @@ mod contract_tests {
     use super::*;
     #[test]
     fn shared_wire_vectors_and_locations_match_service() {
-        let vectors: serde_json::Value =
-            serde_json::from_str(include_str!("../../../specs/alpine-station/vectors.json"))
-                .unwrap();
+        let vectors: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../specs/alpine-station/vectors.json"
+        ))
+        .unwrap();
         for value in vectors["valid"].as_array().unwrap() {
             let input: Input = serde_json::from_value(value.clone()).unwrap();
             if let Request::Submit { operation, .. } = input.request {

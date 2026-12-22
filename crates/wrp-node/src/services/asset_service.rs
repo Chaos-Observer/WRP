@@ -524,7 +524,7 @@ mod tests {
     #[test]
     fn asset_public_shared_vectors_decode_replies_and_reject_unsafe_requests() {
         let vectors: Value =
-            serde_json::from_str(include_str!("../../../specs/assets/public-vectors.json"))
+            serde_json::from_str(include_str!("../../../../specs/assets/public-vectors.json"))
                 .unwrap();
         assert_eq!(vectors["profile"], PROFILE);
         let valid = vectors["valid"].as_array().unwrap();

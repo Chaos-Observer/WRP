@@ -4,9 +4,9 @@
 
 ## 运行责任与接口
 
-宿主调用 [open_account_region](../../crates/wrp-node/src/replicated_world.rs) 打开独立库和监听器，用相同成员及授权配置启动复制。只有可信的操作端可初始化世界与种子、登记账户和初始控制者。成员证书与客户端证书互斥。clients 中每个证书对应的 actor 是它可访问的账户编号。控制者和恢复成员使用各自客户端叶证书 DER 的 SHA-256 指纹，设备记录 key 在本服务中同样表示该指纹。更换证书需要预先安排登记。本实验没有外部 CA 自动加入机制。
+宿主调用 [open_account_region](../../crates/wrp-node/src/services/replicated_world.rs) 打开独立库和监听器，用相同成员及授权配置启动复制。只有可信的操作端可初始化世界与种子、登记账户和初始控制者。成员证书与客户端证书互斥。clients 中每个证书对应的 actor 是它可访问的账户编号。控制者和恢复成员使用各自客户端叶证书 DER 的 SHA-256 指纹，设备记录 key 在本服务中同样表示该指纹。更换证书需要预先安排登记。本实验没有外部 CA 自动加入机制。
 
-[服务入口](../../crates/wrp-node/src/account_region.rs) 接受双向 TLS QUIC 的 Intent 帧，限 8192 字节载荷。Rust JSON 信封给出 profile、enrollment_policy、command。帧世界、发送者、操作键与当前授权策略必须匹配。外部可提交受控的 Probe、Snapshot、Control 或 Submit 请求，伴随客户端进一步收窄为 Snapshot 和已固定授权的调查 Submit。设备不能指定经认证的 peer 或宿主时间。整数遵循 Rust 类型，通用 JavaScript 接入前仍需冻结大整数交换规则与独立向量。
+[服务入口](../../crates/wrp-node/src/services/account_region.rs) 接受双向 TLS QUIC 的 Intent 帧，限 8192 字节载荷。Rust JSON 信封给出 profile、enrollment_policy、command。帧世界、发送者、操作键与当前授权策略必须匹配。外部可提交受控的 Probe、Snapshot、Control 或 Submit 请求，伴随客户端进一步收窄为 Snapshot 和已固定授权的调查 Submit。设备不能指定经认证的 peer 或宿主时间。整数遵循 Rust 类型，通用 JavaScript 接入前仍需冻结大整数交换规则与独立向量。
 
 [复制应用](../../crates/wrp-replication/src/account_region.rs) 在同一条 Raft 日志中处理控制命令与区域变化。每个 Submit 提供账户、设备、控制代次、最近一次 AddDevice 的操作键、区域种子、地点、动作、操作键和前置版本。应用使用经过认证的设备证书指纹检查状态、能力 pelagos.submit 与有效期。对区域写入统一使用账户编号作为 actor。重新登记会切断旧登记下的延迟请求，即使指纹与控制代次没有改变。
 

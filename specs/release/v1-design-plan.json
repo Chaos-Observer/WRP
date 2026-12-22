@@ -96,9 +96,9 @@
         "docs/project/account-region-v1.md",
         "crates/wrp-replication/src/account_region.rs",
         "crates/wrp-replication/src/account_region/tests.rs",
-        "crates/wrp-node/src/account_region.rs",
+        "crates/wrp-node/src/services/account_region.rs",
         "crates/wrp-node/tests/account_region.rs",
-        "crates/wrp-node/src/account_client.rs",
+        "crates/wrp-node/src/clients/account_client.rs",
         "crates/wrp-node/src/bin/wrp-account-client.rs",
         "crates/wrp-node/src/bin/wrp-account-replica.rs",
         "crates/wrp-node/src/bin/wrp-account-companion.rs",
@@ -156,7 +156,7 @@
         "docs/project/distributed-write-semantics-v1.md",
         "docs/project/v1-runtime-implementation-status.md",
         "docs/project/architecture/client-journal.md",
-        "crates/wrp-node/src/workshop_client/journal.rs",
+        "crates/wrp-node/src/clients/workshop_client/journal.rs",
         "docs/project/architecture/workshop-journal-physical-20261222.json",
         "docs/project/replica-physical-20261222.json"
       ],
@@ -266,7 +266,7 @@
         "specs/connectivity/zero-config-v1-vectors.json",
         "crates/wrp-protocol/src/connectivity.rs",
         "tools/verify_zero_config_v1.mjs",
-        "crates/wrp-node/src/discovery.rs"
+        "crates/wrp-node/src/connection/discovery.rs"
       ],
       "blocking_reason": "Revocation propagation, Sybil resistance and transport-bound enrollment are not public-ready.",
       "acceptance_scenarios": [

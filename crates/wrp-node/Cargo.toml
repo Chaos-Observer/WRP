@@ -4,7 +4,7 @@ version = "0.1.0-alpha.1"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Explicit-enrollment single-host world service over WRP QUIC alpha"
+description = "Enrolled services, clients, discovery and replicated WRP runtime over QUIC"
 
 [dependencies]
 openraft = { version = "=0.10.2", default-features = false, features = ["tokio-rt", "serde"] }
