@@ -436,6 +436,19 @@ pub struct Resolved {
     _tunnel: Option<TunnelClient>,
 }
 
+impl Resolved {
+    /// Match only local forwarding sockets actually created by this resolver.
+    pub(crate) fn adapter(&self, address: SocketAddr) -> Option<&'static str> {
+        if self._tunnel.as_ref().is_some_and(|t| t.listen == address) {
+            Some("tunnel")
+        } else if self._turn.as_ref().is_some_and(|t| t.listen == address) {
+            Some("turn")
+        } else {
+            None
+        }
+    }
+}
+
 /// Resolve a discovery config file to ordered QUIC candidate addresses and an
 /// optional relay tunnel fallback listener (appended last).
 pub fn resolve(path: &Path) -> Result<Resolved> {

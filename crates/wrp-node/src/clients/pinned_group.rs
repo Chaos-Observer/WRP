@@ -1,8 +1,11 @@
-//! Common routing for the account region and workshop clients.
+//! Common routing for account, account-assets and workshop clients.
 //! Only a service's read-only probe races. Never retry a state-changing call.
 use crate::{config::Client, Result};
 use std::time::Duration;
-use tokio::{task::JoinSet, time::timeout};
+use tokio::{
+    task::JoinSet,
+    time::{timeout_at, Instant},
+};
 use wrp_core::OperationId;
 use wrp_protocol::{Frame, FrameHeader, MessageKind, ProtocolVersion};
 use wrp_transport_quic::{connect, request, PeerPins};
@@ -31,12 +34,22 @@ pub(crate) fn read_key() -> Result<OperationId> {
     Ok(OperationId(key))
 }
 
-pub(crate) async fn select<T>(
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ProbeError {
+    HandshakeTimeout,
+    Handshake,
+    ReadTimeout,
+    Read,
+}
+type Attempt = std::result::Result<(Session, Frame), ProbeError>;
+
+/// Only a fixed profile's read-only probe may enter this fan-out.
+pub(super) fn probes(
     client: &Client,
     operation: OperationId,
     probe: Vec<u8>,
-    verify: impl Fn(Frame) -> Option<T>,
-) -> Result<Option<(Session, T)>> {
+) -> Result<JoinSet<(usize, Attempt)>> {
     let group = client.replicas.as_ref().ok_or("missing replica group")?;
     let header = FrameHeader {
         protocol: ProtocolVersion::CURRENT,
@@ -48,7 +61,7 @@ pub(crate) async fn select<T>(
         ttl_seconds: 5,
     };
     let mut tasks = JoinSet::new();
-    for target in &group.targets {
+    for (i, target) in group.targets.iter().enumerate() {
         let endpoint = client.endpoint_for(target.address)?.clone();
         let target = target.clone();
         let delay = client.probe_delay(target.address);
@@ -56,23 +69,43 @@ pub(crate) async fn select<T>(
         let probe = probe.clone();
         tasks.spawn(async move {
             tokio::time::sleep(delay).await;
-            timeout(Duration::from_secs(4), async {
-                let connection =
-                    connect(&endpoint, target.address, &target.server_name, &target.pins).await?;
+            let deadline = Instant::now() + Duration::from_secs(4);
+            let result = async {
+                let connection = timeout_at(
+                    deadline,
+                    connect(&endpoint, target.address, &target.server_name, &target.pins),
+                )
+                .await
+                .map_err(|_| ProbeError::HandshakeTimeout)?
+                .map_err(|_| ProbeError::Handshake)?;
                 let session = Session {
                     connection,
                     pins: target.pins,
                     header,
                 };
-                let response = session.call(probe).await?;
-                Ok::<_, crate::Error>((session, response))
-            })
-            .await
+                let response = timeout_at(deadline, session.call(probe))
+                    .await
+                    .map_err(|_| ProbeError::ReadTimeout)?
+                    .map_err(|_| ProbeError::Read)?;
+                Ok((session, response))
+            }
+            .await;
+            (i, result)
         });
     }
+    Ok(tasks)
+}
+
+pub(crate) async fn select<T>(
+    client: &Client,
+    operation: OperationId,
+    probe: Vec<u8>,
+    verify: impl Fn(Frame) -> Option<T>,
+) -> Result<Option<(Session, T)>> {
+    let mut tasks = probes(client, operation, probe)?;
     let mut found = None;
     while let Some(result) = tasks.join_next().await {
-        if let Ok(Ok(Ok((session, frame)))) = result {
+        if let Ok((_, Ok((session, frame)))) = result {
             if let Some(reply) = verify(frame) {
                 found = Some((session, reply));
                 break;

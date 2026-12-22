@@ -24,22 +24,17 @@ class LocalProcess:
         self.child.communicate(timeout=15)
 
 
-class RemoteProcess:
-    def __init__(self, remote, initialize=False, service="world"):
+class RemoteProgram:
+    """A per-run bounded process with its own lifetime and PID file."""
+
+    def __init__(self, remote, name, args):
         self.remote = remote
-        q = shlex.quote
-        # A timeout guardian bounds the process even if this controller dies.
-        script = (
-            "echo $$ > "
-            + q(remote.directory + "/replica.pid")
-            + "; exec "
-            + q(remote.directory + f"/target/debug/wrp-{service}-replica")
-            + " "
-            + q(remote.directory + "/replica.json")
-            + (" --initialize" if initialize else "")
-        )
+        if name not in ("relay", "replica"):
+            raise ValueError("unexpected program role")
+        self.pid = remote.directory + "/" + name + ".pid"
+        script = "echo $$ > " + shlex.quote(self.pid) + "; exec " + shlex.join(args)
         _, self.stdout, self.stderr = remote.client.exec_command(
-            "timeout -k 5 600 sh -c " + q(script), timeout=20
+            "timeout -k 5 600 sh -c " + shlex.quote(script), timeout=20
         )
         self.stopped = False
 
@@ -49,17 +44,24 @@ class RemoteProcess:
             return
         # Only the exact generated test PID is terminated.
         code, raw = self.remote.command(
-            "test ! -f "
-            + shlex.quote(self.remote.directory + "/replica.pid")
-            + " || kill -KILL $(cat "
-            + shlex.quote(self.remote.directory + "/replica.pid")
-            + ")"
+            "test ! -f " + shlex.quote(self.pid) + " || kill -KILL $(cat " + shlex.quote(self.pid) + ")"
         )
         self.stdout.channel.settimeout(20)
         self.stdout.read()
         self.stderr.read()
         self.stdout.channel.recv_exit_status()
         self.stopped = True
+
+
+class RemoteProcess(RemoteProgram):
+    def __init__(self, remote, initialize=False, service="world"):
+        args = [
+            remote.directory + f"/target/debug/wrp-{service}-replica",
+            remote.directory + "/replica.json",
+        ]
+        if initialize:
+            args.append("--initialize")
+        super().__init__(remote, "replica", args)
 
 
 def loopback_ports():
@@ -93,7 +95,7 @@ def binary_hashes(binaries):
     return {path.name: digest(path.read_bytes()) for pair in binaries.values() for path in pair}
 
 
-def install_replicas(remote, root, binaries, *, account_client=False):
+def install_replicas(remote, root, binaries, *, account_client=False, relay=False):
     """Install only selected Linux trial binaries in the existing per-run private directory."""
     arch = remote.record["architecture"]
     if arch not in ("aarch64", "x86_64"):
@@ -110,6 +112,10 @@ def install_replicas(remote, root, binaries, *, account_client=False):
         if names != ["wrp-account-assets-replica"]:
             raise ValueError("client placement requires one isolated account assets group")
         names.append("wrp-account-assets-client")
+    if relay:
+        if not account_client or arch != "x86_64":
+            raise ValueError("account relay must run on its assigned Linux host")
+        names.append("wrp-zeroconf")
     for name in names:
         data = (source / name).read_bytes()
         machine = 183 if arch == "aarch64" else 62

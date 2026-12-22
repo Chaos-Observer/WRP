@@ -10,6 +10,8 @@ use tokio::time::timeout;
 use wrp_core::account::AccountId;
 use wrp_protocol::Frame;
 
+mod diagnostics;
+pub use diagnostics::{diagnose, Diagnostics};
 pub mod journal;
 mod verify;
 

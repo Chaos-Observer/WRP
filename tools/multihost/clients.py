@@ -23,8 +23,10 @@ class NativeClients:
         self.lock = Lock()
 
     def install_route(self, actor, config):
+        self.install_input(actor, f"routed-{actor}.json", config)
+
+    def install_input(self, actor, name, config):
         host = self.placements[actor]
-        name = f"routed-{actor}.json"
         data = json.dumps(config).encode()
         if host == 1:
             (self.local / name).write_bytes(data)
@@ -36,7 +38,10 @@ class NativeClients:
         if (
             type(actor) is not int
             or actor < 1
-            or (option is not None and (option not in ("--export", "--recover-file") or not journal))
+            or (
+                option is not None
+                and option not in (("--export", "--recover-file") if journal else ("--diagnose",))
+            )
         ):
             raise ValueError("unexpected client invocation")
         args = [f"routed-{actor}.json"]
@@ -44,7 +49,7 @@ class NativeClients:
             args.extend(["--journal", f"private-{actor}.sqlite"])
         if option:
             args.append(option)
-        data = json.dumps(body).encode()
+        data = b"" if option == "--diagnose" else json.dumps(body).encode()
         if host == 1:
             result = subprocess.run(
                 [str(self.binary), *args], cwd=self.local, input=data, capture_output=True, timeout=22

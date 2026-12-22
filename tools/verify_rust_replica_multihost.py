@@ -12,6 +12,7 @@ rules or service configuration are changed. Does not establish WAN acceptance.
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from contextlib import ExitStack
 import json
 import traceback
 import os
@@ -21,6 +22,7 @@ import socket
 import tempfile
 
 from multihost import cluster
+from multihost.relay import AccountRelay
 from multihost.hosts import binary_hashes, install_replicas, workshop_placement
 from multihost.inputs import ROOT, bundle, digest
 
@@ -102,6 +104,11 @@ def main():
         action="store_true",
         help="Place synthetic account-assets clients on all three devices. Requires a standalone prebuilt three-host trial.",
     )
+    parser.add_argument(
+        "--account-relay",
+        action="store_true",
+        help="Exercise direct and WRP-mediated client paths to the initial leader. Requires standalone local or distributed account-assets mode.",
+    )
     args = parser.parse_args()
     if args.local_processes:
         if args.prior_evidence or args.prebuilt_root or args.cohost_workshop_on:
@@ -134,6 +141,22 @@ def main():
         parser.error(
             "distributed clients require a standalone prebuilt three-host account-assets trial"
         )
+    forwarder = None
+    if args.account_relay:
+        if list(binaries) != ["account-assets"] or not (
+            args.local_processes or args.distributed_account_clients
+        ):
+            parser.error("private relay requires one local or distributed account-assets group")
+        forwarder = args.replica_binary.with_name("wrp-zeroconf" + suffix).resolve()
+        if not forwarder.is_file():
+            parser.error("build the sibling wrp-zeroconf executable first")
+
+    def local_hashes():
+        values = binary_hashes(binaries)
+        if forwarder:
+            values[forwarder.name] = digest(forwarder.read_bytes())
+        return values
+
     for pair in binaries.values():
         if not all(path.is_file() for path in pair):
             parser.error("build all requested binaries first")
@@ -165,7 +188,7 @@ def main():
         "remote_builds": [],
         "cleanup": [],
         "execution_mode": "prebuilt-no-remote-tests" if args.prebuilt_root else "remote-workspace",
-        "local_binaries": binary_hashes(binaries),
+        "local_binaries": local_hashes(),
     }
     if args.distributed_account_clients:
         report["distributed_account_clients"] = True
@@ -190,6 +213,11 @@ def main():
             physical_hosts=1,
             voter_hosts=[1, 1, 1],
         )
+    if forwarder:
+        report["account_relay_host"] = 1 if args.local_processes else 3
+        report["scope"] += (
+            " Additional pinned QUIC path through the private WRP datagram relay. No public reachability claim."
+        )
     remotes, processes = [], {}
     local_temp = None
     unavailable_ipv6 = None
@@ -212,6 +240,7 @@ def main():
                     args.prebuilt_root,
                     binaries,
                     account_client=args.distributed_account_clients,
+                    relay=bool(forwarder) and remote is remotes[1],
                 )
                 for remote in remotes
             ]
@@ -265,7 +294,7 @@ def main():
                 )
                 if code:
                     raise RuntimeError("remote operator binaries failed")
-        if binary_hashes(binaries) != report["local_binaries"]:
+        if local_hashes() != report["local_binaries"]:
             raise RuntimeError("local binaries changed during preparation")
         bind = "127.0.0.1" if args.local_processes else "0.0.0.0"
         if args.local_processes:
@@ -283,19 +312,22 @@ def main():
         local_temp = tempfile.TemporaryDirectory(prefix="wrp-physical-replicas-")
         for service, (replica_binary, client_binary) in binaries.items():
             print(f"Running {service} on {report['physical_hosts']} host(s)", flush=True)
-            cluster.run(
-                service,
-                replica_binary,
-                client_binary,
-                root=Path(local_temp.name),
-                addresses=addresses,
-                bind=bind,
-                remotes=remotes,
-                processes=processes,
-                report=report,
-                unavailable_ipv6_address=unavailable_ipv6_address,
-            )
-        if binary_hashes(binaries) != report["local_binaries"]:
+            with ExitStack() as stack:
+                relay = AccountRelay(stack, forwarder, addresses, remotes) if forwarder else None
+                cluster.run(
+                    service,
+                    replica_binary,
+                    client_binary,
+                    root=Path(local_temp.name),
+                    addresses=addresses,
+                    bind=bind,
+                    remotes=remotes,
+                    processes=processes,
+                    report=report,
+                    unavailable_ipv6_address=unavailable_ipv6_address,
+                    relay=relay,
+                )
+        if local_hashes() != report["local_binaries"]:
             raise RuntimeError("local binaries changed during verification")
         report["passed"] = True
     except Exception as error:

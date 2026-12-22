@@ -112,6 +112,44 @@ class NativePlacement(unittest.TestCase):
         with self.assertRaises(ValueError):
             client.invoke(7, {}, journal=True, option="--other")
 
+    def test_only_aggregate_status_fields_are_released_by_diagnostics(self):
+        from multihost.relay import inspect
+
+        client = Mock()
+        result = client.invoke.return_value
+        result.returncode = 0
+        row = {"index": 0, "family": "ipv4", "adapter": "direct", "status": "quorum_read"}
+        report = {"profile": "wrp-account-asset-paths/1", "paths": [row]}
+        result.stdout = json.dumps(report).encode()
+        self.assertEqual(inspect(client, 7), [row])
+        client.invoke.assert_called_once_with(7, None, option="--diagnose")
+        for extra in (
+            {"endpoint": "private"},
+            {"status": "unknown"},
+            {"index": 1},
+            {"adapter": "unknown"},
+        ):
+            result.stdout = json.dumps({**report, "paths": [{**row, **extra}]}).encode()
+            with self.assertRaises(RuntimeError):
+                inspect(client, 7)
+
+    def test_relay_route_retains_invited_voter_and_declares_no_credential(self):
+        from multihost.relay import AccountRelay
+
+        instance = object.__new__(AccountRelay)
+        instance.node = "trial"
+        instance.endpoint = "127.0.0.1:5000"
+        native = Mock()
+        config = {"server_address": "127.0.0.1:4242", "server_certificate": "voter-1.cert.der"}
+        instance.add_route(native, 8, config)
+        self.assertEqual(native.install_input.call_count, 2)
+        invite, route = [call.args[2] for call in native.install_input.call_args_list]
+        self.assertEqual(invite["candidates"][0]["port"], "4242")
+        self.assertEqual(route["peer"], invite["node_id"])
+        self.assertEqual(route["tunnel"]["session"], "auto")
+        self.assertNotIn("private_key", json.dumps(route))
+        self.assertEqual(config["server_certificate"], "voter-1.cert.der")
+
 
 class IndependentTrials(unittest.TestCase):
     def setUp(self):
@@ -138,6 +176,7 @@ class IndependentTrials(unittest.TestCase):
             [],
             ["--local-processes", "--prior-evidence", "unused"],
             ["--local-processes", "--distributed-account-clients"],
+            ["--local-processes", "--account-relay"],
             [
                 "--prior-evidence",
                 "unused",

@@ -7,6 +7,7 @@ import subprocess
 import time
 
 from .clients import NativeClients
+from .relay import inspect
 from .inputs import identity
 from .hosts import LocalProcess, RemoteProcess, loopback_ports, free_port, remote_port
 from . import (
@@ -54,6 +55,7 @@ def run(
     processes,
     report,
     unavailable_ipv6_address,
+    relay=None,
 ):
     local_only = report["physical_hosts"] == 1
     cohost = report["physical_hosts"] == 2
@@ -183,6 +185,8 @@ def run(
         policy_ids[i] = policy
 
         port = int(ready["client_address"].rsplit(":", 1)[1])
+        if i == 1 and relay:
+            relay.listen(port)
         for actor in actors:
             c = {
                 "actor": [principals[actor]] * 32,
@@ -244,6 +248,8 @@ def run(
                 config["alternate_bind"] = bind + ":0"
                 config["server_address"] = unavailable_ipv6_address
                 config["replica_group"]["alternates"].insert(0, primary_ipv4)
+            if relay and account_assets_case.PLACEMENTS[actor] != 1:
+                relay.add_route(native, actor, config)
             native.install_route(actor, config)
 
     def routed_request(value, actor=1, expect_unavailable=False):
@@ -337,6 +343,22 @@ def run(
         "public_ipv6_acceptance": False,
     }
 
+    if relay or distributed:
+        observations = evidence["paths"] = {}
+        for actor in (8, 7):
+            paths = inspect(native, actor)
+            observations[str(actor)] = paths
+            print("Device", actor, [(p["adapter"], p["status"]) for p in paths], flush=True)
+        for actor in (8, 7):
+            paths = observations[str(actor)]
+            check(
+                f"device-{actor}-pinned-quorum-route", any(p["status"] == "quorum_read" for p in paths)
+            )
+            if relay:
+                check(
+                    f"device-{actor}-pinned-relay-quorum-read",
+                    any(p["status"] == "quorum_read" and p["adapter"] == "tunnel" for p in paths),
+                )
     trial = Trial(
         leader=leader,
         routed_request=routed_request,

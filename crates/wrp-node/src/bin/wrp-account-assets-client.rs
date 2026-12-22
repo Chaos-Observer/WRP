@@ -4,7 +4,7 @@ use std::{io::Read, path::Path};
 use wrp_core::OperationId;
 use wrp_node::{
     clients::account_assets::{
-        execute,
+        diagnose, execute,
         journal::{execute_recorded, RecoveryFile},
         open_client,
     },
@@ -27,10 +27,17 @@ async fn main() {
 async fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && args[0] == "--help" {
-        println!("wrp-account-assets-client CONFIG.json < command.json\nProbe, Access, Control, Balance, Inventory, Submit or Lookup. One business call per run.\nwrp-account-assets-client CONFIG.json --journal PRIVATE.sqlite < command.json\nSubmit, Recover or explicit Resend. Store synthetic data only in a private directory.\nAppend --export and pass an operation ID array on stdin for a recovery file.\nAppend --recover-file and pass that file on stdin for a read-only online lookup on a currently authorized device.");
+        println!("wrp-account-assets-client CONFIG.json < command.json\nProbe, Access, Control, Balance, Inventory, Submit or Lookup.\nUse CONFIG.json --diagnose without stdin for redacted read-only path results. One business call per run.\nwrp-account-assets-client CONFIG.json --journal PRIVATE.sqlite < command.json\nSubmit, Recover or explicit Resend. Store synthetic data only in a private directory.\nAppend --export and pass an operation ID array on stdin for a recovery file.\nAppend --recover-file and pass that file on stdin for a read-only online lookup on a currently authorized device.");
         return Ok(());
     }
-    let mode=match args.as_slice() {
+    if args.len() == 2 && args[1] == "--diagnose" {
+        let client = open_client(Path::new(&args[0]))?;
+        let report = diagnose(&client).await;
+        client.close().await;
+        println!("{}", serde_json::to_string(&report?)?);
+        return Ok(());
+    }
+    let mode = match args.as_slice() {
         [_]=>Mode::Direct,
         [_,flag,path] if flag=="--journal"=>Mode::Recorded(Path::new(path)),
         [_,flag,path,option] if flag=="--journal" && option=="--export"=>Mode::Export(Path::new(path)),
