@@ -31,7 +31,9 @@ impl Session {
 pub(crate) fn read_key() -> Result<OperationId> {
     let mut key = [0; 16];
     getrandom::getrandom(&mut key).map_err(|_| "request id generation failed")?;
-    if key == [0;16] {return Err("zero read identifier".into());}
+    if key == [0; 16] {
+        return Err("zero read identifier".into());
+    }
     Ok(OperationId(key))
 }
 

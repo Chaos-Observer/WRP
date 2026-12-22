@@ -138,8 +138,10 @@ fn raw_limits_and_duplicate_fields_are_checked_before_projection() {
         MAX_OUTPUT
     )
     .is_err());
-    let page = format!(r#"{{"Inventory":{{"account":{},"revision":"1","items":[],"next":null}}}}"#,
-        serde_json::to_string(&suite.context.account).unwrap());
+    let page = format!(
+        r#"{{"Inventory":{{"account":{},"revision":"1","items":[],"next":null}}}}"#,
+        serde_json::to_string(&suite.context.account).unwrap()
+    );
     assert!(decode::<Response>(page.as_bytes(), MAX_OUTPUT).is_ok());
     let duplicate = page.replace(r#""next":null"#, r#""next":null,"next":null"#);
     assert!(decode::<Response>(duplicate.as_bytes(), MAX_OUTPUT).is_err());
