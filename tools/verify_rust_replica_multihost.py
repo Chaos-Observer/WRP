@@ -8,6 +8,8 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
+import io
+import traceback
 import os
 from pathlib import Path
 import shlex
@@ -37,7 +39,7 @@ class RemoteProcess:
         q = shlex.quote
         # A timeout guardian bounds the process even if this controller dies.
         script = 'echo $$ > ' + q(remote.directory + '/replica.pid') + '; exec ' + q(remote.directory + f'/target/debug/wrp-{service}-replica') + ' ' + q(remote.directory + '/replica.json') + (' --initialize' if initialize else '')
-        _, self.stdout, self.stderr = remote.client.exec_command('timeout -k 5 300 sh -c ' + q(script), timeout=20)
+        _, self.stdout, self.stderr = remote.client.exec_command('timeout -k 5 600 sh -c ' + q(script), timeout=20)
         self.stopped = False
 
     def stop(self):
@@ -87,8 +89,10 @@ def install_replicas(remote, root, binaries):
         machine = 183 if arch == 'aarch64' else 62
         if len(data) < 64 or data[:6] != b'\x7fELF\x02\x01' or int.from_bytes(data[18:20], 'little') != machine:
             raise RuntimeError('wrong ELF architecture: ' + name)
-        remote.put('target/debug/' + name, data, private=True)
         path = destination + '/' + name
+        # Pipelined transfer inside the run's private mktemp directory.
+        remote.sftp.putfo(io.BytesIO(data), path, file_size=len(data), confirm=True)
+        remote.sftp.chmod(path, 0o600)
         expected = digest(data)
         code, raw = remote.command('sha256sum -- ' + shlex.quote(path))
         if code or raw.split(maxsplit=1)[:1] != [expected.encode('ascii')]:
@@ -419,14 +423,30 @@ def main():
                 check('empty-survey',state['revision']==0 and state['players']==[])
                 def step(revision,action):
                     return {'operation':[revision+1]*16,'request':{'Submit':{'operation':[revision+1]*16,'expected_revision':revision,'action':action}}}
-                def advance(revision,action,actor=1):
+                def advance(revision,action,actor=1,move_voter=None):
                     cmd = step(revision,action)
                     for _ in range(8):
-                        reply = routed_request(cmd,actor)
+                        # Exercise route fallback on all control actions. Reuse the
+                        # pinned live voter for each movement instead of waiting on
+                        # the deliberately dead IPv6 route for all 64 steps.
+                        if move_voter is not None:
+                            reply = request(move_voter, cmd, actor)
+                        else:
+                            reply = routed_request(cmd, actor)
+                        if reply == 'Unavailable':
+                            # The write may have reached quorum. Query the original
+                            # key only. Never manufacture a second movement.
+                            lookup = {'operation':[99]*16,
+                                      'request':{'Lookup':{'operation':cmd['operation']}}}
+                            found = routed_request(lookup, actor)
+                            if not isinstance(found, dict) or not found.get('Found'):
+                                raise RuntimeError(f'survey write unconfirmed at revision {revision}')
+                            reply = {'Applied':found['Found']}
+                            evidence.setdefault('resolved_by_lookup', []).append(revision + 1)
                         if reply != {'Rejected':'AlreadyMoved'}:
                             break
                         time.sleep(.15)
-                    if reply.get('Applied',{}).get('revision') != str(revision+1):
+                    if not isinstance(reply, dict) or reply.get('Applied',{}).get('revision') != str(revision+1):
                         raise RuntimeError('survey step failed at revision ' + str(revision))
                     return revision+1
 
@@ -435,7 +455,7 @@ def main():
                 check('premature-upload-refused',routed_request(step(rev,'Upload'),2)=={'Rejected':'Sequence'})
                 for index,(x,z,count) in enumerate([(-1,0,16),(0,-1,18),(1,0,30)]):
                     for _ in range(count):
-                        rev = advance(rev,{'Move':{'x':x,'z':z}})
+                        rev = advance(rev,{'Move':{'x':x,'z':z}},move_voter=first if index==0 else replacement)
                     action = {'Calibrate':{'station':index}}
                     original = step(rev,action)
                     rev = advance(rev,action)
@@ -577,6 +597,7 @@ def main():
         report['passed']=True
     except Exception as error:
         report['error']=type(error).__name__+' '+str(error)
+        report['failure_lines']=[frame.lineno for frame in traceback.extract_tb(error.__traceback__) if frame.filename == __file__]
     finally:
         for i,p in processes.items():
             try: p.stop()

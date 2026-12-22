@@ -23,21 +23,21 @@ class ReplicaUpload(unittest.TestCase):
         self.remote.command.side_effect = [(0, b''), (0, expected.encode() + b'  file')]
         result = install_replicas(self.remote, self.root, ['world'])
         self.assertEqual(result['verified_sha256'], {self.binary.name: expected})
-        self.remote.put.assert_called_once_with('target/debug/' + self.binary.name, self.payload, private=True)
-        self.remote.sftp.chmod.assert_called_once_with('/test/target/debug/' + self.binary.name, 0o700)
+        self.assertEqual(self.remote.sftp.putfo.call_args.args[0].getvalue(), self.payload)
+        self.remote.sftp.chmod.assert_called_with('/test/target/debug/' + self.binary.name, 0o700)
 
     def test_rejects_wrong_architecture_before_transfer(self):
         self.remote.command.return_value = (0, b'')
         self.binary.write_bytes(self.payload[:18] + bytes([62]) + self.payload[19:])
         with self.assertRaisesRegex(RuntimeError, 'wrong ELF'):
             install_replicas(self.remote, self.root, ['world'])
-        self.remote.put.assert_not_called()
+        self.remote.sftp.putfo.assert_not_called()
 
     def test_rejects_corruption_before_execution(self):
         self.remote.command.side_effect = [(0, b''), (0, b'0' * 64 + b'  file')]
         with self.assertRaisesRegex(RuntimeError, 'upload mismatch'):
             install_replicas(self.remote, self.root, ['world'])
-        self.remote.sftp.chmod.assert_not_called()
+        self.remote.sftp.chmod.assert_called_once_with('/test/target/debug/' + self.binary.name, 0o600)
 
 
 if __name__ == '__main__':
