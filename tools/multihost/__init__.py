@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .clients import NativeClients
+
 
 @dataclass(frozen=True)
 class Trial:
@@ -22,3 +24,4 @@ class Trial:
     snapshot: Callable[[int], Any]
     evidence: dict
     policy_ids: dict[int, list[int]]
+    native: NativeClients

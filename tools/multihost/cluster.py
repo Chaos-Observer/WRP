@@ -6,11 +6,13 @@ import platform
 import subprocess
 import time
 
+from .clients import NativeClients
 from .inputs import identity
 from .hosts import LocalProcess, RemoteProcess, loopback_ports, free_port, remote_port
 from . import (
     Trial,
     account as account_case,
+    account_assets as account_assets_case,
     alpine as alpine_case,
     assets as asset_case,
     social as social_case,
@@ -25,6 +27,18 @@ SCENARIOS = {
     "asset": asset_case.run,
     "account": account_case.run,
     "workshop": workshop_case.run,
+    "account-assets": account_assets_case.run,
+}
+
+# Host protocol, replica RPC protocol, and native client diagnostic label.
+PROFILES = {
+    "world": ("helios-raft-host/1", "wrp-raft-quic-alpha/2", ""),
+    "social": ("social-raft-host/1", "wrp-social-raft-quic-alpha/1", "social "),
+    "alpine": ("alpine-raft-host/1", "wrp-alpine-raft-quic-alpha/1", "survey "),
+    "asset": ("assets-raft-host/1", "wrp-assets-raft-quic-alpha/1", "asset "),
+    "workshop": ("workshop-raft-host/1", "wrp-workshop-raft-quic-alpha/1", "workshop "),
+    "account": (account_case.PROFILE, account_case.REPLICATION, "account "),
+    "account-assets": (account_assets_case.PROFILE, account_assets_case.REPLICATION, "account assets "),
 }
 
 
@@ -45,38 +59,19 @@ def run(
     cohost = report["physical_hosts"] == 2
     records = [remote.record for remote in remotes]
     social = service == "social"
-    alpine = service == "alpine"
     asset = service == "asset"
     workshop = service == "workshop"
-    account = service == "account"
-    actors = tuple(account_case.ACTORS) if account else (1, 2, 3, 4, 5) if workshop else (1, 2)
-    principals = account_case.ACTORS if account else {n: n for n in actors}
-    quorum_error = (
-        "no enrolled asset replica provided a matching quorum read"
-        if asset
-        else "no enrolled survey replica provided a matching quorum read"
-        if alpine
-        else "no enrolled social replica provided a matching quorum read"
-        if social
-        else "no enrolled replica provided a matching quorum read"
-    )
+    controls = service in ("account", "account-assets")
+    pinned = not social and service != "world"
+    if controls:
+        principals = account_assets_case.ACTORS if service == "account-assets" else account_case.ACTORS
+    else:
+        principals = {n: n for n in range(1, 6 if workshop else 3)}
+    actors = tuple(principals)
     evidence = report.setdefault(service, {}) if service != "world" else report
     policy_ids = {}
-    profile = "wrp-social-raft-quic-alpha/1" if social else "wrp-raft-quic-alpha/2"
-
-    if alpine:
-        profile = "wrp-alpine-raft-quic-alpha/1"
-
-    if asset:
-        profile = "wrp-assets-raft-quic-alpha/1"
-
-    if workshop:
-        profile = "wrp-workshop-raft-quic-alpha/1"
-        quorum_error = "no enrolled workshop replica provided a matching quorum read"
-
-    if account:
-        profile = account_case.REPLICATION
-        quorum_error = "no enrolled account replica provided a matching quorum read"
+    host_profile, profile, label = PROFILES[service]
+    quorum_error = f"no enrolled {label}replica provided a matching quorum read"
 
     def decode(raw):
         value = json.loads(raw)
@@ -107,13 +102,18 @@ def run(
     ]
     local = root / service
     local.mkdir()
+    distributed = service == "account-assets" and report.get("distributed_account_clients", False)
+    placements = account_assets_case.PLACEMENTS if distributed else dict.fromkeys(actors, 1)
+    native = NativeClients(client_binary, local, remotes, placements)
+    key_hosts = {f"user-{actor}": host for actor, host in placements.items()}
+    key_hosts.update({f"voter-{i}": 1 if local_only else i for i in (1, 2, 3)})
     for name, (cert, key) in certs.items():
         (local / (name + ".cert.der")).write_bytes(cert)
-        if local_only or name == "voter-1" or name.startswith("user-"):
+        if key_hosts[name] == 1:
             (local / (name + ".key.der")).write_bytes(key)
         for i, remote in enumerate(remotes, 2):
             remote.put(name + ".cert.der", cert)
-            if name == f"voter-{i}":
+            if key_hosts[name] == i:
                 remote.put(name + ".key.der", key, private=True)
     configs = {}
     for i in range(1, 4):
@@ -130,16 +130,15 @@ def run(
                 {"certificate": f"user-{a}.cert.der", "actor": [principals[a]] * 32} for a in actors
             ],
         }
-        if account:
-            c["host_profile"] = account_case.PROFILE
+        if pinned:
+            c["host_profile"] = host_profile
+        if service == "account":
             c["account_genesis"] = account_case.genesis(certs)
-        if alpine:
-            c["host_profile"] = "alpine-raft-host/1"
+        if service == "account-assets":
+            c["account_assets_genesis"] = account_assets_case.genesis(certs)
         if asset:
-            c["host_profile"] = "assets-raft-host/1"
             c["asset_issuers"] = [[1] * 32]
         if workshop:
-            c["host_profile"] = "workshop-raft-host/1"
             c["workshop_genesis"] = {
                 "domain": [11] * 32,
                 "recipe_digest": [12] * 32,
@@ -195,27 +194,9 @@ def run(
                 "private_key": f"user-{actor}.key.der",
                 "server_certificate": f"voter-{i}.cert.der",
             }
-            if account:
+            if pinned:
                 c["replica_group"] = {
-                    "host_profile": account_case.PROFILE,
-                    "enrollment_policy": policy,
-                    "alternates": [],
-                }
-            if alpine:
-                c["replica_group"] = {
-                    "host_profile": "alpine-raft-host/1",
-                    "enrollment_policy": policy,
-                    "alternates": [],
-                }
-            if asset:
-                c["replica_group"] = {
-                    "host_profile": "assets-raft-host/1",
-                    "enrollment_policy": policy,
-                    "alternates": [],
-                }
-            if workshop:
-                c["replica_group"] = {
-                    "host_profile": "workshop-raft-host/1",
+                    "host_profile": host_profile,
                     "enrollment_policy": policy,
                     "alternates": [],
                 }
@@ -229,11 +210,7 @@ def run(
             stderr=subprocess.PIPE,
             timeout=15,
         )
-        if (
-            (alpine or asset or workshop or account)
-            and r.returncode == 1
-            and json.loads(r.stderr).get("error") == quorum_error
-        ):
+        if pinned and r.returncode == 1 and json.loads(r.stderr).get("error") == quorum_error:
             return "Unavailable"
         if r.returncode:
             raise RuntimeError("cross-host user request failed " + r.stderr.decode(errors="replace"))
@@ -257,16 +234,8 @@ def run(
                 "enrollment_policy": policy_ids[1],
                 "alternates": alternates,
             }
-            if account:
-                config["replica_group"]["host_profile"] = account_case.PROFILE
-            if alpine:
-                config["replica_group"]["host_profile"] = "alpine-raft-host/1"
-            if social:
-                config["replica_group"]["host_profile"] = "social-raft-host/1"
-            if asset:
-                config["replica_group"]["host_profile"] = "assets-raft-host/1"
-            if workshop:
-                config["replica_group"]["host_profile"] = "workshop-raft-host/1"
+            if service != "world":
+                config["replica_group"]["host_profile"] = host_profile
             if actor == 1:
                 primary_ipv4 = {
                     key: config[key] for key in ("server_address", "server_name", "server_certificate")
@@ -275,16 +244,10 @@ def run(
                 config["alternate_bind"] = bind + ":0"
                 config["server_address"] = unavailable_ipv6_address
                 config["replica_group"]["alternates"].insert(0, primary_ipv4)
-            (local / f"routed-{actor}.json").write_text(json.dumps(config), encoding="utf-8")
+            native.install_route(actor, config)
 
     def routed_request(value, actor=1, expect_unavailable=False):
-        result = subprocess.run(
-            [str(client_binary.resolve()), str(local / f"routed-{actor}.json")],
-            input=json.dumps(value).encode(),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=20,
-        )
+        result = native.invoke(actor, value)
         if expect_unavailable:
             error = json.loads(result.stderr)
             return (
@@ -299,7 +262,7 @@ def run(
         return decode(result.stdout)
 
     def snapshot(i):
-        if workshop or account:
+        if workshop or controls:
             return request(i, "Probe")
         if asset:
             return request(i, {"operation": [200] * 16, "request": {"Balance": {"item": "alloy"}}})
@@ -312,7 +275,7 @@ def run(
         while time.monotonic() < deadline:
             for i in list(processes):
                 value = snapshot(i)
-                if (workshop or account) and isinstance(value, dict) and "Leader" in value:
+                if (workshop or controls) and isinstance(value, dict) and "Leader" in value:
                     return i, value["Leader"]
                 if social and isinstance(value, dict) and "Found" in value:
                     return i, value
@@ -329,6 +292,8 @@ def run(
         if not value:
             raise RuntimeError("failed replication check " + name)
         report["checks"].append({"service": service, "name": name, "passed": True})
+        if len(report["checks"]) % 10 == 0:
+            print(f"Passed {len(report['checks'])} checks, latest {service}/{name}", flush=True)
 
     for i in (2, 3, 1):
         start(i, i == 1)
@@ -353,7 +318,7 @@ def run(
             "request": {"Describe": {"profile": "social-raft-host/1"}},
         }
         description = routed_request(routing_probe)["ReplicaDescription"]
-    elif account:
+    elif controls:
         description = {"actor": routed_request("Probe")["Leader"]["account"]}
     elif workshop:
         description = routed_request("Probe")["Leader"]
@@ -385,8 +350,13 @@ def run(
         snapshot=snapshot,
         evidence=evidence,
         policy_ids=policy_ids,
+        native=native,
     )
     first, replacement, restored = SCENARIOS[service](trial)
+    if service == "account-assets":
+        evidence["client_placement"] = native.summary()
+        if any(record["completed_calls"] < 1 for record in native.summary()):
+            raise RuntimeError("no successful native client invocation on an assigned host")
     evidence["initial_leader"] = first
     evidence["replacement_leader"] = replacement
     evidence["restored_leader"] = restored

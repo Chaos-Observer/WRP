@@ -57,6 +57,11 @@ def main():
         help="Exercise account recovery and device replacement together with a co-ordered survey",
     )
     parser.add_argument(
+        "--include-account-assets",
+        action="store_true",
+        help="Exercise ordered account control, inventory, and cross-device asset recovery",
+    )
+    parser.add_argument(
         "--include-workshop",
         action="store_true",
         help="Exercise shared agent grants, events and original client journal recovery",
@@ -92,6 +97,11 @@ def main():
         type=Path,
         help="Use local <arch>-unknown-linux-musl/debug voters. Skips all remote builds and workspace tests.",
     )
+    parser.add_argument(
+        "--distributed-account-clients",
+        action="store_true",
+        help="Place synthetic account-assets clients on all three devices. Requires a standalone prebuilt three-host trial.",
+    )
     args = parser.parse_args()
     if args.local_processes:
         if args.prior_evidence or args.prebuilt_root or args.cohost_workshop_on:
@@ -106,6 +116,7 @@ def main():
         ("asset", args.include_assets),
         ("account", args.include_account),
         ("workshop", args.include_workshop),
+        ("account-assets", args.include_account_assets),
     ]:
         if include and service not in binaries:
             binaries[service] = tuple(
@@ -114,6 +125,15 @@ def main():
             )
     if args.cohost_workshop_on and (set(binaries) != {"workshop"} or not args.prebuilt_root):
         parser.error("cohosting requires a standalone prebuilt workshop trial")
+    if args.distributed_account_clients and (
+        list(binaries) != ["account-assets"]
+        or not args.prebuilt_root
+        or args.cohost_workshop_on
+        or args.local_processes
+    ):
+        parser.error(
+            "distributed clients require a standalone prebuilt three-host account-assets trial"
+        )
     for pair in binaries.values():
         if not all(path.is_file() for path in pair):
             parser.error("build all requested binaries first")
@@ -147,6 +167,11 @@ def main():
         "execution_mode": "prebuilt-no-remote-tests" if args.prebuilt_root else "remote-workspace",
         "local_binaries": binary_hashes(binaries),
     }
+    if args.distributed_account_clients:
+        report["distributed_account_clients"] = True
+        report["scope"] += (
+            " Synthetic client roles and journals are placed on all three hosts. Inputs are coordinated on Windows."
+        )
     report["physical_hosts"] = 2 if args.cohost_workshop_on else 3
     report["voter_hosts"] = [1, 2, 2] if args.cohost_workshop_on else [1, 2, 3]
     if args.cohost_workshop_on:
@@ -182,7 +207,13 @@ def main():
         credentials.clear()
         if args.prebuilt_root:
             report["remote_prebuilt"] = [
-                install_replicas(remote, args.prebuilt_root, binaries) for remote in remotes
+                install_replicas(
+                    remote,
+                    args.prebuilt_root,
+                    binaries,
+                    account_client=args.distributed_account_clients,
+                )
+                for remote in remotes
             ]
         elif remotes:
             with ThreadPoolExecutor(max_workers=2) as pool:

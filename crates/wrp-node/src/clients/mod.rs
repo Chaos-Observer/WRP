@@ -1,4 +1,5 @@
 //! Native clients. Discovery can race read probes, never an effectful command.
+pub mod account_assets;
 pub mod account_client;
 pub mod asset_client;
 pub(crate) mod pinned_group;

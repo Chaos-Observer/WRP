@@ -97,6 +97,12 @@ impl AssetState {
     pub fn position(&self, item: &ItemName, actor: IdentityId) -> Position {
         self.ledger.position(item, actor)
     }
+    pub(crate) fn positions_for(
+        &self,
+        owner: IdentityId,
+    ) -> impl Iterator<Item = (&ItemName, Position)> {
+        self.ledger.positions_for(owner)
+    }
     pub fn total_supply(&self, item: &ItemName) -> Result<u64, Error> {
         self.ledger.total_supply(item).map_err(Into::into)
     }

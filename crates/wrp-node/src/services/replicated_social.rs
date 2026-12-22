@@ -5,41 +5,32 @@ use crate::social_service::{
     SocialCursor, SocialMessageView, SocialPageView, SocialReject, SocialReply, SocialRequest,
     SocialResponse, MAX_PAGE_MESSAGES, MAX_REQUEST_BYTES,
 };
-use crate::{config, Result, MAX_ENROLLED_PEERS};
+use crate::{config, runtime::group, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
-use openraft::{raft::ReadPolicy, BasicNode, Config};
-use rustls::RootCertStore;
+use openraft::{raft::ReadPolicy, BasicNode};
 use serde::Deserialize;
 use serde::Serialize;
 use std::{
-    collections::{BTreeMap, BTreeSet},
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    collections::BTreeMap,
+    net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
 };
-use tokio::{
-    sync::{OwnedSemaphorePermit, Semaphore},
-    time::timeout,
-};
+use tokio::{sync::OwnedSemaphorePermit, time::timeout};
 use wrp_core::IdentityId;
-use wrp_protocol::{Frame, MessageKind, NodeId, WorldId};
+use wrp_protocol::{Frame, MessageKind, WorldId};
 use wrp_replication::{
     application::{
         SocialApplication, SocialRequest as Proposal, SocialResponse as Decision,
         MAX_SOCIAL_REPLICA_STATE_BYTES,
     },
-    quic::{ApplicationNetwork, ApplicationNode, Peer},
-    store::ApplicationStore,
+    quic::ApplicationNetwork,
 };
-use wrp_transport_quic::{
-    certificate_id, client_endpoint, receive_request, respond, server_endpoint, PeerPins,
-};
+use wrp_transport_quic::{receive_request, respond};
 
 pub const PROFILE: &str = "social-raft-host/1";
 type Network = ApplicationNetwork<SocialApplication>;
-type Node = ApplicationNode<SocialApplication>;
-type Store = ApplicationStore<SocialApplication>;
+pub type ReplicatedHost = group::ReplicatedHost<SocialApplication>;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -54,16 +45,7 @@ pub struct SocialReplicaDescription {
     pub read_policy: String,
     pub maximum_encoded_state_bytes: usize,
 }
-pub const WORK_TIMEOUT: Duration = Duration::from_secs(3);
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Member {
-    pub id: u64,
-    pub certificate: PathBuf,
-    pub address: SocketAddr,
-    pub server_name: String,
-}
+pub use group::{Member, WORK_TIMEOUT};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HostConfig {
@@ -90,139 +72,31 @@ pub struct Running {
 /// Validate all enrollment and TLS configuration before opening durable state.
 pub async fn open(path: &Path) -> Result<Running> {
     let c: HostConfig = config::read_config(path)?;
-    if c.members.len() < 3
-        || c.members.len() > 64
-        || c.clients.is_empty()
-        || c.clients.len() > MAX_ENROLLED_PEERS
-    {
-        return Err("replicated enrollment count outside alpha budget".into());
-    }
-    let base = config::base(path);
-    let certificate = config::certificate(base, &c.certificate)?;
-    let node_id = certificate_id(&certificate);
-    let mut replica_roots = RootCertStore::empty();
-    let mut peers = Vec::new();
-    let mut ids = BTreeSet::new();
-    let mut certificates = BTreeSet::new();
-    let mut addresses = BTreeSet::new();
-    for m in c.members {
-        let cert = config::certificate(base, &m.certificate)?;
-        let pin = certificate_id(&cert);
-        if m.id == 0
-            || !ids.insert(m.id)
-            || !certificates.insert(pin)
-            || !addresses.insert(m.address)
-            || m.address.port() == 0
-            || m.address.ip().is_unspecified()
-            || m.address.ip().is_multicast()
-            || m.server_name.is_empty()
-            || m.server_name.len() > 253
-        {
-            return Err("invalid or duplicate replica enrollment".into());
-        }
-        replica_roots.add(cert)?;
-        peers.push(Peer {
-            id: m.id,
-            certificate: pin,
-            address: m.address,
-            server_name: m.server_name,
-        });
-    }
-    if !peers
-        .iter()
-        .any(|p| p.id == c.member && p.certificate == node_id)
-    {
-        return Err("local member certificate is not its enrolled identity".into());
-    }
-    let mut client_roots = RootCertStore::empty();
-    let mut clients = BTreeMap::new();
-    for p in c.clients {
-        let cert = config::certificate(base, &p.certificate)?;
-        let pin = certificate_id(&cert);
-        if certificates.contains(&pin) || clients.insert(pin, p.actor).is_some() {
-            return Err("client and voter certificates must have disjoint enrollments".into());
-        }
-        client_roots.add(cert)?;
-    }
-    let replica_endpoint = server_endpoint(
-        c.replica_bind,
-        vec![certificate.clone()],
-        config::private_key(base, &c.private_key)?,
-        replica_roots.clone(),
-    )?;
-    let outbound_bind = SocketAddr::new(
-        if c.replica_bind.is_ipv6() {
-            IpAddr::V6(Ipv6Addr::UNSPECIFIED)
-        } else {
-            IpAddr::V4(Ipv4Addr::UNSPECIFIED)
-        },
-        0,
-    );
-    let outbound = client_endpoint(
-        outbound_bind,
-        vec![certificate.clone()],
-        config::private_key(base, &c.private_key)?,
-        replica_roots,
-    )?;
-    let client_endpoint = server_endpoint(
-        c.client_bind,
-        vec![certificate],
-        config::private_key(base, &c.private_key)?,
-        client_roots,
-    )?;
-    let outgoing = Network::new(c.member, c.domain.0, outbound, peers.clone())?
-        .with_application_policy(PROFILE, &clients)?;
-    let replica_network = Network::new(c.member, c.domain.0, replica_endpoint.clone(), peers)?
-        .with_application_policy(PROFILE, &clients)?;
-    let raft_config = Arc::new(
-        Config {
-            heartbeat_interval: 200,
-            election_timeout_min: 1500,
-            election_timeout_max: 2500,
-            max_payload_entries: 32,
-            snapshot_policy: openraft::SnapshotPolicy::LogsSinceLast(100),
-            max_in_snapshot_log_to_keep: 20,
-            purge_batch_size: 10,
-            replication_lag_threshold: 50,
-            enable_pre_vote: Some(true),
-            ..Default::default()
-        }
-        .validate()?,
-    );
-    let store = Store::open(base.join(c.database))?;
-    let raft = outgoing.start(raft_config, store.clone()).await?;
-    let host = Arc::new(ReplicatedHost {
-        enrollment_policy: replica_network.policy_id(),
-        domain: c.domain,
-        node_id,
-        pins: PeerPins::new(clients.keys().copied())?,
-        clients,
-        raft,
-        store,
-        admission: Arc::new(Semaphore::new(8)),
-    });
-    Ok(Running {
-        replica_endpoint,
-        client_endpoint,
-        replica_network,
-        host,
-        members: ids
-            .into_iter()
-            .map(|id| (id, BasicNode::default()))
-            .collect(),
+    let common = group::HostConfig {
+        host_profile: Some(PROFILE.into()),
         member: c.member,
+        world: c.domain,
+        replica_bind: c.replica_bind,
+        client_bind: c.client_bind,
+        database: c.database,
+        certificate: c.certificate,
+        private_key: c.private_key,
+        members: c.members,
+        clients: c.clients,
+        asset_issuers: None,
+        account_genesis: None,
+        workshop_genesis: None,
+        account_assets_genesis: None,
+    };
+    let group = group::open_config::<SocialApplication>(path, common, PROFILE).await?;
+    Ok(Running {
+        replica_endpoint: group.replica_endpoint,
+        client_endpoint: group.client_endpoint,
+        replica_network: group.replica_network,
+        host: group.host,
+        members: group.members,
+        member: group.member,
     })
-}
-
-pub struct ReplicatedHost {
-    enrollment_policy: [u8; 32],
-    domain: WorldId,
-    node_id: NodeId,
-    clients: BTreeMap<NodeId, IdentityId>,
-    pins: PeerPins,
-    pub raft: Node,
-    store: Store,
-    admission: Arc<Semaphore>,
 }
 
 impl ReplicatedHost {
@@ -263,7 +137,7 @@ impl ReplicatedHost {
         frame: &Frame,
         _permit: OwnedSemaphorePermit,
     ) -> SocialReply {
-        if frame.header.world != self.domain {
+        if frame.header.world != self.world {
             return SocialReply::Rejected(SocialReject::WrongDomain);
         }
         if frame.header.kind != MessageKind::Intent {
@@ -282,7 +156,7 @@ impl ReplicatedHost {
         match request {
             SocialRequest::Describe { .. } => {
                 SocialReply::ReplicaDescription(SocialReplicaDescription {
-                    domain: self.domain,
+                    domain: self.world,
                     actor,
                     host_profile: PROFILE.into(),
                     enrollment_policy: self.enrollment_policy,
@@ -384,7 +258,12 @@ impl ReplicatedHost {
 #[cfg(test)]
 mod envelope_tests {
     use super::*;
-    use openraft::async_runtime::WatchReceiver;
+    use openraft::{async_runtime::WatchReceiver, Config};
+    use tokio::sync::Semaphore;
+    use wrp_protocol::NodeId;
+    use wrp_replication::{quic::Peer, store::ApplicationStore};
+    use wrp_transport_quic::PeerPins;
+    type Store = ApplicationStore<SocialApplication>;
     use wrp_core::OperationId;
 
     #[tokio::test]
@@ -429,7 +308,8 @@ mod envelope_tests {
             .unwrap();
         let host = ReplicatedHost {
             enrollment_policy: network.policy_id(),
-            domain,
+            world: domain,
+            genesis: group::Genesis::None,
             node_id: voter,
             clients: BTreeMap::from([(client, actor)]),
             pins: PeerPins::new([client]).unwrap(),

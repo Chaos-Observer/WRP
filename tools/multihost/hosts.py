@@ -93,8 +93,8 @@ def binary_hashes(binaries):
     return {path.name: digest(path.read_bytes()) for pair in binaries.values() for path in pair}
 
 
-def install_replicas(remote, root, binaries):
-    """Install only selected Linux voters in the existing per-run private directory."""
+def install_replicas(remote, root, binaries, *, account_client=False):
+    """Install only selected Linux trial binaries in the existing per-run private directory."""
     arch = remote.record["architecture"]
     if arch not in ("aarch64", "x86_64"):
         raise RuntimeError("unsupported remote architecture")
@@ -105,8 +105,12 @@ def install_replicas(remote, root, binaries):
     if code:
         raise RuntimeError("cannot create remote binary directory")
     hashes = {}
-    for service in binaries:
-        name = f"wrp-{service}-replica"
+    names = [f"wrp-{service}-replica" for service in binaries]
+    if account_client:
+        if names != ["wrp-account-assets-replica"]:
+            raise ValueError("client placement requires one isolated account assets group")
+        names.append("wrp-account-assets-client")
+    for name in names:
         data = (source / name).read_bytes()
         machine = 183 if arch == "aarch64" else 62
         if (

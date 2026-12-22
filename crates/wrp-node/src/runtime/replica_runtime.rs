@@ -17,6 +17,15 @@ pub trait Bootstrapped: Application {
         connection: &quinn::Connection,
     ) -> impl Future<Output = Result<()>> + Send;
 }
+impl Bootstrapped for wrp_replication::account_assets::AccountAssets {
+    const HOST_PROFILE: &'static str = crate::services::account_assets::PROFILE;
+    async fn bootstrap(host: &ReplicatedHost<Self>) -> Result<()> {
+        host.initialize_account_assets().await
+    }
+    async fn serve_once(host: &ReplicatedHost<Self>, connection: &quinn::Connection) -> Result<()> {
+        host.serve_once(connection).await
+    }
+}
 impl Bootstrapped for AccountRegion {
     const HOST_PROFILE: &'static str = crate::account_region::PROFILE;
     async fn bootstrap(host: &ReplicatedHost<Self>) -> Result<()> {

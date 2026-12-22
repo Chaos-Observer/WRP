@@ -140,7 +140,7 @@ pub async fn execute(client: &Client, operation: OperationId, body: &Request) ->
     .map_err(|_| "asset request timed out")?
 }
 
-fn decision_matches(
+pub(super) fn decision_matches(
     decision: &DecisionView,
     operation: OperationId,
     expected_revision: &str,

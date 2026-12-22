@@ -1,5 +1,5 @@
 use super::*;
-use wrp_core::account::RecoveryProposal;
+use wrp_core::account::{AccountCommand, RecoveryProposal};
 fn op(n: u8) -> OperationId {
     OperationId([n; 16])
 }

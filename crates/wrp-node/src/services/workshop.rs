@@ -157,16 +157,13 @@ impl ReplicatedHost<WorkshopApplication> {
     fn opened(&self, state: &Workshop) -> Result<bool> {
         match state.history().first() {
             None => Ok(false),
-            Some(Entry::Open(g)) if Some(g) == self.workshop_genesis.as_ref() => Ok(true),
+            Some(Entry::Open(g)) if Some(g) == self.genesis.workshop() => Ok(true),
             _ => Err("workshop genesis mismatch".into()),
         }
     }
 
     pub async fn initialize_workshop(&self) -> Result<()> {
-        let genesis = self
-            .workshop_genesis
-            .as_ref()
-            .ok_or("missing workshop genesis")?;
+        let genesis = self.genesis.workshop().ok_or("missing workshop genesis")?;
         loop {
             if self.opened(&self.store.local_state().await?)? {
                 return Ok(());

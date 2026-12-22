@@ -124,13 +124,13 @@ impl Genesis {
 
 impl ReplicatedHost<AccountRegion> {
     pub fn has_account_genesis(&self) -> bool {
-        self.genesis.is_some()
+        self.genesis.accounts().is_some()
     }
 
     /// A new leader resumes only an exact prefix. Rejection after a timeout
     /// may mean the original proposal won, so inspect durable state again.
     pub async fn initialize_accounts(&self) -> Result<()> {
-        let entries = self.genesis.as_ref().ok_or("missing account genesis")?;
+        let entries = self.genesis.accounts().ok_or("missing account genesis")?;
         loop {
             let n = self
                 .store
@@ -169,7 +169,7 @@ impl ReplicatedHost<AccountRegion> {
         if input.profile != PROFILE || input.enrollment_policy != self.enrollment_policy {
             return Ok(Response::Invalid);
         }
-        if let Some(genesis) = &self.genesis {
+        if let Some(genesis) = self.genesis.accounts() {
             if self.store.local_state().await?.genesis_progress(genesis) != Some(genesis.len()) {
                 return Ok(Response::Unavailable);
             }

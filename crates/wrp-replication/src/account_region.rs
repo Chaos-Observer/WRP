@@ -1,19 +1,15 @@
 //! Co-located account control and survey admission for trusted static voters.
 //! Peers and clock samples come only from a trusted host, never from client JSON.
-use crate::{application::Application, invalid};
+use crate::{application::Application, invalid, registry::Directory};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, io};
+use std::io;
 use wrp_core::{
-    account::{
-        AccountCommand, AccountId, AccountIntent, AccountState, DeviceId, DeviceStatus,
-        RecoveryPolicy,
-    },
+    account::{AccountId, AccountIntent, DeviceId, RecoveryPolicy},
     IdentityId, OperationId,
 };
 use wrp_protocol::{NodeId, WorldId};
 use wrp_world::pelagos::{Action, Decision, Intent, Survey};
 
-const MAX_ACCOUNTS: usize = 16;
 const MAX_EVENTS: usize = 128;
 const MAX_EVENT_BYTES: usize = 2048;
 const MAX_STATE_BYTES: usize = MAX_EVENTS * MAX_EVENT_BYTES + 128;
@@ -78,7 +74,7 @@ pub enum Reply {
 pub struct State {
     log: Vec<Entry>,
     region: Option<(WorldId, Survey)>,
-    accounts: BTreeMap<AccountId, AccountState>,
+    accounts: Directory,
     last_accepted_unix: u64,
 }
 impl State {
@@ -89,21 +85,6 @@ impl State {
     pub fn genesis_progress(&self, entries: &[Entry]) -> Option<usize> {
         let matched = self.log.len().min(entries.len());
         (self.log[..matched] == entries[..matched]).then_some(matched)
-    }
-
-    fn latest_enrollment(&self, id: AccountId, target: DeviceId) -> Option<OperationId> {
-        self.log.iter().rev().find_map(|entry| {
-            let Entry::Control {
-                account, intent, ..
-            } = entry
-            else {
-                return None;
-            };
-            let AccountCommand::AddDevice { device, .. } = intent.command else {
-                return None;
-            };
-            (*account == id && device == target).then_some(intent.operation)
-        })
     }
 
     /// Identify an active survey device without exposing the account directory.
@@ -117,27 +98,10 @@ impl State {
         if now == 0 || now < self.last_accepted_unix {
             return None;
         }
-        let a = self.accounts.get(&account)?;
-        let mut active = a.devices.keys().copied().filter(|device| {
-            a.authorize_device(*device, peer.0, a.control_epoch, CAPABILITY, now)
-                .is_ok()
-        });
-        let device = active.next()?;
-        if active.next().is_some() {
-            return None;
-        }
-        Some((
-            device,
-            a.control_epoch,
-            self.latest_enrollment(account, device)?,
-        ))
+        self.accounts.access(account, peer, now, CAPABILITY)
     }
     fn active_devices(&self) -> usize {
-        self.accounts
-            .values()
-            .flat_map(|a| a.devices.values())
-            .filter(|d| d.status == DeviceStatus::Active)
-            .count()
+        self.accounts.active_devices()
     }
     fn transition(&mut self, entry: &Entry) -> Reply {
         match entry {
@@ -154,67 +118,35 @@ impl State {
                 recovery,
             } => {
                 if self.region.is_none()
-                    || self.accounts.contains_key(account)
-                    || self.accounts.len() >= MAX_ACCOUNTS
+                    || self
+                        .accounts
+                        .register(*account, *controller, recovery.clone())
+                        .is_none()
                 {
                     return Reply::Denied;
                 }
-                let Ok(a) = AccountState::new(
-                    *account,
-                    [IdentityId(controller.0)].into(),
-                    recovery.clone(),
-                ) else {
-                    return Reply::Denied;
-                };
-                self.accounts.insert(*account, a);
                 Reply::Ready
             }
             Entry::Control {
                 account,
                 peer,
                 intent,
-            } => {
-                let Some(a) = self.accounts.get_mut(account) else {
-                    return Reply::Denied;
-                };
-                if intent.operation.0 == [0; 16] || peer.0 == [0; 32] {
-                    return Reply::Denied;
-                }
-                // An approval names the proposal. Do not reassign its identifier
-                // to a different recovery after cancellation.
-                if let AccountCommand::ProposeRecovery { proposal } = &intent.command {
-                    if self.log.iter().any(|old| {
-                        let Entry::Control {
-                            account: id,
-                            intent: prior,
-                            ..
-                        } = old
-                        else {
-                            return false;
-                        };
-                        let AccountCommand::ProposeRecovery { proposal: p } = &prior.command else {
-                            return false;
-                        };
-                        id == account && prior != intent && p.proposal == proposal.proposal
-                    }) {
-                        return Reply::Denied;
-                    }
-                }
-                a.apply(IdentityId(peer.0), intent.clone())
-                    .map(Reply::Controlled)
-                    .unwrap_or(Reply::Denied)
-            }
+            } => self
+                .accounts
+                .control(*account, *peer, intent)
+                .map(Reply::Controlled)
+                .unwrap_or(Reply::Denied),
             Entry::Submit {
                 world,
                 peer,
                 now_unix,
                 change: c,
             } => {
-                let latest = self.latest_enrollment(c.account, c.device);
+                let latest = self.accounts.enrollment(c.account, c.device);
                 let Some((domain, survey)) = self.region.as_mut() else {
                     return Reply::Denied;
                 };
-                let Some(a) = self.accounts.get(&c.account) else {
+                let Some(a) = self.accounts.account(c.account) else {
                     return Reply::Denied;
                 };
                 if domain != world

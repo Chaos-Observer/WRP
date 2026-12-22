@@ -159,6 +159,16 @@ impl WorldState {
             .unwrap_or_default()
     }
 
+    /// Stable item order for an owner's nonempty positions. Authentication,
+    /// read barriers and page budgets belong to the calling application.
+    pub fn positions_for(&self, owner: IdentityId) -> impl Iterator<Item = (&ItemName, Position)> {
+        self.positions
+            .iter()
+            .filter_map(move |((item, actor), balance)| {
+                (*actor == owner && *balance != Position::default()).then_some((item, *balance))
+            })
+    }
+
     pub fn total_supply(&self, item: &ItemName) -> Result<u64, ApplyError> {
         self.positions
             .iter()

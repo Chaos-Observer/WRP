@@ -72,6 +72,46 @@ class ReplicaUpload(unittest.TestCase):
             install_replicas(self.remote, self.root, ["world"])
         self.remote.sftp.chmod.assert_called_once_with("/test/target/debug/" + self.binary.name, 0o600)
 
+    def test_account_client_is_opt_in_and_verified_separately(self):
+        names = ["wrp-account-assets-replica", "wrp-account-assets-client"]
+        for n in names:
+            (self.binary.parent / n).write_bytes(self.payload)
+        expected = digest(self.payload)
+        self.remote.command.side_effect = [(0, b""), (0, expected.encode()), (0, expected.encode())]
+        result = install_replicas(self.remote, self.root, ["account-assets"], account_client=True)
+        self.assertEqual(result["verified_sha256"], dict.fromkeys(names, expected))
+        self.assertEqual(self.remote.sftp.putfo.call_count, 2)
+
+
+class NativePlacement(unittest.TestCase):
+    def test_distributed_client_uses_only_assigned_host_and_passes_data_as_stdin(self):
+        from multihost.clients import NativeClients
+        from multihost.account_assets import ACTORS, PLACEMENTS
+
+        self.assertEqual(set(ACTORS), set(PLACEMENTS))
+        self.assertEqual([PLACEMENTS[n] for n in (1, 8, 7)], [1, 2, 3])
+        arm, linux = Mock(), Mock(directory="/test")
+        stdin, stdout, stderr = Mock(), Mock(), Mock()
+        stdout.channel.recv_exit_status.return_value = 0
+        stdout.read.return_value = b'{"ok":true}'
+        stderr.read.return_value = b""
+        linux.client.exec_command.return_value = (stdin, stdout, stderr)
+        client = NativeClients(Path("test"), Path("."), [arm, linux], PLACEMENTS)
+        client.install_route(7, {"pin": True})
+        linux.put.assert_called_once_with("routed-7.json", b'{"pin": true}', private=True)
+        result = client.invoke(7, {"private": "not-in-shell"}, journal=True, option="--recover-file")
+        self.assertEqual(json.loads(result.stdout), {"ok": True})
+        stdin.write.assert_called_once_with(b'{"private": "not-in-shell"}')
+        command = linux.client.exec_command.call_args.args[0]
+        self.assertNotIn("not-in-shell", command)
+        self.assertIn("private-7.sqlite --recover-file", command)
+        self.assertEqual(client.summary()[2]["completed_calls"], 1)
+        arm.client.exec_command.assert_not_called()
+        with self.assertRaises(ValueError):
+            client.invoke(7, {}, option="--export")
+        with self.assertRaises(ValueError):
+            client.invoke(7, {}, journal=True, option="--other")
+
 
 class IndependentTrials(unittest.TestCase):
     def setUp(self):
@@ -79,7 +119,7 @@ class IndependentTrials(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         self.out = self.root / "artifacts/run"
-        self.services = ("world", "social", "alpine", "asset", "account", "workshop")
+        self.services = ("world", "social", "alpine", "asset", "account", "workshop", "account-assets")
         for service in self.services:
             for role in ("replica", "client"):
                 (self.root / f"wrp-{service}-{role}").write_bytes((service + role).encode())
@@ -97,6 +137,14 @@ class IndependentTrials(unittest.TestCase):
         for flags in (
             [],
             ["--local-processes", "--prior-evidence", "unused"],
+            ["--local-processes", "--distributed-account-clients"],
+            [
+                "--prior-evidence",
+                "unused",
+                "--distributed-account-clients",
+                "--prebuilt-root",
+                "unused",
+            ],
             ["--local-processes", "--prebuilt-root", "unused"],
             ["--local-processes", "--cohost-workshop-on", "x86_64"],
             [
@@ -126,6 +174,7 @@ class IndependentTrials(unittest.TestCase):
             "--include-assets",
             "--include-account",
             "--include-workshop",
+            "--include-account-assets",
         ]
         observed = []
 
@@ -195,7 +244,10 @@ class IndependentTrials(unittest.TestCase):
             },
         )
         for name in self.services:
-            self.assertIn("tools/multihost/" + ("assets" if name == "asset" else name) + ".py", scripts)
+            self.assertIn(
+                "tools/multihost/" + ("assets" if name == "asset" else name.replace("-", "_")) + ".py",
+                scripts,
+            )
 
     def test_error_location_excludes_private_context_and_host_paths(self):
         try:
