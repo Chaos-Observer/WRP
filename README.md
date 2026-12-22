@@ -37,7 +37,7 @@ alpha.2 允许两台设备分别计算和存储同一份 Pelagos 调查结果，
 
 ## 三台物理设备上的多数派复制
 
-[账户与资产联合服务](docs/project/architecture/account-assets.md)另有[独立的 74 项对照](docs/project/architecture/account-assets-comparison-20261222.json)，对应[源码 d238ea1](https://github.com/Chaos-Observer/WRP/commit/d238ea1507c112425ac69e90241a24603049d8a3)。本机回环和三机私网各通过一轮。三台机器同时各运行一个副本，原生客户端也分布在三台机器上。两台设备竞争同一余额版本，只有一个操作成功。两名守护者恢复账户后，旧设备被拒绝，新设备能查询原有余额并复核旧操作。全部副本重启后再次核对了供应量。
+[账户与资产联合服务](docs/project/architecture/account-assets.md)另有[独立的 74 项对照](docs/project/architecture/account-assets-comparison-20261222-v4.json)，对应[源码 d238ea1](https://github.com/Chaos-Observer/WRP/commit/d238ea1507c112425ac69e90241a24603049d8a3)。本机回环和三机私网各通过一轮。三台机器同时各运行一个副本，原生客户端也分布在三台机器上。两台设备竞争同一余额版本，只有一个操作成功。两名守护者恢复账户后，旧设备被拒绝，新设备能查询原有余额并复核旧操作。全部副本重启后再次核对了供应量。
 
 两台 Linux 客户端对 Windows 初始主节点的只读直连探测均在握手时超时。通过同一主节点证书绑定的 WRP 私网中继路径，两者都取得多数读。这组诊断只记录探测结果，无法还原每次写入的实际路径。试验使用预先登记的合成身份和一台控制机。
 

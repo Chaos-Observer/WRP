@@ -1,0 +1,381 @@
+{
+  "schema": "wrp-account-asset-comparison/1",
+  "passed": true,
+  "scope": {
+    "groups": "one static CFT account-assets domain, three voters",
+    "clients": "native CLIs, Windows controller, synthetic keys, per-device journals",
+    "transport": "QUIC with mutual TLS and fixed certificate pins",
+    "preferred_ipv6": "held local IPv6 UDP socket with no QUIC service",
+    "prior_ssh_pins": "matched previously recorded keys without independent first-use verification",
+    "remote_workspace_tests": false,
+    "power_loss": false,
+    "public_ipv6": false,
+    "independent_operators": false,
+    "release_acceptance": false,
+    "relay": "private WRP datagram tunnel to voter 1 user port, same end-to-end pin, separate read probes",
+    "path_limit": "diagnostics show observed probe paths, not which connection won each later business race",
+    "device_administration": "single test controller creates all temporary credentials",
+    "acknowledgment_loss": "discarded CLI stdout after a completed reservation"
+  },
+  "source": {
+    "revision": "67f0e6b9e9104b398e9c286d9e2b4c5fbe1bbcb3",
+    "files": 249,
+    "git_inventory_sha256": "c708619c2713377af05fb9f6c09550acd1b33011cd11f5489ea17fcecf78589f",
+    "tested_inventory_sha256": "25223eea58b035571a5a5dcc960f62a61620e929afd9111241923dd2bbccd1be",
+    "crlf_checkout": [
+      "Cargo.toml",
+      "crates/wrp-node/src/bin/wrp-alpine-client.rs",
+      "crates/wrp-node/src/bin/wrp-alpine-companion.rs",
+      "crates/wrp-node/src/bin/wrp-browser-companion.rs",
+      "crates/wrp-node/src/bin/wrp-social-client.rs",
+      "crates/wrp-node/src/bin/wrp-social-companion.rs",
+      "crates/wrp-node/src/bin/wrp-social-host.rs",
+      "crates/wrp-node/src/bin/wrp-social-replica.rs",
+      "crates/wrp-node/src/bin/wrp-world-client.rs",
+      "crates/wrp-node/src/bin/wrp-world-host.rs",
+      "crates/wrp-node/src/clients/world_client.rs",
+      "crates/wrp-node/src/connection/stun.rs",
+      "crates/wrp-node/src/connection/turn_relay.rs",
+      "crates/wrp-node/tests/cli.rs",
+      "crates/wrp-node/tests/zero_config_e2e.rs",
+      "crates/wrp-protocol/examples/zero_config_vector.rs",
+      "crates/wrp-protocol/src/lib.rs",
+      "crates/wrp-replication/Cargo.toml",
+      "crates/wrp-replication/src/cluster_tests.rs",
+      "crates/wrp-social-store/Cargo.toml",
+      "crates/wrp-social-store/src/tests.rs",
+      "crates/wrp-social/Cargo.toml",
+      "crates/wrp-social/src/checkpoint.rs",
+      "crates/wrp-social/src/lib.rs",
+      "crates/wrp-store/Cargo.toml",
+      "crates/wrp-transport-quic/Cargo.toml",
+      "crates/wrp-world-store/Cargo.toml",
+      "crates/wrp-world-store/src/bin/wrp-world-local.rs",
+      "crates/wrp-world/Cargo.toml",
+      "crates/wrp-world/src/alpine.rs",
+      "specs/alpine-station/README.md",
+      "specs/alpine-station/request.schema.json",
+      "specs/alpine-station/vectors.json",
+      "specs/assets/proposal.schema.json",
+      "specs/assets/vectors.json",
+      "specs/connectivity/zero-config-v1-vectors.json",
+      "specs/content/pelagos-v1.json",
+      "specs/transfers/receipt-v1-vectors.json",
+      "specs/v0.6/agent-budget-1.json",
+      "specs/v0.6/chunks-1.json",
+      "specs/v0.6/control-capacity-1.json",
+      "specs/v0.6/core-command-1.json",
+      "specs/v0.6/craft-exchange-1.json",
+      "specs/v0.6/craft-session-1.json",
+      "specs/v0.6/custody-1.json",
+      "specs/v0.6/device-session-1.json",
+      "specs/v0.6/escrow-1.json",
+      "specs/v0.6/handshake-1.json",
+      "specs/v0.6/identity-1.json",
+      "specs/v0.6/identity-checkpoint-1.json",
+      "specs/v0.6/orbit-grid-1.json",
+      "specs/v0.6/ordered-1.json",
+      "specs/v0.6/segments-1.json",
+      "specs/v0.6/witness-1.json"
+    ]
+  },
+  "archive_sha256": "e163fb09391a9ecfd1aa9755fd3144ac83a8fbf03d5e859ac926e7f6ae9437bc",
+  "profiles": {
+    "account-assets": "wrp-account-assets-raft-quic-alpha/1"
+  },
+  "local_binaries": {
+    "wrp-account-assets-replica.exe": "eb91100c7a2198fa9b9df37236095f8a2738039560a13fee98c4684cf3046321",
+    "wrp-account-assets-client.exe": "99e51c0ee282cdc04715487c3da3eea58ce7e9ed9956131baa30cf54af00a03b",
+    "wrp-zeroconf.exe": "cd9a130d95bc37f101ed38b3a8f3e64714f029a04f3c0be0d249b56bfd805a4a"
+  },
+  "verified_remote_binaries": {
+    "aarch64-unknown-linux-musl": {
+      "wrp-account-assets-replica": "16466fab2ccce605bb5464605939e592b91098cf9be43df9f5452c215bb3ecc8",
+      "wrp-account-assets-client": "731513e8583b5a51303acc7082ab69e288e260042145b48d0259088e3dff9fc8"
+    },
+    "x86_64-unknown-linux-musl": {
+      "wrp-account-assets-replica": "04c3405b786c3308f7b225f83770fa214e4ca34ea73ba4a0bcfc26beafe0e7c1",
+      "wrp-account-assets-client": "f34984bdff4d81a337e45ff7a5b14488cc85ca2be2c32465c79fc4b93591fb86",
+      "wrp-zeroconf": "a2715c3045a072f2f555978ecb4145ae7471ce351e8fe29940c9e0542a7ad10b"
+    }
+  },
+  "trials": {
+    "local": {
+      "report_sha256": "181bac0805fcc73b6d9dc524c7eef38f451078962b51188c86a45712876fe572",
+      "started_utc": "2026-12-22T12:08:24.827195+00:00",
+      "finished_utc": "2026-12-22T12:11:27.874168+00:00",
+      "execution_mode": "local-processes",
+      "voter_hosts": [
+        1,
+        1,
+        1
+      ],
+      "temporary_directories_removed": 1,
+      "network": "loopback IPv4",
+      "checks_passed": 74,
+      "leaders": {
+        "account-assets": [
+          1,
+          3,
+          3
+        ]
+      },
+      "client_placement": [
+        {
+          "host": 1,
+          "synthetic_devices": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "completed_calls": 69
+        }
+      ],
+      "relay_host": 1,
+      "paths": {
+        "8": [
+          {
+            "index": 0,
+            "family": "ipv4",
+            "adapter": "direct",
+            "status": "quorum_read"
+          },
+          {
+            "index": 1,
+            "family": "ipv4",
+            "adapter": "tunnel",
+            "status": "quorum_read"
+          },
+          {
+            "index": 2,
+            "family": "ipv4",
+            "adapter": "direct",
+            "status": "unavailable"
+          },
+          {
+            "index": 3,
+            "family": "ipv4",
+            "adapter": "direct",
+            "status": "unavailable"
+          }
+        ],
+        "7": [
+          {
+            "index": 0,
+            "family": "ipv4",
+            "adapter": "direct",
+            "status": "quorum_read"
+          },
+          {
+            "index": 1,
+            "family": "ipv4",
+            "adapter": "tunnel",
+            "status": "quorum_read"
+          },
+          {
+            "index": 2,
+            "family": "ipv4",
+            "adapter": "direct",
+            "status": "unavailable"
+          },
+          {
+            "index": 3,
+            "family": "ipv4",
+            "adapter": "direct",
+            "status": "unavailable"
+          }
+        ]
+      }
+    },
+    "physical": {
+      "report_sha256": "786bd0af9fb4220c91148479469d3635ff557c531a93bb06ae33cb118e8e8997",
+      "started_utc": "2026-12-22T12:14:24.303243+00:00",
+      "finished_utc": "2026-12-22T12:19:18.791345+00:00",
+      "execution_mode": "prebuilt-no-remote-tests",
+      "voter_hosts": [
+        1,
+        2,
+        3
+      ],
+      "temporary_directories_removed": 3,
+      "network": "private IPv4",
+      "checks_passed": 74,
+      "leaders": {
+        "account-assets": [
+          1,
+          3,
+          3
+        ]
+      },
+      "client_placement": [
+        {
+          "host": 1,
+          "synthetic_devices": [
+            1,
+            3,
+            5
+          ],
+          "completed_calls": 28
+        },
+        {
+          "host": 2,
+          "synthetic_devices": [
+            2,
+            4,
+            6,
+            8
+          ],
+          "completed_calls": 20
+        },
+        {
+          "host": 3,
+          "synthetic_devices": [
+            7,
+            9
+          ],
+          "completed_calls": 21
+        }
+      ],
+      "relay_host": 3,
+      "paths": {
+        "8": [
+          {
+            "index": 0,
+            "family": "ipv4",
+            "adapter": "direct",
+            "status": "handshake_timeout"
+          },
+          {
+            "index": 1,
+            "family": "ipv4",
+            "adapter": "tunnel",
+            "status": "quorum_read"
+          },
+          {
+            "index": 2,
+            "family": "ipv4",
+            "adapter": "direct",
+            "status": "unavailable"
+          },
+          {
+            "index": 3,
+            "family": "ipv4",
+            "adapter": "direct",
+            "status": "unavailable"
+          }
+        ],
+        "7": [
+          {
+            "index": 0,
+            "family": "ipv4",
+            "adapter": "direct",
+            "status": "handshake_timeout"
+          },
+          {
+            "index": 1,
+            "family": "ipv4",
+            "adapter": "tunnel",
+            "status": "quorum_read"
+          },
+          {
+            "index": 2,
+            "family": "ipv4",
+            "adapter": "direct",
+            "status": "unavailable"
+          },
+          {
+            "index": 3,
+            "family": "ipv4",
+            "adapter": "direct",
+            "status": "unavailable"
+          }
+        ]
+      }
+    }
+  },
+  "checks": {
+    "account-assets": [
+      "physical-voters-share-static-authorization-policy",
+      "ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route",
+      "device-8-pinned-quorum-route",
+      "device-8-pinned-relay-quorum-read",
+      "device-7-pinned-quorum-route",
+      "device-7-pinned-relay-quorum-read",
+      "static-mapping-alone-cannot-read",
+      "no-cross-account-device",
+      "controller-cannot-be-device",
+      "guardian-cannot-be-device",
+      "device-1-enrolled",
+      "device-2-enrolled",
+      "device-8-enrolled",
+      "account-identity-is-shared-between-distinct-keys",
+      "issuer-list-and-grant-are-both-required",
+      "nonissuer-cannot-mint",
+      "no-unregistered-recipient",
+      "issuer-credited",
+      "same-request-reads-existing-receipt",
+      "journal-prevents-changing-owner",
+      "same-account-wrong-grant-denied",
+      "other-account-operation-hidden",
+      "two-devices-compete-one-accepted-one-stale",
+      "conserved-after-contention",
+      "second-item-issued",
+      "ordered-inventory-first-page",
+      "ordered-inventory-last-page",
+      "only-local-holdings-visible",
+      "replacement-quorum",
+      "stale-page-fenced",
+      "same-version-read-after-leader-loss",
+      "exact-original-recovered-after-leader-loss",
+      "winner-journal-recovered",
+      "changed-amount-conflict",
+      "changed-original-grant-conflict",
+      "first-guardian-ProposeRecovery",
+      "first-guardian-ApproveRecovery",
+      "one-of-two-guardians-insufficient",
+      "second-guardian-approval",
+      "guardian-recovery-committed",
+      "old-controller-fenced",
+      "all-old-devices-fenced",
+      "old-device-cannot-repeat-confirmed-transfer",
+      "old-journal-no-authority",
+      "replacement-read-only-enrolled",
+      "new-device-retains-account",
+      "reader-cannot-spend",
+      "same-balance-after-recovery",
+      "export-contains-only-policy-and-original",
+      "import-policy-mismatch",
+      "import-other-account-mismatch",
+      "unconfirmed-import-is-read-only",
+      "no-retry-from-unconfirmed-file",
+      "cross-device-receipt-confirmed",
+      "imported-resend-only-reads",
+      "other-grant-lookup-authorized",
+      "current-grant-revoked",
+      "revoked-reader-fenced",
+      "same-epoch-reenrollment",
+      "same-epoch-stale-grant-fenced",
+      "earlier-epoch-grant-fenced",
+      "minority-balance-fenced",
+      "minority-inventory-fenced",
+      "minority-recovery-fenced",
+      "minority-prepares-without-confirmation",
+      "offline-export-exact",
+      "controller-and-device-retained-after-restart",
+      "old-device-still-fenced-after-restart",
+      "retained-receipt-reverified",
+      "minority-intent-not-committed",
+      "duplicate-unconfirmed-only-queries",
+      "explicit-resend-on-current-device",
+      "no-double-release",
+      "supply-conserved-after-full-restart"
+    ]
+  },
+  "checks_sha256": "cd8fe5da707b46fa3772258de6c21bd3838e6ae9efb5bdf6e45a8ba63517f2c4"
+}
