@@ -1,6 +1,6 @@
 # WRP 零配置全球互联设计 v1
 
-状态：`specified`（设计基线已冻结，2026-12-21 修订；预发布多机互联验证见 §17，常驻部署与第二台机器接入见 §18）。冻结范围：不变量、自动选路、§6.1 控制消息与记录范围、§7 中继规则、§9 验收矩阵与 §12 已定决策。已落地结构记录、Rust/Python 引导与中继服务、签名发布与信任锚、真实 WRP QUIC 经中继隧道和单机多进程/局域网地址的多机验证脚本（见第 13、15、17 节）；标准 TURN 适配已接入（`turn` crate、RFC 8656 长期凭证、`wrp-zeroconf turn-server` CLI 与发现 `turn` 回退，真实 world host/client 端到端测试通过）；MASQUE/CONNECT-UDP、公网原生 IPv6（N2）、多运营者与独立物理机证据尚未完成。本文细化 [全球 P2P 网络 v1 草案](global-p2p-network-v1.md) 的 N3/N4 阶段以及 [全球网络与部署设计](release-design/global-deployment.md) §1、§6，回答一个产品问题：**普通用户不做任何网络配置（不碰路由器、不开端口、不配 IPv6、不买 VPS）时，WRP 节点和客户端如何接入全球网络。**
+状态：`specified`（设计基线已冻结，2026-12-21 修订；预发布多机互联验证见 §17，常驻部署与第二台机器接入见 §18，记录持久化/STUN/TURN 治理增量见 §19）。冻结范围：不变量、自动选路、§6.1 控制消息与记录范围、§7 中继规则、§9 验收矩阵与 §12 已定决策。已落地结构记录、Rust/Python 引导与中继服务、签名发布与信任锚、真实 WRP QUIC 经中继隧道和单机多进程/局域网地址的多机验证脚本（见第 13、15、17 节）；标准 TURN 适配已接入（`turn` crate、RFC 8656 长期凭证、`wrp-zeroconf turn-server` CLI 与发现 `turn` 回退，真实 world host/client 端到端测试通过）；MASQUE/CONNECT-UDP、公网原生 IPv6（N2）、多运营者与独立物理机证据尚未完成。本文细化 [全球 P2P 网络 v1 草案](global-p2p-network-v1.md) 的 N3/N4 阶段以及 [全球网络与部署设计](release-design/global-deployment.md) §1、§6，回答一个产品问题：**普通用户不做任何网络配置（不碰路由器、不开端口、不配 IPv6、不买 VPS）时，WRP 节点和客户端如何接入全球网络。**
 
 本文不修改 N1/N2/N5/N6 的定义，不替代公网 IPv6 直连验收证据，也不把候选设计升级为已发布标准。
 
@@ -92,6 +92,8 @@
 | `tunnel_open` | 发起方 → 中继 | `session`（`auto` 由客户端生成唯一值）、`initiator`、`peer`、`quota_bytes` | `tunnel_opened { session, client_port, peer_port, ttl_seconds }` 或 `error { session, reason }` |
 | `tunnel_join` | 主机侧转发器 → 中继 | `session`、`node_id`（必须等于该会话的 `peer`） | `tunnel_joined { session, client_port, peer_port, ttl_seconds }` 或 `error { session, reason }` |
 | `tunnel_offer` | 中继 → 已 `tunnel_listen` 的主机侧转发器 | `session`、`client_port`、`peer_port`、`ttl_seconds` | 无回复；监听者为每个会话创建独立本地/中继套接字 |
+| `turn_listen` | 主机侧 `turn-host` → 引导 | `node_id` | `turn_listened { node_id }`；登记 120 秒租约（30 秒重注册），上限 1024 |
+| `turn_permit` | 客户端 → 引导 | `target`、`peer`（客户端 TURN relayed `IP:PORT`） | `turn_permit_forwarded { target }`，并转发 `turn_permit { node_id, peer }` 给已登记的 `target` |
 | `error` | 中继 → 节点 | `session`、`reason` | `reason ∈ unattached / session / quota / expired / forbidden` |
 
 - 默认上限：候选 16 条、公告 TTL ≤ 7 天、单会话时长 ≤ 600 秒、单会话配额 ≤ 1 MiB、单 `data` 负载 ≤ 2048 字节；配额按会话累计，超额只拒绝新数据，不影响已接受业务。
@@ -116,7 +118,7 @@
 - 元数据披露：可观察 IP/端口、时间、字节量与会话关联；向用户明示；不记录业务明文（端到端加密）。
 - 失效切换：配置多个中继候选；切换只触发只读重连与原键查询，不改变账户、操作键与成员资格。
 - 降级禁止：中继不可用、证书错误或 profile 不符时明示失败，不静默降低认证、加密或业务 profile。
-- TURN 适配实现（2026-12-22）：Rust `wrp-node::turn_relay` 使用 `turn 0.17.4`（MIT/Apache-2.0，依赖 `stun 0.17.4`/`webrtc-util 0.17.4`）实现 RFC 8656 长期凭证分配（Allocate/CreatePermission/Data/ChannelData 由 crate 处理）与本地 UDP 转发器；`wrp-zeroconf turn-server` 提供内置标准 TURN 服务（`--public-ip`、`--realm`、`--user NAME=PASSWORD`）；`DISCOVERY.json` 的 `turn` 回退追加在直连候选之后、`tunnel` 之前。支持双端分配：`wrp-zeroconf turn-host --server ... --username ... --password ... --realm ... --target <host>:<port> [--allow-peer IP]...` 在主机侧分配 TURN relayed 地址并打印 `{"event":"turn-host-ready","relayed":"IP:PORT"}`；客户端把该地址填入 `turn.peer_address` 即可双方都只出站到 TURN 服务。主机侧对自身 relayed IP 预授权限（同 TURN 服务时客户端从同一 relay IP 到来），跨不同 TURN 服务时用 `--allow-peer <客户端 TURN 公网IP>` 追加（同服务会自动生效）。当前限制：不同 TURN 服务之间的权限需显式 `--allow-peer`；MASQUE/CONNECT-UDP、生产凭证/审计/配额治理尚未实现；凭证仅保存在内存、不写日志。
+- TURN 适配实现（2026-12-22）：Rust `wrp-node::turn_relay` 使用 `turn 0.17.4`（MIT/Apache-2.0，依赖 `stun 0.17.4`/`webrtc-util 0.17.4`）实现 RFC 8656 长期凭证分配（Allocate/CreatePermission/Data/ChannelData 由 crate 处理）与本地 UDP 转发器；`wrp-zeroconf turn-server` 提供内置标准 TURN 服务（`--public-ip`、`--realm`、`--user NAME=PASSWORD`）；`DISCOVERY.json` 的 `turn` 回退追加在直连候选之后、`tunnel` 之前。支持双端分配：`wrp-zeroconf turn-host --server ... --username ... --password ... --realm ... --target <host>:<port> [--allow-peer IP]...` 在主机侧分配 TURN relayed 地址并打印 `{"event":"turn-host-ready","relayed":"IP:PORT"}`；客户端把该地址填入 `turn.peer_address` 即可双方都只出站到 TURN 服务。主机侧对自身 relayed IP 预授权限（同 TURN 服务时客户端从同一 relay IP 到来）；跨不同 TURN 服务时，客户端发现层在 TURN allocation 后通过 `turn_permit`（见 §6.1）把自身 relayed `IP:PORT` 发给引导，主机 `turn-host --rendezvous HOST:PORT --id NODE_ID [--max-peers N]` 收到后动态为该 peer 建权限（不再需要手工 `--allow-peer`；静态 `--allow-peer` 保留）。`turn-host` 按 peer IP 去重并限制数量（默认 64），权限刷新由 turn crate 分配维护。`turn-server` 新增治理选项：`--audit-log FILE` 写 JSONL 审计事件（`turn-auth` 成功/失败及 `turn-allocation-closed`，仅记录用户名截断、来源、relay 地址，不写口令）、`--credential-ttl SECONDS` 限制凭证有效期（0 关闭）、`--auth-rate N` 按来源 IP 限制每秒认证请求（突发 2N）。当前限制：MASQUE/CONNECT-UDP 未实现；TURN 审计/凭证治理为单进程原型（未含持久化配额账本、外部凭证签发与跨进程审计聚合）；凭证仅保存在内存、不写日志；动态 `turn_permit` 控制面为有界原型（依赖引导来源限流与每部署大小限制，尚未加签名授权）。
 
 ## 8. 安全与资源控制
 
@@ -413,3 +415,17 @@ python tools/wrp_zeroconf_deploy.py join --bundle join-bundle.zip --workdir clie
 已验证（2026-12-22，单台 Windows 主机、局域网地址 192.168.1.101、进程常驻）：`host` 启动 6 个守护进程（世界宿主、中继、TURN 服务、隧道主机、TURN 主机、发布节点），自检 `auto/direct/tunnel/turn` 全部通过；跨一次独立命令调用后 `status --probe` 仍 4/4 通过（进程未被父进程退出回收）；对 `join-bundle.zip` 解包后的 `join --mode all` 4/4 通过；`relay` 独立角色与 `host --relay-addr` 外部中继模式的自检同样 4/4 通过。`cargo test -p wrp-node --locked` 全量通过（lib 27 含新增发现回退单测、bin 9、`zero_config_e2e` 7、`zeroconf_cli` 3 等），`cargo clippy -p wrp-node --all-targets --locked -- -D warnings` 与 `cargo fmt --all -- --check` 通过，`verify_zero_config_multihost.py local` 三模式通过。
 
 边界：上述验证均在单台物理机完成，仍不构成“两台独立物理机”的 N2/public 验收记录；本机只有局域网 IPv4（无公网 IPv6/公网 UDP 入站），跨网络对接必须依赖 §17 的可达 `relay`/TURN 部署；本工具不实现 NAT 打洞、不自动配置防火墙/路由器，MASQUE、TURN 生产凭证审计、enrollment 链与密钥轮换仍属未完成项。
+
+## 19. 记录持久化、主动 STUN 与 TURN 权限/治理增量（2026-12-22）
+
+本轮补齐 §17.3/§18 中列出的本机可验证缺口：
+
+- **引导记录持久化**：`wrp-zeroconf serve --records-store FILE` 启动时加载并校验记录仓库（节点 ID、seq、过期时间、候选校验、签名广告验签与信任锚过滤；损坏/超限拒绝启动），注册、撤销、过期清理与 `revoke_sync` 后写回。未过期且通过校验的记录在服务重启后仍可 `lookup`，不再依赖发布节点在重启后重新注册；已过期或低于撤销阈值的记录加载时丢弃。`wrp_zeroconf_deploy.py` 的 `host` 与 `relay` 均默认写入 `relay/records.json`。
+- **主动 STUN 映射探测**：新增 `wrp-node::stun`（RFC 5389 Binding 请求/响应，XOR-MAPPED-ADDRESS IPv4/IPv6，事务 ID 校验）。`serve` 在同一 UDP 控制端口多路复用 Binding 请求（仍受来源令牌桶约束）；`wrp-zeroconf stun-probe --server HOST:PORT [--timeout-ms N]` 主动探测并输出 `{"event":"stun-mapping","address":"...","ip":"...","port":...}`。节点注册时仍同时使用 `registered.observed` 映射候选；STUN 接口用于独立探测与后续打洞信令。
+- **跨 TURN 权限自动协商**：§6.1 新增 `turn_listen` / `turn_permit`；发现层 `turn.host_id` 存在时，客户端在 TURN allocation 后把自身 relayed 地址经引导转发给目标主机 `turn-host`；`turn-host` 动态建立 permission（空/单字节探测到对方 relayed 端口，避免 ICMP 不可达误杀分配）。端到端测试 `cross_turn_allocations_negotiate_permission_via_rendezvous` 使用两个不同 `--public-ip`/`--relay-bind` 的 TURN 服务，无 `--allow-peer` 场景下经协商打通真实 world host/client。
+- **TURN 审计与准入治理（原型）**：`turn-server --audit-log FILE` 写 JSONL（认证成功/失败原因、用户名截断、来源、分配关闭的 relay/五元组）；`--credential-ttl SECONDS` 过期拒绝；`--auth-rate N` 按来源 IP 限速。单测覆盖 TTL/限速，CLI 测试覆盖审计文件写入。
+- **部署工具**：`host`/`relay` 启动 `turn-server` 时写 `logs/turn-audit.jsonl`，`turn-host` 接收 `--rendezvous`/`--id`，连接包 `turn.host_id` 自动生成。
+
+验证（单台 Windows 主机）：`wrp-node` 全量测试通过（lib 30 含 STUN 3 项、bin 11、`zero_config_e2e` 8 含跨 TURN 协商、`zeroconf_cli` 5 含记录重启持久化与 STUN、审计），Clippy `-D warnings` 与 fmt 通过；部署工具重启后自检 `auto/direct/tunnel/turn` 仍 4/4 通过。
+
+尚未完成（诚实边界）：**真实 NAT 打洞状态机**（需要主机 QUIC 监听套接字参与主动出站打洞、双向同时探测与真实 NAT/CGNAT 验证；本轮只落地主动 STUN 映射探测，未宣称打洞完成）；MASQUE/CONNECT-UDP；TURN 生产凭证外部签发/持久化配额账本/多进程审计聚合；enrollment 链与密钥轮换；真实第二台物理机/公网 N2 证据。

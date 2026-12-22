@@ -59,6 +59,11 @@ pub struct TurnConfig {
     pub username: String,
     pub password: String,
     pub realm: String,
+    /// Host-side node id whose `turn-host` should be asked (through the
+    /// rendezvous control channel) to permit this client's relayed address.
+    /// Needed when client and host use different TURN servers.
+    #[serde(default)]
+    pub host_id: Option<String>,
     /// Peer `HOST:PORT` reachable by the TURN server; defaults to the first
     /// direct candidate address.
     #[serde(default)]
@@ -344,6 +349,82 @@ fn invite_candidates(
         .ok_or("invite has no valid direct candidates".into())
 }
 
+fn notify_turn_permit(servers: &[String], target: &str, relayed: SocketAddr) {
+    let Ok(bytes) = serde_json::to_vec(&serde_json::json!({
+        "type": "turn_permit",
+        "target": target,
+        "peer": relayed.to_string(),
+    })) else {
+        return;
+    };
+    for server in servers {
+        let Some(remote) = server
+            .to_socket_addrs()
+            .ok()
+            .and_then(|mut iter| iter.next())
+        else {
+            continue;
+        };
+        let bind = if remote.is_ipv6() {
+            "[::]:0"
+        } else {
+            "0.0.0.0:0"
+        };
+        let Ok(socket) = UdpSocket::bind(bind) else {
+            continue;
+        };
+        let _ = socket.set_read_timeout(Some(Duration::from_millis(150)));
+        let _ = socket.set_write_timeout(Some(Duration::from_millis(200)));
+        for attempt in 0..3 {
+            if socket.send_to(&bytes, remote).is_err() {
+                break;
+            }
+            let deadline = Instant::now() + Duration::from_millis(200);
+            let mut buffer = [0u8; MAX_RESPONSE_BYTES];
+            let mut forwarded = false;
+            while Instant::now() < deadline {
+                match socket.recv_from(&mut buffer) {
+                    Ok((size, from)) => {
+                        if from != remote {
+                            continue;
+                        }
+                        let Ok(value) =
+                            serde_json::from_slice::<serde_json::Value>(&buffer[..size])
+                        else {
+                            continue;
+                        };
+                        if value["type"] == "turn_permit_forwarded" && value["target"] == target {
+                            forwarded = true;
+                            break;
+                        }
+                        if value["type"] == "error" {
+                            break;
+                        }
+                    }
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            std::io::ErrorKind::WouldBlock
+                                | std::io::ErrorKind::TimedOut
+                                | std::io::ErrorKind::ConnectionReset
+                                | std::io::ErrorKind::ConnectionRefused
+                        ) =>
+                    {
+                        continue;
+                    }
+                    Err(_) => break,
+                }
+            }
+            if forwarded {
+                break;
+            }
+            if attempt < 2 {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+}
+
 /// Resolved ordered connection targets. Keeps any tunnel listener alive for
 /// the lifetime of this value.
 pub struct Resolved {
@@ -434,6 +515,14 @@ pub fn resolve(path: &Path) -> Result<Resolved> {
                 &peer,
                 turn.local_bind.as_deref().unwrap_or("127.0.0.1:0"),
             )?;
+            if !config.rendezvous.is_empty() {
+                if let (Some(host_id), Some(relayed)) = (turn.host_id.as_deref(), forwarder.relayed)
+                {
+                    if !host_id.is_empty() {
+                        notify_turn_permit(&config.rendezvous, host_id, relayed);
+                    }
+                }
+            }
             addresses.push(forwarder.listen);
             Some(forwarder)
         }

@@ -36,6 +36,7 @@ pub const MAX_SESSIONS: usize = 1024;
 const MAX_RECORD_TTL_SECONDS: u64 = 7 * 86_400;
 const CLOCK_SKEW_SECONDS: u64 = 300;
 const ATTACH_LEASE_SECONDS: u64 = 30;
+const TURN_CONTROL_LEASE_SECONDS: u64 = 120;
 const RATE_LIMIT_PER_SECOND: f64 = 100.0;
 const RATE_LIMIT_BURST: f64 = 200.0;
 const MAX_RATE_BUCKETS: usize = 1024;
@@ -118,9 +119,11 @@ struct State {
     attached: BTreeMap<String, SocketAddr>,
     attached_seen: BTreeMap<String, Instant>,
     tunnel_listeners: BTreeMap<String, SocketAddr>,
+    turn_control: BTreeMap<String, (SocketAddr, Instant)>,
     sessions: BTreeMap<String, Session>,
     tunnels: BTreeMap<String, TunnelEntry>,
     revocation_store: Option<PathBuf>,
+    record_store: Option<PathBuf>,
     propagate: Vec<SocketAddr>,
 }
 
@@ -159,14 +162,127 @@ fn persist_revocations(state: &State) {
     }
 }
 
+type LoadedRecords = (BTreeMap<String, Value>, BTreeMap<String, SocketAddr>);
+
+fn load_records(
+    path: &Path,
+    revocations: &BTreeMap<String, u64>,
+    trust_keys: &[String],
+) -> Result<LoadedRecords, String> {
+    let mut records = BTreeMap::new();
+    let mut sources = BTreeMap::new();
+    if !path.exists() {
+        return Ok((records, sources));
+    }
+    let bytes = std::fs::read(path).map_err(|error| format!("record store: {error}"))?;
+    if bytes.len() > 4 * 1024 * 1024 {
+        return Err("record store is too large".into());
+    }
+    let value: Value =
+        serde_json::from_slice(&bytes).map_err(|error| format!("record store: {error}"))?;
+    let Some(entries) = value.get("records").and_then(Value::as_object) else {
+        return Err("record store must contain a records object".into());
+    };
+    if entries.len() > MAX_RECORDS {
+        return Err("record store exceeds MAX_RECORDS".into());
+    }
+    let now = epoch_seconds();
+    for (node, entry) in entries {
+        if valid_id(Some(&Value::String(node.clone()))).is_none() {
+            return Err("record store has an invalid node id".into());
+        }
+        let Some(record) = entry.get("record") else {
+            return Err("record store entry is missing record".into());
+        };
+        if record.get("type").and_then(Value::as_str) != Some("record")
+            || record.get("node_id").and_then(Value::as_str) != Some(node.as_str())
+        {
+            return Err("record store entry has an invalid record".into());
+        }
+        let seq = record
+            .get("seq")
+            .and_then(Value::as_str)
+            .and_then(|text| text.parse::<u64>().ok())
+            .filter(|seq| *seq > 0)
+            .ok_or("record store entry has an invalid seq")?;
+        if revocations
+            .get(node)
+            .is_some_and(|threshold| seq <= *threshold)
+        {
+            continue;
+        }
+        let expires = record
+            .get("expires_at")
+            .and_then(Value::as_str)
+            .and_then(|text| text.parse::<u64>().ok())
+            .ok_or("record store entry has an invalid expiry")?;
+        if expires <= now {
+            continue;
+        }
+        let Some(candidates) = record.get("candidates").and_then(Value::as_array) else {
+            return Err("record store entry has no candidates".into());
+        };
+        if candidates.is_empty()
+            || candidates.len() > MAX_CANDIDATES
+            || !candidates.iter().all(candidate_ok)
+        {
+            return Err("record store entry has invalid candidates".into());
+        }
+        if let Some(ad_value) = record.get("advertisement") {
+            let Ok(ad) = serde_json::from_value::<Advertisement>(ad_value.clone()) else {
+                return Err("record store entry has an invalid advertisement".into());
+            };
+            if ad.node_id != *node || ad.validate().is_err() || ad.verify_signature().is_err() {
+                return Err("record store entry advertisement failed validation".into());
+            }
+            if !trust_keys.is_empty() && !trust_keys.contains(&ad.signing_key) {
+                continue;
+            }
+        }
+        if let Some(source) = entry.get("source").and_then(Value::as_str) {
+            if let Ok(address) = source.parse::<SocketAddr>() {
+                sources.insert(node.clone(), address);
+            }
+        }
+        records.insert(node.clone(), record.clone());
+    }
+    Ok((records, sources))
+}
+
+fn persist_records(state: &State) {
+    let Some(path) = &state.record_store else {
+        return;
+    };
+    let mut entries = serde_json::Map::new();
+    for (node, record) in &state.records {
+        let source = state
+            .record_sources
+            .get(node)
+            .map(|address| Value::String(address.to_string()))
+            .unwrap_or(Value::Null);
+        entries.insert(node.clone(), json!({"record": record, "source": source}));
+    }
+    if let Ok(bytes) = serde_json::to_vec(&json!({"records": entries})) {
+        if let Err(error) = std::fs::write(path, bytes) {
+            eprintln!(
+                "{}",
+                json!({"error": format!("record store write: {error}")})
+            );
+        }
+    }
+}
+
 fn apply_revocation(state: &mut State, node: &str, seq: u64) -> bool {
     let threshold = state.revocations.entry(node.to_owned()).or_insert(0);
     let changed = seq > *threshold;
     *threshold = (*threshold).max(seq);
-    state.records.remove(node);
+    let removed = state.records.remove(node).is_some();
     state.record_sources.remove(node);
     if changed {
         persist_revocations(state);
+    }
+    if changed || removed {
+        persist_records(state);
     }
     changed
 }
@@ -264,6 +380,7 @@ fn handle(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Socke
                 if expired {
                     state.records.remove(peer);
                     state.record_sources.remove(peer);
+                    persist_records(state);
                 }
             }
             let reply = peer
@@ -273,6 +390,8 @@ fn handle(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Socke
         }
         Some("revoke") => revoke(state, msg, addr),
         Some("revoke_sync") => revoke_sync(state, msg, addr),
+        Some("turn_listen") => turn_listen(state, msg, addr),
+        Some("turn_permit") => turn_permit(state, msg, addr),
         Some("attach") => {
             let Some(node) = valid_id(msg.get("node_id")) else {
                 return vec![];
@@ -364,6 +483,7 @@ fn register(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Soc
         });
         state.records.insert(ad.node_id.clone(), record);
         state.record_sources.insert(ad.node_id, addr);
+        persist_records(state);
         return vec![(
             json!({
                 "type": "registered",
@@ -417,6 +537,7 @@ fn register(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Soc
     });
     state.records.insert(node.to_owned(), record);
     state.record_sources.insert(node.to_owned(), addr);
+    persist_records(state);
     vec![(
         json!({
             "type": "registered",
@@ -481,6 +602,54 @@ fn revoke(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, Socke
         json!({"type": "revoked", "node_id": node, "seq": seq.to_string()}),
         addr,
     )]
+}
+
+fn turn_listen(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, SocketAddr)> {
+    let Some(node) = valid_id(msg.get("node_id")) else {
+        return vec![(error(None, "invalid"), addr)];
+    };
+    let now = Instant::now();
+    state.turn_control.retain(|_, (_, seen)| {
+        now.duration_since(*seen) < Duration::from_secs(TURN_CONTROL_LEASE_SECONDS)
+    });
+    if !state.turn_control.contains_key(node) && state.turn_control.len() >= MAX_ATTACHED {
+        return vec![(error(None, "quota"), addr)];
+    }
+    state.turn_control.insert(node.to_owned(), (addr, now));
+    vec![(json!({"type": "turn_listened", "node_id": node}), addr)]
+}
+
+fn turn_permit(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, SocketAddr)> {
+    let Some(target) = valid_id(msg.get("target")) else {
+        return vec![(error(None, "invalid"), addr)];
+    };
+    let Some(peer) = msg
+        .get("peer")
+        .and_then(Value::as_str)
+        .and_then(|text| text.parse::<SocketAddr>().ok())
+    else {
+        return vec![(error(None, "invalid"), addr)];
+    };
+    if peer.ip().is_unspecified() || peer.ip().is_multicast() || peer.port() == 0 {
+        return vec![(error(None, "invalid"), addr)];
+    }
+    let now = Instant::now();
+    state.turn_control.retain(|_, (_, seen)| {
+        now.duration_since(*seen) < Duration::from_secs(TURN_CONTROL_LEASE_SECONDS)
+    });
+    let Some((control_addr, _)) = state.turn_control.get(target).copied() else {
+        return vec![(error(None, "unattached"), addr)];
+    };
+    vec![
+        (
+            json!({"type": "turn_permit_forwarded", "target": target}),
+            addr,
+        ),
+        (
+            json!({"type": "turn_permit", "node_id": target, "peer": peer.to_string()}),
+            control_addr,
+        ),
+    ]
 }
 
 fn allocate(state: &mut State, msg: &Value, addr: SocketAddr) -> Vec<(Value, SocketAddr)> {
@@ -773,6 +942,9 @@ struct TurnServerArgs {
     relay_bind: String,
     realm: String,
     users: Vec<(String, String)>,
+    audit_log: Option<PathBuf>,
+    credential_ttl_seconds: u64,
+    auth_rate: u64,
 }
 
 struct TurnHostArgs {
@@ -783,6 +955,9 @@ struct TurnHostArgs {
     target: String,
     software: Option<String>,
     allow_peers: Vec<IpAddr>,
+    rendezvous: Option<String>,
+    id: String,
+    max_peers: usize,
 }
 
 enum Command {
@@ -791,12 +966,17 @@ enum Command {
         listen: String,
         trust_keys: Vec<String>,
         revocation_store: Option<PathBuf>,
+        record_store: Option<PathBuf>,
         propagate: Vec<SocketAddr>,
     },
     Node(Box<NodeArgs>),
     TunnelHost(Box<TunnelHostArgs>),
     TurnServer(Box<TurnServerArgs>),
     TurnHost(Box<TurnHostArgs>),
+    StunProbe {
+        server: String,
+        timeout_ms: u64,
+    },
 }
 
 fn resolve_socket(text: &str) -> Result<SocketAddr, String> {
@@ -1545,6 +1725,7 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
             let mut listen = "0.0.0.0:9000".to_string();
             let mut trust_keys = Vec::new();
             let mut revocation_store = None;
+            let mut record_store = None;
             let mut propagate = Vec::new();
             let mut index = 1;
             while index < args.len() {
@@ -1570,6 +1751,13 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
                         revocation_store = Some(PathBuf::from(value));
                         index += 1;
                     }
+                    "--records-store" => {
+                        let Some(value) = args.get(index + 1) else {
+                            return Err("--records-store requires a value".into());
+                        };
+                        record_store = Some(PathBuf::from(value));
+                        index += 1;
+                    }
                     "--propagate-to" => {
                         let Some(value) = args.get(index + 1) else {
                             return Err("--propagate-to requires a value".into());
@@ -1585,6 +1773,7 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
                 listen,
                 trust_keys,
                 revocation_store,
+                record_store,
                 propagate,
             })
         }
@@ -1632,6 +1821,9 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
             let mut target = String::new();
             let mut software = None;
             let mut allow_peers = Vec::new();
+            let mut rendezvous = None;
+            let mut id = String::new();
+            let mut max_peers = 64usize;
             let mut index = 1;
             while index < args.len() {
                 let value = |index: &mut usize, name: &str| -> Result<String, String> {
@@ -1646,6 +1838,17 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
                     "--password" => password = value(&mut index, "--password")?,
                     "--realm" => realm = value(&mut index, "--realm")?,
                     "--target" => target = value(&mut index, "--target")?,
+                    "--rendezvous" => rendezvous = Some(value(&mut index, "--rendezvous")?),
+                    "--id" => id = value(&mut index, "--id")?,
+                    "--max-peers" => {
+                        let text = value(&mut index, "--max-peers")?;
+                        max_peers = text
+                            .parse::<usize>()
+                            .ok()
+                            .filter(|value| *value > 0)
+                            .ok_or("--max-peers must be a positive integer")?
+                            .min(256);
+                    }
                     "--software" => software = Some(value(&mut index, "--software")?),
                     "--allow-peer" => {
                         let text = value(&mut index, "--allow-peer")?;
@@ -1669,6 +1872,9 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
                         .into(),
                 );
             }
+            if rendezvous.is_some() && id.is_empty() {
+                return Err("turn-host --rendezvous requires --id NODE_ID".into());
+            }
             Ok(Command::TurnHost(Box::new(TurnHostArgs {
                 server,
                 username,
@@ -1677,6 +1883,9 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
                 target,
                 software,
                 allow_peers,
+                rendezvous,
+                id,
+                max_peers,
             })))
         }
         "turn-server" => {
@@ -1685,6 +1894,9 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
             let mut relay_bind = "0.0.0.0".to_string();
             let mut realm = "wrp-zero-config".to_string();
             let mut users = Vec::new();
+            let mut audit_log = None;
+            let mut credential_ttl_seconds = 0u64;
+            let mut auth_rate = 0u64;
             let mut index = 1;
             while index < args.len() {
                 let value = |index: &mut usize, name: &str| -> Result<String, String> {
@@ -1704,6 +1916,23 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
                     }
                     "--relay-bind" => relay_bind = value(&mut index, "--relay-bind")?,
                     "--realm" => realm = value(&mut index, "--realm")?,
+                    "--audit-log" => {
+                        audit_log = Some(PathBuf::from(value(&mut index, "--audit-log")?))
+                    }
+                    "--credential-ttl" => {
+                        let text = value(&mut index, "--credential-ttl")?;
+                        credential_ttl_seconds = text.parse::<u64>().map_err(|_| {
+                            "--credential-ttl must be a non-negative integer".to_string()
+                        })?;
+                    }
+                    "--auth-rate" => {
+                        let text = value(&mut index, "--auth-rate")?;
+                        auth_rate = text
+                            .parse::<u64>()
+                            .ok()
+                            .filter(|value| *value > 0)
+                            .ok_or("--auth-rate must be a positive integer")?;
+                    }
                     "--user" => {
                         let text = value(&mut index, "--user")?;
                         let (user, password) = text
@@ -1728,24 +1957,176 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
                 relay_bind,
                 realm,
                 users,
+                audit_log,
+                credential_ttl_seconds,
+                auth_rate,
             })))
+        }
+        "stun-probe" => {
+            let mut server = None;
+            let mut timeout_ms = 1000u64;
+            let mut index = 1;
+            while index < args.len() {
+                match args[index].as_str() {
+                    "--server" => {
+                        let Some(value) = args.get(index + 1) else {
+                            return Err("--server requires a value".into());
+                        };
+                        server = Some(value.clone());
+                        index += 1;
+                    }
+                    "--timeout-ms" => {
+                        let Some(value) = args.get(index + 1) else {
+                            return Err("--timeout-ms requires a value".into());
+                        };
+                        timeout_ms = value
+                            .parse::<u64>()
+                            .ok()
+                            .filter(|value| *value > 0)
+                            .ok_or("--timeout-ms must be a positive integer")?;
+                        index += 1;
+                    }
+                    other => return Err(format!("unexpected argument: {other}")),
+                }
+                index += 1;
+            }
+            let Some(server) = server else {
+                return Err("stun-probe requires --server HOST:PORT".into());
+            };
+            Ok(Command::StunProbe { server, timeout_ms })
         }
         other => Err(format!("unknown command: {other}")),
     }
 }
 
-fn run_turn_server(args: &TurnServerArgs) -> Result<(), String> {
-    struct Credentials(std::collections::HashMap<String, Vec<u8>>);
-    impl turn::auth::AuthHandler for Credentials {
-        fn auth_handle(
-            &self,
-            username: &str,
-            _realm: &str,
-            _src_addr: SocketAddr,
-        ) -> std::result::Result<Vec<u8>, turn::Error> {
-            self.0.get(username).cloned().ok_or(turn::Error::ErrFakeErr)
+struct TurnAudit {
+    file: Option<std::sync::Mutex<std::fs::File>>,
+}
+
+impl TurnAudit {
+    fn open(path: Option<&Path>) -> Result<Arc<Self>, String> {
+        let file = match path {
+            Some(path) => Some(
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)
+                    .map_err(|error| format!("turn audit log: {error}"))?,
+            ),
+            None => None,
+        };
+        Ok(Arc::new(Self {
+            file: file.map(std::sync::Mutex::new),
+        }))
+    }
+
+    fn write(&self, value: Value) {
+        if let Some(mutex) = &self.file {
+            if let Ok(mut file) = mutex.lock() {
+                let _ = writeln!(file, "{}", value);
+                let _ = file.flush();
+            }
         }
     }
+}
+
+struct TurnCredentials {
+    keys: std::collections::HashMap<String, Vec<u8>>,
+    started: Instant,
+    ttl: Option<Duration>,
+    auth_rate: u64,
+    buckets: std::sync::Mutex<std::collections::HashMap<IpAddr, (Instant, f64)>>,
+    audit: Arc<TurnAudit>,
+}
+
+impl TurnCredentials {
+    fn allowed(&self, source: IpAddr) -> bool {
+        if self.auth_rate == 0 {
+            return true;
+        }
+        let Ok(mut buckets) = self.buckets.lock() else {
+            return false;
+        };
+        let now = Instant::now();
+        if !buckets.contains_key(&source) && buckets.len() >= 1024 {
+            return false;
+        }
+        let burst = (self.auth_rate as f64 * 2.0).max(1.0);
+        let bucket = buckets.entry(source).or_insert((now, burst));
+        let elapsed = now.duration_since(bucket.0).as_secs_f64();
+        bucket.1 = (bucket.1 + elapsed * self.auth_rate as f64).min(burst);
+        bucket.0 = now;
+        if bucket.1 < 1.0 {
+            false
+        } else {
+            bucket.1 -= 1.0;
+            true
+        }
+    }
+}
+
+impl turn::auth::AuthHandler for TurnCredentials {
+    fn auth_handle(
+        &self,
+        username: &str,
+        _realm: &str,
+        src_addr: SocketAddr,
+    ) -> std::result::Result<Vec<u8>, turn::Error> {
+        let logged_username: String = username.chars().take(64).collect();
+        let now = epoch_seconds();
+        if !self.allowed(src_addr.ip()) {
+            self.audit.write(json!({
+                "event": "turn-auth",
+                "profile": PROFILE,
+                "ok": false,
+                "reason": "rate",
+                "username": logged_username,
+                "source": src_addr.to_string(),
+                "unix_seconds": now,
+            }));
+            return Err(turn::Error::ErrFakeErr);
+        }
+        if self.ttl.is_some_and(|ttl| self.started.elapsed() > ttl) {
+            self.audit.write(json!({
+                "event": "turn-auth",
+                "profile": PROFILE,
+                "ok": false,
+                "reason": "credential-expired",
+                "username": logged_username,
+                "source": src_addr.to_string(),
+                "unix_seconds": now,
+            }));
+            return Err(turn::Error::ErrFakeErr);
+        }
+        match self.keys.get(username) {
+            Some(key) => {
+                self.audit.write(json!({
+                    "event": "turn-auth",
+                    "profile": PROFILE,
+                    "ok": true,
+                    "username": logged_username,
+                    "source": src_addr.to_string(),
+                    "unix_seconds": now,
+                }));
+                Ok(key.clone())
+            }
+            None => {
+                self.audit.write(json!({
+                    "event": "turn-auth",
+                    "profile": PROFILE,
+                    "ok": false,
+                    "reason": "unknown-user",
+                    "username": logged_username,
+                    "source": src_addr.to_string(),
+                    "unix_seconds": now,
+                }));
+                Err(turn::Error::ErrFakeErr)
+            }
+        }
+    }
+}
+
+fn run_turn_server(args: &TurnServerArgs) -> Result<(), String> {
     let bind = resolve_socket(&args.listen)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -1758,9 +2139,21 @@ fn run_turn_server(args: &TurnServerArgs) -> Result<(), String> {
             turn::auth::generate_auth_key(user, &args.realm, password),
         );
     }
+    let audit = TurnAudit::open(args.audit_log.as_deref())?;
+    let audit_for_close = audit.clone();
     let realm = args.realm.clone();
     let public_ip = args.public_ip;
     let relay_bind = args.relay_bind.clone();
+    let ttl =
+        (args.credential_ttl_seconds > 0).then(|| Duration::from_secs(args.credential_ttl_seconds));
+    let credentials = TurnCredentials {
+        keys,
+        started: Instant::now(),
+        ttl,
+        auth_rate: args.auth_rate,
+        buckets: std::sync::Mutex::new(std::collections::HashMap::new()),
+        audit,
+    };
     runtime.block_on(async move {
         let listener = tokio::net::UdpSocket::bind(bind)
             .await
@@ -1768,6 +2161,21 @@ fn run_turn_server(args: &TurnServerArgs) -> Result<(), String> {
         let local = listener
             .local_addr()
             .map_err(|error| format!("turn local address: {error}"))?;
+        let (close_tx, mut close_rx) =
+            tokio::sync::mpsc::channel::<turn::allocation::AllocationInfo>(64);
+        tokio::spawn(async move {
+            while let Some(info) = close_rx.recv().await {
+                audit_for_close.write(json!({
+                    "event": "turn-allocation-closed",
+                    "profile": PROFILE,
+                    "username": info.username,
+                    "relay": info.relay_addr.to_string(),
+                    "source": info.five_tuple.src_addr.to_string(),
+                    "server": info.five_tuple.dst_addr.to_string(),
+                    "unix_seconds": epoch_seconds(),
+                }));
+            }
+        });
         let server = turn::server::Server::new(turn::server::config::ServerConfig {
             conn_configs: vec![turn::server::config::ConnConfig {
                 conn: Arc::new(listener),
@@ -1780,9 +2188,9 @@ fn run_turn_server(args: &TurnServerArgs) -> Result<(), String> {
                 ),
             }],
             realm: realm.clone(),
-            auth_handler: Arc::new(Credentials(keys)),
+            auth_handler: Arc::new(credentials),
             channel_bind_timeout: Duration::from_secs(0),
-            alloc_close_notify: None,
+            alloc_close_notify: Some(close_tx),
         })
         .await
         .map_err(|error| format!("turn server: {error}"))?;
@@ -1822,11 +2230,103 @@ fn run_turn_host(args: &TurnHostArgs) -> Result<(), String> {
             "relayed": host.relayed.map(|address| address.to_string()),
             "target": args.target,
             "server": args.server,
+            "control": args.rendezvous,
         })
     );
     let _ = std::io::stdout().flush();
+    if let Some(rendezvous) = args.rendezvous.as_deref() {
+        return run_turn_host_control(&host, rendezvous, &args.id, args.max_peers);
+    }
     loop {
         std::thread::sleep(Duration::from_secs(3600));
+    }
+}
+
+fn run_turn_host_control(
+    host: &wrp_node::turn_relay::TurnHost,
+    rendezvous: &str,
+    node_id: &str,
+    max_peers: usize,
+) -> Result<(), String> {
+    if !valid_id_str(node_id) {
+        return Err("turn-host --id is not a valid node id".into());
+    }
+    let address = resolve_socket(rendezvous)?;
+    let bind = if address.is_ipv6() {
+        "[::]:0"
+    } else {
+        "0.0.0.0:0"
+    };
+    let socket =
+        UdpSocket::bind(bind).map_err(|error| format!("turn-host control bind: {error}"))?;
+    socket
+        .set_read_timeout(Some(Duration::from_millis(250)))
+        .map_err(|error| format!("turn-host control timeout: {error}"))?;
+    let hello = json!({"type": "turn_listen", "node_id": node_id});
+    let mut last_hello = Instant::now() - Duration::from_secs(TURN_CONTROL_LEASE_SECONDS);
+    let mut peers: BTreeMap<IpAddr, SocketAddr> = BTreeMap::new();
+    let mut buffer = [0u8; MAX_CONTROL_BYTES];
+    loop {
+        if last_hello.elapsed() >= Duration::from_secs(30) {
+            if let Ok(bytes) = serde_json::to_vec(&hello) {
+                let _ = socket.send_to(&bytes, address);
+            }
+            last_hello = Instant::now();
+        }
+        match socket.recv_from(&mut buffer) {
+            Ok((size, from)) => {
+                if from != address || size == 0 || size > MAX_CONTROL_BYTES {
+                    continue;
+                }
+                let Ok(msg) = serde_json::from_slice::<Value>(&buffer[..size]) else {
+                    continue;
+                };
+                if msg["type"] != "turn_permit" || msg["node_id"] != node_id {
+                    continue;
+                }
+                let Some(peer) = msg["peer"]
+                    .as_str()
+                    .and_then(|text| text.parse::<SocketAddr>().ok())
+                else {
+                    continue;
+                };
+                if peer.ip().is_unspecified() || peer.ip().is_multicast() || peer.port() == 0 {
+                    continue;
+                }
+                let peer_ip = peer.ip();
+                if !peers.contains_key(&peer_ip) {
+                    if peers.len() >= max_peers {
+                        continue;
+                    }
+                    peers.insert(peer_ip, peer);
+                }
+                if host.add_peer(peer) {
+                    // Best-effort progress line: a closed/blocked stdout must
+                    // not terminate the long-running forwarder.
+                    let mut out = std::io::stdout();
+                    let _ = writeln!(
+                        out,
+                        "{}",
+                        json!({
+                            "event": "turn-permit",
+                            "profile": PROFILE,
+                            "node_id": node_id,
+                            "peer": peer.to_string(),
+                            "peers": peers.len(),
+                        })
+                    );
+                    let _ = out.flush();
+                }
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::ConnectionReset
+                ) => {}
+            Err(error) => return Err(format!("turn-host control: {error}")),
+        }
     }
 }
 
@@ -1834,6 +2334,7 @@ fn run_serve(
     listen: &str,
     trust_keys: &[String],
     revocation_store: Option<&Path>,
+    record_store: Option<&Path>,
     propagate: &[SocketAddr],
 ) {
     if trust_keys.iter().any(|key| {
@@ -1881,19 +2382,40 @@ fn run_serve(
         },
         None => BTreeMap::new(),
     };
+    let (records, record_sources) = match record_store {
+        Some(path) => match load_records(path, &revocations, trust_keys) {
+            Ok(value) => value,
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(2);
+            }
+        },
+        None => (BTreeMap::new(), BTreeMap::new()),
+    };
     let mut buffer = [0u8; MAX_CONTROL_BYTES + 1];
     let mut limiter = RateLimiter::new();
     let mut state = State {
         trust_keys: trust_keys.to_vec(),
         revocation_store: revocation_store.map(Path::to_path_buf),
+        record_store: record_store.map(Path::to_path_buf),
         propagate: propagate.to_vec(),
         revocations,
+        records,
+        record_sources,
         ..State::default()
     };
     loop {
         match socket.recv_from(&mut buffer) {
             Ok((size, addr)) => {
                 if size == 0 || size > MAX_CONTROL_BYTES || !limiter.allow(addr.ip()) {
+                    continue;
+                }
+                if wrp_node::stun::is_binding_request(&buffer[..size]) {
+                    if let Some(reply) =
+                        wrp_node::stun::handle_binding_request(&buffer[..size], addr)
+                    {
+                        let _ = socket.send_to(&reply, addr);
+                    }
                     continue;
                 }
                 let Ok(msg) = serde_json::from_slice::<Value>(&buffer[..size]) else {
@@ -2259,18 +2781,20 @@ fn main() {
     };
     match command {
         Command::Help => {
-            println!("wrp-zeroconf serve --listen HOST:PORT [--trust-key HEX] [--revocation-store FILE] [--propagate-to HOST:PORT[,..]] | node --id ID [--listen HOST:PORT] --rendezvous HOST:PORT[,..] [--relay HOST:PORT[,..]] [--peer ID] [--text TEXT] [--advertise ADDR[:PORT],..] [--peer-invite JSON|@FILE] [--secret S] [--signing-key HEX64] [--refresh-seconds N] [--no-direct] [--revoke [--revoke-seq N]] | tunnel-host --id ID --relay HOST:PORT [--session ID] --target HOST:PORT [--listen HOST:PORT] | turn-server --listen HOST:PORT --public-ip IP --user NAME=PASSWORD [--realm R] [--relay-bind ADDR] | turn-host --server HOST:PORT --username U --password P --realm R --target HOST:PORT [--allow-peer IP]
+            println!("wrp-zeroconf serve --listen HOST:PORT [--trust-key HEX] [--revocation-store FILE] [--records-store FILE] [--propagate-to HOST:PORT[,..]] | stun-probe --server HOST:PORT [--timeout-ms N] | node --id ID [--listen HOST:PORT] --rendezvous HOST:PORT[,..] [--relay HOST:PORT[,..]] [--peer ID] [--text TEXT] [--advertise ADDR[:PORT],..] [--peer-invite JSON|@FILE] [--secret S] [--signing-key HEX64] [--refresh-seconds N] [--no-direct] [--revoke [--revoke-seq N]] | tunnel-host --id ID --relay HOST:PORT [--session ID] --target HOST:PORT [--listen HOST:PORT] | turn-server --listen HOST:PORT --public-ip IP --user NAME=PASSWORD [--realm R] [--relay-bind ADDR] [--audit-log FILE] [--credential-ttl SECONDS] [--auth-rate N] | turn-host --server HOST:PORT --username U --password P --realm R --target HOST:PORT [--allow-peer IP] [--rendezvous HOST:PORT --id NODE_ID [--max-peers N]]
 Rendezvous + relay, node, QUIC tunnel forwarder and standard TURN server/host CLI for wrp-zero-config/1. TURN uses long-term credentials (RFC 8656 via the turn crate).");
         }
         Command::Serve {
             listen,
             trust_keys,
             revocation_store,
+            record_store,
             propagate,
         } => run_serve(
             &listen,
             &trust_keys,
             revocation_store.as_deref(),
+            record_store.as_deref(),
             &propagate,
         ),
         Command::Node(node_args) => match run_node(&node_args) {
@@ -2300,6 +2824,32 @@ Rendezvous + relay, node, QUIC tunnel forwarder and standard TURN server/host CL
             if let Err(error) = run_turn_host(&turn_host) {
                 eprintln!("{}", json!({"event": "error", "error": error}));
                 std::process::exit(1);
+            }
+        }
+        Command::StunProbe { server, timeout_ms } => {
+            let outcome = resolve_socket(&server).and_then(|address| {
+                wrp_node::stun::query(address, Duration::from_millis(timeout_ms.clamp(100, 5_000)))
+                    .map_err(|error| error.to_string())
+                    .map(|mapped| (address, mapped))
+            });
+            match outcome {
+                Ok((address, mapped)) => {
+                    println!(
+                        "{}",
+                        json!({
+                            "event": "stun-mapping",
+                            "profile": PROFILE,
+                            "server": address.to_string(),
+                            "address": mapped.to_string(),
+                            "ip": mapped.ip().to_string(),
+                            "port": mapped.port(),
+                        })
+                    );
+                }
+                Err(error) => {
+                    eprintln!("{}", json!({"event": "error", "error": error}));
+                    std::process::exit(1);
+                }
             }
         }
     }
@@ -2774,5 +3324,72 @@ mod tests {
         let replay = handle(&mut reloaded, &register, node_addr);
         assert_eq!(replay[0].0["reason"], "revoked");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn turn_listen_and_permit_are_forwarded() {
+        let mut state = State::default();
+        let host = address(41000);
+        let client = address(41001);
+        let listen = handle(
+            &mut state,
+            &json!({"type": "turn_listen", "node_id": "alice"}),
+            host,
+        );
+        assert_eq!(listen[0].0["type"], "turn_listened");
+        assert_eq!(listen[0].0["node_id"], "alice");
+        let forwarded = handle(
+            &mut state,
+            &json!({"type": "turn_permit", "target": "alice", "peer": "203.0.113.10:50000"}),
+            client,
+        );
+        assert_eq!(forwarded.len(), 2);
+        assert_eq!(forwarded[0].0["type"], "turn_permit_forwarded");
+        assert_eq!(forwarded[0].1, client);
+        assert_eq!(forwarded[1].0["type"], "turn_permit");
+        assert_eq!(forwarded[1].0["node_id"], "alice");
+        assert_eq!(forwarded[1].0["peer"], "203.0.113.10:50000");
+        assert_eq!(forwarded[1].1, host);
+        let missing = handle(
+            &mut state,
+            &json!({"type": "turn_permit", "target": "nobody", "peer": "203.0.113.10:50000"}),
+            client,
+        );
+        assert_eq!(missing[0].0["type"], "error");
+        assert_eq!(missing[0].0["reason"], "unattached");
+        let multicast = handle(
+            &mut state,
+            &json!({"type": "turn_permit", "target": "alice", "peer": "224.0.0.1:50000"}),
+            client,
+        );
+        assert_eq!(multicast[0].0["type"], "error");
+        assert_eq!(multicast[0].0["reason"], "invalid");
+    }
+
+    #[test]
+    fn turn_credentials_enforce_ttl_and_auth_rate() {
+        use turn::auth::AuthHandler;
+        let mut keys = std::collections::HashMap::new();
+        keys.insert("u".to_owned(), turn::auth::generate_auth_key("u", "r", "p"));
+        let expired = TurnCredentials {
+            keys: keys.clone(),
+            started: Instant::now() - Duration::from_secs(5),
+            ttl: Some(Duration::from_secs(1)),
+            auth_rate: 0,
+            buckets: std::sync::Mutex::new(std::collections::HashMap::new()),
+            audit: TurnAudit::open(None).unwrap(),
+        };
+        assert!(expired.auth_handle("u", "r", address(41001)).is_err());
+        let live = TurnCredentials {
+            keys,
+            started: Instant::now(),
+            ttl: None,
+            auth_rate: 1,
+            buckets: std::sync::Mutex::new(std::collections::HashMap::new()),
+            audit: TurnAudit::open(None).unwrap(),
+        };
+        assert!(live.auth_handle("u", "r", address(41001)).is_ok());
+        assert!(live.auth_handle("u", "r", address(41001)).is_ok());
+        assert!(live.auth_handle("u", "r", address(41001)).is_err());
     }
 }

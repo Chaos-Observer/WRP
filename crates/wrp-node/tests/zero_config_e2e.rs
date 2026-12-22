@@ -627,3 +627,95 @@ fn world_client_reaches_nat_host_via_dual_turn_allocations() {
     let reply = run_world_client(base, Some(discovery_path.to_str().unwrap()));
     assert!(reply.get("Description").is_some(), "{reply}");
 }
+
+#[test]
+fn cross_turn_allocations_negotiate_permission_via_rendezvous() {
+    let directory = Directory::new();
+    let base = &directory.0;
+    credentials(base, "host");
+    credentials(base, "client");
+    let (_host, host_address) = start_host(base);
+
+    let serve_port = free_port();
+    let serve_address = format!("127.0.0.1:{serve_port}");
+    let (_serve, listening) = spawn_reader(
+        env!("CARGO_BIN_EXE_wrp-zeroconf"),
+        &["serve", "--listen", &serve_address],
+    );
+    assert_eq!(listening["event"], "listening", "{listening}");
+
+    let username = "turn-user";
+    let password = "turn-pass";
+    let realm = "wrp-test";
+    let mut servers = Vec::new();
+    for public_ip in ["127.0.0.2", "127.0.0.3"] {
+        let (server, ready) = spawn_reader(
+            env!("CARGO_BIN_EXE_wrp-zeroconf"),
+            &[
+                "turn-server",
+                "--listen",
+                &format!("{public_ip}:0"),
+                "--public-ip",
+                public_ip,
+                "--relay-bind",
+                public_ip,
+                "--realm",
+                realm,
+                "--user",
+                &format!("{username}={password}"),
+            ],
+        );
+        assert_eq!(ready["event"], "turn-listening", "{ready}");
+        servers.push((server, ready["listen"].as_str().unwrap().to_string()));
+    }
+    let turn_host_server = servers[0].1.clone();
+    let turn_client_server = servers[1].1.clone();
+
+    let (_turn_host, host_ready) = spawn_reader(
+        env!("CARGO_BIN_EXE_wrp-zeroconf"),
+        &[
+            "turn-host",
+            "--server",
+            &turn_host_server,
+            "--username",
+            username,
+            "--password",
+            password,
+            "--realm",
+            realm,
+            "--target",
+            &host_address,
+            "--rendezvous",
+            &serve_address,
+            "--id",
+            "alice",
+        ],
+    );
+    assert_eq!(host_ready["event"], "turn-host-ready", "{host_ready}");
+    assert_eq!(host_ready["control"], serve_address);
+    let relayed = host_ready["relayed"].as_str().unwrap().to_string();
+    assert!(relayed.starts_with("127.0.0.2:"), "{relayed}");
+
+    write_client_config(base, &host_address);
+    let discovery_path = base.join("discovery-cross-turn.json");
+    std::fs::write(
+        &discovery_path,
+        json!({
+            "rendezvous": [serve_address],
+            "peer": "alice",
+            "timeout_ms": 150,
+            "turn": {
+                "server": turn_client_server,
+                "username": username,
+                "password": password,
+                "realm": realm,
+                "host_id": "alice",
+                "peer_address": relayed,
+            },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let reply = run_world_client(base, Some(discovery_path.to_str().unwrap()));
+    assert!(reply.get("Description").is_some(), "{reply}");
+}

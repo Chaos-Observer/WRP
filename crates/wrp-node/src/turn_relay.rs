@@ -15,6 +15,7 @@
 use crate::Result;
 use std::{
     collections::HashMap,
+    io::Write,
     net::{IpAddr, SocketAddr, ToSocketAddrs, UdpSocket},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -220,8 +221,20 @@ pub fn start_forwarder(
 /// server without any inbound port.
 pub struct TurnHost {
     pub relayed: Option<SocketAddr>,
+    permit: Option<tokio::sync::mpsc::UnboundedSender<SocketAddr>>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+}
+
+impl TurnHost {
+    /// Create a TURN permission for `peer` on this host allocation by sending
+    /// a one-byte probe through the relayed transport address. Permissions are
+    /// per peer IP and are bounded by the turn crate allocation lifetime.
+    pub fn add_peer(&self, peer: SocketAddr) -> bool {
+        self.permit
+            .as_ref()
+            .is_some_and(|sender| sender.send(peer).is_ok())
+    }
 }
 
 impl Drop for TurnHost {
@@ -259,10 +272,12 @@ pub fn start_host_forwarder(
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let (ready_tx, ready_rx) = mpsc::sync_channel::<std::result::Result<SocketAddr, String>>(1);
+    let (permit_tx, mut permit_rx) = tokio::sync::mpsc::unbounded_channel::<SocketAddr>();
     let username_owned = username.to_owned();
     let password_owned = password.to_owned();
     let realm_owned = realm.to_owned();
 
+    let probe_port = server_address.port();
     let thread = std::thread::Builder::new()
         .name("wrp-turn-host".into())
         .spawn(move || {
@@ -318,7 +333,6 @@ pub fn start_host_forwarder(
                     // one-byte probe to the TURN server's own listening port,
                     // which creates the permission without triggering ICMP
                     // port-unreachable errors on the relay socket.
-                    let probe_port = server_address.port();
                     let _ = relay
                         .send_to(b"\0", SocketAddr::new(relayed.ip(), probe_port))
                         .await;
@@ -343,6 +357,24 @@ pub fn start_host_forwarder(
                 while !flag.load(Ordering::Relaxed) {
                     tokio::select! {
                         _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+                        Some(peer) = permit_rx.recv() => {
+                            // One-byte probe triggers CreatePermission on the
+                            // TURN allocation; peer is the peer's relayed
+                            // socket, which exists, avoiding ICMP unreachable.
+                            if let Err(error) = relay.send_to(b"\0", peer).await {
+                                let mut out = std::io::stdout();
+                                let _ = writeln!(
+                                    out,
+                                    "{}",
+                                    serde_json::json!({
+                                        "event": "turn-permit-error",
+                                        "peer": peer.to_string(),
+                                        "error": error.to_string(),
+                                    })
+                                );
+                                let _ = out.flush();
+                            }
+                        }
                         received = relay.recv_from(&mut relay_buffer) => {
                             match received {
                                 Ok((size, peer)) if size > 0 => {
@@ -399,6 +431,7 @@ pub fn start_host_forwarder(
     match ready_rx.recv_timeout(SETUP_TIMEOUT) {
         Ok(Ok(relayed)) => Ok(TurnHost {
             relayed: Some(relayed),
+            permit: Some(permit_tx),
             stop,
             thread: Some(thread),
         }),

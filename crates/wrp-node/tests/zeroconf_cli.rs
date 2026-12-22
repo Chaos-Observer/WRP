@@ -300,3 +300,104 @@ fn signed_revocation_propagates_to_peer_server_and_survives_restart() {
     assert_eq!(raw_lookup(&addr_b, public)["type"], "not_found");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn records_survive_restart_and_stun_probe_reports_mapping() {
+    let dir = std::env::temp_dir().join(format!("wrp-zeroconf-records-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = dir.join("records.json");
+    let store_text = store.to_str().unwrap().to_owned();
+
+    {
+        let port = free_port();
+        let addr = format!("127.0.0.1:{port}");
+        let (_server, listen) =
+            spawn_reader(&["serve", "--listen", &addr, "--records-store", &store_text]);
+        assert_eq!(listen["event"], "listening");
+        let (node, ready) = spawn_reader(&[
+            "node",
+            "--id",
+            "alice",
+            "--listen",
+            "127.0.0.1:0",
+            "--rendezvous",
+            &addr,
+            "--no-direct",
+            "--advertise",
+            "192.168.1.50:7810",
+        ]);
+        assert_eq!(ready["event"], "ready");
+        drop(node);
+    }
+    assert!(store.is_file(), "records store was not written");
+
+    let port = free_port();
+    let addr = format!("127.0.0.1:{port}");
+    let (_server, listen) =
+        spawn_reader(&["serve", "--listen", &addr, "--records-store", &store_text]);
+    assert_eq!(listen["event"], "listening");
+    let record = raw_lookup(&addr, "alice");
+    assert_eq!(record["type"], "record");
+    assert_eq!(record["node_id"], "alice");
+    assert_eq!(record["candidates"][0]["address"], "192.168.1.50");
+
+    let (ok, mapping) = run_sender(&["stun-probe", "--server", &addr, "--timeout-ms", "1000"]);
+    assert!(ok, "{mapping}");
+    assert_eq!(mapping["event"], "stun-mapping");
+    assert_eq!(mapping["ip"], "127.0.0.1");
+    assert!(mapping["port"].as_u64().unwrap() > 0);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn turn_server_writes_auth_audit_log() {
+    let dir = std::env::temp_dir().join(format!("wrp-turn-audit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let audit = dir.join("turn-audit.jsonl");
+    let port = free_port();
+    let addr = format!("127.0.0.1:{port}");
+    let (_server, listening) = spawn_reader(&[
+        "turn-server",
+        "--listen",
+        &addr,
+        "--public-ip",
+        "127.0.0.1",
+        "--realm",
+        "wrp-test",
+        "--user",
+        "turn-user=turn-pass",
+        "--audit-log",
+        audit.to_str().unwrap(),
+    ]);
+    assert_eq!(listening["event"], "turn-listening", "{listening}");
+    let (_host, ready) = spawn_reader(&[
+        "turn-host",
+        "--server",
+        &addr,
+        "--username",
+        "turn-user",
+        "--password",
+        "turn-pass",
+        "--realm",
+        "wrp-test",
+        "--target",
+        "127.0.0.1:9",
+    ]);
+    assert_eq!(ready["event"], "turn-host-ready", "{ready}");
+    let mut content = String::new();
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while std::time::Instant::now() < deadline {
+        content = std::fs::read_to_string(&audit).unwrap_or_default();
+        if content.contains("\"event\":\"turn-auth\"") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    assert!(content.contains("\"event\":\"turn-auth\""), "{content}");
+    assert!(content.contains("\"ok\":true"), "{content}");
+    assert!(content.contains("\"username\":\"turn-user\""), "{content}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
