@@ -161,7 +161,7 @@ def openssl_command(args):
         )
 
 
-def generate_credentials(workdir: Path):
+def generate_credentials(workdir: Path, days: int = 2):
     required = [
         workdir / name
         for name in (
@@ -191,7 +191,7 @@ def generate_credentials(workdir: Path):
                 "-out",
                 str(cert_pem),
                 "-days",
-                "2",
+                str(days),
                 "-subj",
                 "/CN=localhost",
                 "-addext",

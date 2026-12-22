@@ -390,15 +390,21 @@ pub fn resolve(path: &Path) -> Result<Resolved> {
                 .unwrap_or(DEFAULT_LOOKUP_TIMEOUT_MS)
                 .clamp(1, MAX_LOOKUP_TIMEOUT_MS),
         );
-        let candidates = lookup(
+        match lookup(
             &config.rendezvous,
             peer,
             timeout,
             &config.trusted_keys,
             config.allow_self_signed,
             config.allow_loopback,
-        )?;
-        socket_addresses(&candidates, allow_relay_fallback)?
+        ) {
+            Ok(candidates) => socket_addresses(&candidates, allow_relay_fallback)?,
+            // A configured TURN or relay tunnel is an independent fallback:
+            // an unreachable or empty rendezvous must not prevent it from
+            // being tried (auto mode, zero-config-connectivity-v1 §5 step 7).
+            Err(_) if allow_relay_fallback => Vec::new(),
+            Err(error) => return Err(error),
+        }
     } else if allow_relay_fallback {
         Vec::new()
     } else {
@@ -514,6 +520,62 @@ mod tests {
         let addresses = socket_addresses(&list, false).unwrap();
         assert_eq!(addresses[0].to_string(), "[2001:4860:4860::8888]:7810");
         assert_eq!(addresses[1].to_string(), "8.8.8.8:7810");
+    }
+
+    #[test]
+    fn rendezvous_failure_falls_back_to_tunnel_listener() {
+        let relay = UdpSocket::bind("127.0.0.1:0").unwrap();
+        relay
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let relay_address = relay.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let mut buffer = [0u8; 4096];
+            for _ in 0..2 {
+                let (size, from) = relay.recv_from(&mut buffer).unwrap();
+                let message: serde_json::Value = serde_json::from_slice(&buffer[..size]).unwrap();
+                let reply = match message["type"].as_str() {
+                    Some("attach") => serde_json::json!({
+                        "type": "attached",
+                        "node_id": message["node_id"],
+                    }),
+                    Some("tunnel_open") => serde_json::json!({
+                        "type": "tunnel_opened",
+                        "session": message["session"],
+                        "client_port": 40001u16,
+                        "peer_port": 40002u16,
+                        "ttl_seconds": 600,
+                    }),
+                    _ => serde_json::json!({"type": "error", "reason": "unexpected"}),
+                };
+                let bytes = serde_json::to_vec(&reply).unwrap();
+                relay.send_to(&bytes, from).unwrap();
+            }
+        });
+        let dir =
+            std::env::temp_dir().join(format!("wrp-discovery-fallback-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("discovery.json");
+        let config = serde_json::json!({
+            "rendezvous": ["127.0.0.1:1"],
+            "peer": "alice",
+            "timeout_ms": 60,
+            "tunnel": {
+                "relay": relay_address.to_string(),
+                "node_id": "bob",
+                "session": "auto",
+                "peer": "alice-tunnel",
+            },
+        });
+        fs::write(&path, config.to_string()).unwrap();
+        let resolved = resolve(&path).unwrap();
+        assert_eq!(resolved.addresses.len(), 1);
+        assert!(resolved.addresses[0].ip().is_loopback());
+        assert!(resolved.addresses[0].port() > 0);
+        drop(resolved);
+        server.join().unwrap();
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

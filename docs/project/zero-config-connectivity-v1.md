@@ -1,6 +1,6 @@
 # WRP 零配置全球互联设计 v1
 
-状态：`specified`（设计基线已冻结，2026-12-21 修订；预发布多机互联验证见 §17）。冻结范围：不变量、自动选路、§6.1 控制消息与记录范围、§7 中继规则、§9 验收矩阵与 §12 已定决策。已落地结构记录、Rust/Python 引导与中继服务、签名发布与信任锚、真实 WRP QUIC 经中继隧道和单机多进程/局域网地址的多机验证脚本（见第 13、15、17 节）；标准 TURN 适配已接入（`turn` crate、RFC 8656 长期凭证、`wrp-zeroconf turn-server` CLI 与发现 `turn` 回退，真实 world host/client 端到端测试通过）；MASQUE/CONNECT-UDP、公网原生 IPv6（N2）、多运营者与独立物理机证据尚未完成。本文细化 [全球 P2P 网络 v1 草案](global-p2p-network-v1.md) 的 N3/N4 阶段以及 [全球网络与部署设计](release-design/global-deployment.md) §1、§6，回答一个产品问题：**普通用户不做任何网络配置（不碰路由器、不开端口、不配 IPv6、不买 VPS）时，WRP 节点和客户端如何接入全球网络。**
+状态：`specified`（设计基线已冻结，2026-12-21 修订；预发布多机互联验证见 §17，常驻部署与第二台机器接入见 §18）。冻结范围：不变量、自动选路、§6.1 控制消息与记录范围、§7 中继规则、§9 验收矩阵与 §12 已定决策。已落地结构记录、Rust/Python 引导与中继服务、签名发布与信任锚、真实 WRP QUIC 经中继隧道和单机多进程/局域网地址的多机验证脚本（见第 13、15、17 节）；标准 TURN 适配已接入（`turn` crate、RFC 8656 长期凭证、`wrp-zeroconf turn-server` CLI 与发现 `turn` 回退，真实 world host/client 端到端测试通过）；MASQUE/CONNECT-UDP、公网原生 IPv6（N2）、多运营者与独立物理机证据尚未完成。本文细化 [全球 P2P 网络 v1 草案](global-p2p-network-v1.md) 的 N3/N4 阶段以及 [全球网络与部署设计](release-design/global-deployment.md) §1、§6，回答一个产品问题：**普通用户不做任何网络配置（不碰路由器、不开端口、不配 IPv6、不买 VPS）时，WRP 节点和客户端如何接入全球网络。**
 
 本文不修改 N1/N2/N5/N6 的定义，不替代公网 IPv6 直连验收证据，也不把候选设计升级为已发布标准。
 
@@ -379,3 +379,37 @@ python tools/verify_zero_config_multihost.py local --bin-dir target/debug `
 - **MASQUE/CONNECT-UDP 适配**、跨 TURN 服务商自动权限协商（当前静态 `--allow-peer`）与 TURN 生产凭证/审计/配额治理；
 - 真实 NAT 打洞、对称 NAT、CGNAT 实测；隧道目前是明文 UDP 转发（QUIC 载荷仍端到端加密，但缺少流量混淆、速率控制与持久化撤销）；
 - 完整 enrollment 链/密钥轮换、记录持久化（当前仅撤销阈值持久化）；Python 原型的签名发布与撤销传播。
+
+## 18. 常驻部署与第二台机器接入（2026-12-22）
+
+为了让“第二台机器拉取仓库后可以直接接入”，新增常驻部署工具 `tools/wrp_zeroconf_deploy.py`（profile `wrp-zero-config-deploy/1`）。它管理持久进程、状态文件、日志与可移植连接包，不修改路由或系统防火墙。
+
+| 子命令 | 运行位置 | 作用 |
+| --- | --- | --- |
+| `host` | 主机（运行世界宿主的机器） | 启动 `wrp-world-host`（固定端口 7810，SQLite 持久化）、本机 `wrp-zeroconf serve`（引导+中继+隧道）、`tunnel-host`（监听模式 `auto` 会话）、本机 `turn-server` 与主机侧 `turn-host`、记录发布节点（60 秒刷新）；生成 `deploy/zeroconf/bundle/` 与 `join-bundle.zip`；默认自动执行自检（`auto`/`direct`/`tunnel`/`turn` 四种模式 `Describe`） |
+| `relay` | 公网可达主机（VPS） | 只启动 `serve` 与 `turn-server`，输出引导/中继/TURN 端口与一次性 TURN 凭证，供跨网络场景使用 |
+| `join` | 第二台机器 | 从 `join-bundle.zip` 或解包目录写入工作目录，用 `wrp-world-client` 按 `auto`/`direct`/`tunnel`/`turn`/`all` 模式发 `Describe`；`--watch N` 持续探活 |
+| `status` | 主机 | 核对记录进程是否存活、端点与连接包路径；`--probe [mode]` 在本机重新自检 |
+| `stop` | 主机 | 只终止状态文件中记录的进程（`host` 与 `relay` 的 `--dir` 相互独立） |
+
+连接包内容：`client.json`、`client.cert.der`、`client.key.der`、`host.cert.der`、`invite.json`、`host-info.json`、`discovery-{auto,direct,tunnel,turn}.json`、`JOIN.txt`。凭据为每套部署生成的合成凭据，有效期 3650 天（`verify_zero_config_multihost.py` 的 `generate_credentials` 增加 `days` 参数），连接包含私钥，不得提交到仓库或公开发布；`deploy/` 已加入 `.gitignore`。
+
+典型流程：
+
+```powershell
+# 1. 本机部署（同局域网可直接对接；跨网络时改在第 2 步部署 relay 后用 --relay-addr）
+python tools/wrp_zeroconf_deploy.py host --bin-dir target/debug
+# 2. 把 deploy/zeroconf/join-bundle.zip 复制到第二台机器（私密传输）
+# 3. 第二台机器（branch wrp-v1-alpha）：
+cargo build --locked -p wrp-node --bins
+python tools/wrp_zeroconf_deploy.py join --bundle join-bundle.zip --workdir client-bob --mode all
+python tools/wrp_zeroconf_deploy.py join --bundle join-bundle.zip --workdir client-bob --mode auto --watch 10
+```
+
+跨网络（第二台机器不在同一局域网）：先在一台双方都能出站访问的公网主机执行 `python tools/wrp_zeroconf_deploy.py relay --public-ip <VPS_IP> --turn-password <PW>`（云安全组/防火墙放行 UDP 9000、3478、49152-65535），再在主机执行 `python tools/wrp_zeroconf_deploy.py host --relay-addr <VPS_IP>:9000 --turn-server <VPS_IP>:3478 --turn-password <PW>`。此时记录发布节点只发布中继范围候选；发现层已修正为：`rendezvous` 查询失败或无可用直连候选且配置了 `turn`/`tunnel` 时不再整体失败，而是继续尝试 TURN/隧道回退（单测 `rendezvous_failure_falls_back_to_tunnel_listener`），符合 §5 第 7 步“引导不可达不阻塞回退”的语义。
+
+防火墙：部署工具不静默改动系统防火墙。Windows 下在部署目录生成 `firewall.ps1`（为 `wrp-zeroconf.exe`、`wrp-world-host.exe` 添加入站允许规则），非管理员运行时不会应用，需在管理员 PowerShell 执行一次；Linux 生成 `firewall.sh`（ufw UDP 规则）。未放行时同机自检仍会通过（本机流量不验证入站规则），但第二台机器可能被主机防火墙拦截。
+
+已验证（2026-12-22，单台 Windows 主机、局域网地址 192.168.1.101、进程常驻）：`host` 启动 6 个守护进程（世界宿主、中继、TURN 服务、隧道主机、TURN 主机、发布节点），自检 `auto/direct/tunnel/turn` 全部通过；跨一次独立命令调用后 `status --probe` 仍 4/4 通过（进程未被父进程退出回收）；对 `join-bundle.zip` 解包后的 `join --mode all` 4/4 通过；`relay` 独立角色与 `host --relay-addr` 外部中继模式的自检同样 4/4 通过。`cargo test -p wrp-node --locked` 全量通过（lib 27 含新增发现回退单测、bin 9、`zero_config_e2e` 7、`zeroconf_cli` 3 等），`cargo clippy -p wrp-node --all-targets --locked -- -D warnings` 与 `cargo fmt --all -- --check` 通过，`verify_zero_config_multihost.py local` 三模式通过。
+
+边界：上述验证均在单台物理机完成，仍不构成“两台独立物理机”的 N2/public 验收记录；本机只有局域网 IPv4（无公网 IPv6/公网 UDP 入站），跨网络对接必须依赖 §17 的可达 `relay`/TURN 部署；本工具不实现 NAT 打洞、不自动配置防火墙/路由器，MASQUE、TURN 生产凭证审计、enrollment 链与密钥轮换仍属未完成项。
