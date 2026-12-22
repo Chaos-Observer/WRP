@@ -16,6 +16,7 @@
 
 ## 目录分工
 
+- [工程目录布局](project/architecture/repository-layout-v1.md)规定源码、规约、验证和生成物边界。
 - [architecture](project/architecture/README.md) 解释跨服务约束、故障模型与验收场景。[release-design](project/release-design/README.md) 记录首版交付条件。设计版本与具体线协议版本分别管理。
 - [runtime](project/runtime/) 保存 Rust 运行时与服务实现设计。[domains](project/domains/) 定义用户和世界能观察到的语义。[worlds](project/worlds/) 描述试验场景。[operations](project/operations/) 面向运行节点和复核结果的人。
 - [evidence](project/evidence/README.md) 保存可公开复核的限定范围摘要。历史实测以其对应提交、运行条件和时间为准。文中的本地 `artifacts/` 路径和门户 `reports/` 路径不随源码分发。

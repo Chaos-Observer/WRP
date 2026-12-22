@@ -10,7 +10,7 @@ WRP 的目标是让世界、资产、创作、社交、消息和 AI 服务由参
 
 | 打算做什么 | 从这里开始 |
 | --- | --- |
-| 评审协议与首版范围 | [文档入口](docs/README.md) · [机器规约与向量](specs/README.md) · [发布依赖表](docs/project/architecture/module-index.md#发布依赖与验证范围) |
+| 评审协议与首版范围 | [文档入口](docs/README.md) · [工程目录布局](docs/project/architecture/repository-layout-v1.md) · [机器规约与向量](specs/README.md) · [发布依赖表](docs/project/architecture/module-index.md#发布依赖与验证范围) |
 | 修改 Rust 实现 | [Cargo 工作区](Cargo.toml) · [运行节点分层](crates/wrp-node/README.md) · [复制状态机](crates/wrp-replication/src/) |
 | 运行实例 | [账户与资产](docs/project/architecture/account-assets.md) · [Rust 工坊](docs/project/architecture/workshop.md) · [独立 Link 试验](experiments/wrp-link/README.md) · [门户源码](https://github.com/Chaos-Observer/WRP-Platform) |
 | 复验与贡献 | [贡献指南](CONTRIBUTING.md) · [合规验证](conformance/README.md) · [工程工具](tools/README.md) · [历史资料](docs/history/README.md) |
