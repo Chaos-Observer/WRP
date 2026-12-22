@@ -1,12 +1,20 @@
 # WRP 当前交付与验收状态
 
-## 最新资产与双地址族开发增量
+当前分支的状态以[模块清单](architecture/module-index.md)与[发布依赖](../../specs/release/v1-design-plan.json)为准。下面按阶段保存历史验证记录。标注“本地”的路径仅供持有原始档案的人复核。
 
-2026-12-21 的 Rust 工作区独立重跑使用 Rust 1.89.0、单构建任务、无调试信息和临时 target 目录，`cargo test --workspace --locked` 以退出码 0 完成，详见 [当前 Rust 工作区证据](../../artifacts/current-rust-workspace-test-20261221.md)。这只确认 Rust 源码与本地进程测试，不扩大浏览器、公共 IPv6 或分布式多运营者验收范围。
+## 2026-12-22 节点分层与连接恢复
 
-[资产复制设计与边界](rust-assets-replication.md)和[客户端双地址族路由](rust-world-client-routing.md)记录本次代码及兼容性。资产新增内部复制应用、独立数据库、检查点、16 条共享向量、3/24 voter 回环 QUIC 与全组保留库重启。客户端新增显式双地址族套接字、IPv6 优先只读探测、同 voter 多地址和原业务单次发送。世界与北岭时钟超时返回独立未知结果。
+[Rust 节点](../../crates/wrp-node/README.md)按连接、客户端、运行时、服务与命令入口组织。试验目录支持[独立用途的签名撤销](architecture/directory-recovery.md)、原子快照、部分确认和重启后租约恢复。本机验证覆盖两个目录、断线续租、固定和自动隧道。分发包未随开发分支更新。
 
-[资产结构契约报告](../../artifacts/asset-contract-v1-20261221/verification.json)通过 25 项检查。[新整栈报告](../../artifacts/alpha-assets-dual-stack-v1-20261221/verification.json)与[新三物理设备报告](../../artifacts/three-physical-assets-dual-stack-v1-20261221/verification.json)是本增量冻结验证入口，须读取实际 passed、输入漂移及清理结果，链接本身不构成通过。下面历史报告均不覆盖本次新增源码。
+[三机协作工坊](architecture/workshop-journal-physical-20261222.json)和[四组复制服务](replica-physical-20261222.json)是先前实现的限定范围记录。请核对各自的提交、身份模型和网络条件。
+
+## 2026-12-21 资产与双地址族开发增量
+
+2026-12-21 的 Rust 工作区独立重跑使用 Rust 1.89.0、单构建任务、无调试信息和临时 target 目录，`cargo test --workspace --locked` 以退出码 0 完成，详见 当前 Rust 工作区证据（本地 `artifacts/current-rust-workspace-test-20261221.md`）。这只确认 Rust 源码与本地进程测试，不扩大浏览器、公共 IPv6 或分布式多运营者验收范围。
+
+[资产复制设计与边界](runtime/rust-assets-replication.md)和[客户端双地址族路由](runtime/rust-world-client-routing.md)记录本次代码及兼容性。资产新增内部复制应用、独立数据库、检查点、16 条共享向量、3/24 voter 回环 QUIC 与全组保留库重启。客户端新增显式双地址族套接字、IPv6 优先只读探测、同 voter 多地址和原业务单次发送。世界与北岭时钟超时返回独立未知结果。
+
+资产结构契约报告（本地 `artifacts/asset-contract-v1-20261221/verification.json`）通过 25 项检查。新整栈报告（本地 `artifacts/alpha-assets-dual-stack-v1-20261221/verification.json`）与新三物理设备报告（本地 `artifacts/three-physical-assets-dual-stack-v1-20261221/verification.json`）是本增量冻结验证入口，须读取实际 passed、输入漂移及清理结果，链接本身不构成通过。下面历史报告均不覆盖本次新增源码。
 
 资产现有 Rust 认证服务、原生客户端、伴随进程和门户余额操作页，含真实三进程与双浏览器丢确认恢复测试。当前链路使用静态 mTLS 身份登记和固定可信 voter。稳定账户恢复、设备撤销、物品实例模型、世界与资产原子交互、托管及跨域原子转移仍未完成。最新浏览器专项已单独通过，但尚未纳入当前源码范围的整栈或三机冻结报告。全球公网、独立运营者、完整 E2EE、AI 共创、长期容量和正式分发仍未完成。单机 24 voter 与三物理设备证据的拓扑范围须分别说明。
 
@@ -20,33 +28,33 @@
 
 本轮补齐了若干面向长期实现的设计草案，并与现有 alpha 范围分开标注。它们定义方向和验收条件，没有表示相应功能已由运行时实现。
 
-- [分布式写入语义](distributed-write-semantics-v1.md)规定单权威域多写入者排序、版本前提、未知结果、逻辑时钟与跨区恢复。
-- [复制组成员变更](membership-transition-v1.md)规定未来动态成员的双多数过渡和密钥轮换。当前静态 CFT 组不支持动态成员。
-- [稳定账户与恢复](identity-recovery-v1.md)规定跨世界的自持身份、设备与恢复策略。当前仍是静态证书到 actor 的实验映射。
+- [分布式写入语义](runtime/distributed-write-semantics-v1.md)规定单权威域多写入者排序、版本前提、未知结果、逻辑时钟与跨区恢复。
+- [复制组成员变更](runtime/membership-transition-v1.md)规定未来动态成员的双多数过渡和密钥轮换。当前静态 CFT 组不支持动态成员。
+- [稳定账户与恢复](domains/identity-recovery-v1.md)规定跨世界的自持身份、设备与恢复策略。当前仍是静态证书到 actor 的实验映射。
 - [全球 P2P 网络](global-p2p-network-v1.md)规定公网 IPv6、双栈 QUIC、发现、中继与本地加速边界。公网 IPv6、中继和去中心化发现尚未验收。
-- [社交 E2EE](social-e2ee-v1.md)以 MLS RFC 9420 为基准。当前社交服务仅测试合成信封，不提供 E2EE。
-- [资产与世界物件交互](asset-object-world-interactions-v1.md)定义实例物品、资源、容器、空间状态与跨域交互。现有资产 alpha 仅为可计量余额和预留。
-- [AI 代理委托](ai-agent-delegation-v1.md)定义权限、预算、撤权与归因。当前没有受信 AI 代理执行器或委托链。
+- [社交 E2EE](domains/social-e2ee-v1.md)以 MLS RFC 9420 为基准。当前社交服务仅测试合成信封，不提供 E2EE。
+- [资产与世界物件交互](domains/asset-object-world-interactions-v1.md)定义实例物品、资源、容器、空间状态与跨域交互。现有资产 alpha 仅为可计量余额和预留。
+- [AI 代理委托](domains/ai-agent-delegation-v1.md)定义权限、预算、撤权与归因。当前没有受信 AI 代理执行器或委托链。
 - [区域容量模拟](../../tools/simulate_region_capacity.py)和[模拟器测试](../../tools/test_simulate_region_capacity.py)以明确假设运行 30 组规划情景。估计结果不能替代 Rust 基准或真实容量承诺。
 
 ## 当前首版推进与发布门槛
 
-[本轮跨模块复核与执行顺序](release-gap-review-20261221.md)汇总已核查能力、代码改进、依赖和剩余交付条件。
+[本轮跨模块复核与执行顺序](../history/20261221/release-gap-review-20261221.md)汇总已核查能力、代码改进、依赖和剩余交付条件。
 
 ## 当前代码和证据基线
 
 WRP 是全球去中心化分布式运行系统。账户、社交、创作、AI、物品和世界由参与者选择的节点承载。WRP-Platform 是可以退出的门户。Rust 是复制和运行内核。此处通过的是受控 alpha，不是全球首版发布许可。
 
-- [当前改动前的单机整栈证据](../../artifacts/alpha-coast-social-alpine-v3-20261221/verification.json)通过 9/9 组、158 项 Rust 测试、40 项 Web 单元、10 个开发和 11 个生产构建浏览器场景，源摘要无漂移。
-- [当前改动前的三物理设备组合证据](../../artifacts/three-physical-coast-social-alpine-v3-20261221/verification.json)在 Windows x86_64、Linux ARM64、Linux x86_64 对海岸、社交和北岭分别建组，70/70 项通过，二平台工作区测试及对应二进制构建通过，所有临时目录清理。
-- [最新可复核索引](../../artifacts/coast-social-alpine-v3-review-20261221/README.md)保存证据校验、拓扑、场景边界和截图。
+- 当前改动前的单机整栈证据（本地 `artifacts/alpha-coast-social-alpine-v3-20261221/verification.json`）通过 9/9 组、158 项 Rust 测试、40 项 Web 单元、10 个开发和 11 个生产构建浏览器场景，源摘要无漂移。
+- 当前改动前的三物理设备组合证据（本地 `artifacts/three-physical-coast-social-alpine-v3-20261221/verification.json`）在 Windows x86_64、Linux ARM64、Linux x86_64 对海岸、社交和北岭分别建组，70/70 项通过，二平台工作区测试及对应二进制构建通过，所有临时目录清理。
+- 最新可复核索引（本地 `artifacts/coast-social-alpine-v3-review-20261221/README.md`）保存证据校验、拓扑、场景边界和截图。
 - [协议和设计基线](first-distributed-design.md)仍是跨长期演进候选。实例 profile 的出现不表示整个 WRP 能力已封板。
 - 本轮追加了北岭协议与共享向量、客户端回退检测和恢复测试。以上报告覆盖追加前的北岭完整链路，不能扩展覆盖后续变化。新一轮报告须在输入冻结后重新取得。
 
 ## 本轮冻结验证入口
 
-- [北岭独立 JSON Schema 验证](../../artifacts/alpine-jsonschema-final-20261221/verification.json)通过 15 项检查，覆盖固定向量与标准 schema 结构。操作键相等关系由业务验证器检查。
-- [本轮整栈报告](../../artifacts/alpha-coast-social-alpine-final-20261221/verification.json)与[本轮三物理设备报告](../../artifacts/three-physical-coast-social-alpine-final-20261221/verification.json)作为冻结验证输出入口。是否存在、是否通过、输入是否一致和清理是否成功，须直接检查各报告，链接本身不表示通过。
+- 北岭独立 JSON Schema 验证（本地 `artifacts/alpine-jsonschema-final-20261221/verification.json`）通过 15 项检查，覆盖固定向量与标准 schema 结构。操作键相等关系由业务验证器检查。
+- 本轮整栈报告（本地 `artifacts/alpha-coast-social-alpine-final-20261221/verification.json`）与本轮三物理设备报告（本地 `artifacts/three-physical-coast-social-alpine-final-20261221/verification.json`）作为冻结验证输出入口。是否存在、是否通过、输入是否一致和清理是否成功，须直接检查各报告，链接本身不表示通过。
 - 本轮追加社交合成信封入口限制与北岭页面自动状态刷新。社交仅接收固定测试标记及零填充，不提供保密性，也不擦除旧数据。北岭自动刷新采用可见页限频与错误退避，尚无服务器推送订阅。
 
 ## 分布式首版发布硬门槛
@@ -77,45 +85,45 @@ WRP 是全球去中心化分布式运行系统。账户、社交、创作、AI�
 
 ## 北岭共享规则接入
 
-[海岸和社交三机复验](../../artifacts/world-social-alpine-review-v2-20261221/README.md)通过 58 项检查，早于北岭 Rust 接入。北岭现有独立 Rust 应用、节点、原生客户端和本机伴随。三实例回环 QUIC 通过争用和主节点退出恢复。双浏览器首次跑到第三站时超时，调整隐藏页和减少动态效果模式的渲染、以键盘执行移动后专项通过两人协作、故意丢确认、原键恢复、关闭页面和伴随后原生查询。北岭场景当前使用合成气象值，队友进度在动作或手动刷新后更新。
+海岸和社交三机复验（本地 `artifacts/world-social-alpine-review-v2-20261221/README.md`）通过 58 项检查，早于北岭 Rust 接入。北岭现有独立 Rust 应用、节点、原生客户端和本机伴随。三实例回环 QUIC 通过争用和主节点退出恢复。双浏览器首次跑到第三站时超时，调整隐藏页和减少动态效果模式的渲染、以键盘执行移动后专项通过两人协作、故意丢确认、原键恢复、关闭页面和伴随后原生查询。北岭场景当前使用合成气象值，队友进度在动作或手动刷新后更新。
 
 ## 历史记录（以下状态均以当时源码为范围）
 
 ### 此前社交复制与第二场景
 
-[社交复制服务](rust-social-replication-design.md)已连接 Rust 运行框架、原生客户端、本机伴随与 Web。单机三进程和双浏览器专项通过主节点退出、原键恢复、群撤权、门户退出后原生查询。单机进程测试另覆盖少数派拒绝和保留库重启。编码状态上限 520192 字节。只用合成信封。新场景 /world/alpine 已通过本地校准和返回任务，尚未接入共享 Rust 状态机。全球公网、多运营者、生产身份和端到端加密未验收，继续暂停分发。
+[社交复制服务](runtime/rust-social-replication-design.md)已连接 Rust 运行框架、原生客户端、本机伴随与 Web。单机三进程和双浏览器专项通过主节点退出、原键恢复、群撤权、门户退出后原生查询。单机进程测试另覆盖少数派拒绝和保留库重启。编码状态上限 520192 字节。只用合成信封。新场景 /world/alpine 已通过本地校准和返回任务，尚未接入共享 Rust 状态机。全球公网、多运营者、生产身份和端到端加密未验收，继续暂停分发。
 
-[先前组合失败记录](../../artifacts/alpha-social-checkpoint-v1-20261221/verification.json)保留。Clippy 编译时缺少导入且运行中修改了输入，该报告无通过效力。后续只接受独立新目录、全部通过且输入未漂移的报告。
+先前组合失败记录（本地 `artifacts/alpha-social-checkpoint-v1-20261221/verification.json`）保留。Clippy 编译时缺少导入且运行中修改了输入，该报告无通过效力。后续只接受独立新目录、全部通过且输入未漂移的报告。
 
-[第一次整栈测试](../../artifacts/alpha-social-replication-alpine-v1-20261221/verification.json)通过 7/9 组，失败于未区分世界配置与社交配置，以及旧页面仍预期无复制能力。[第一次三机测试](../../artifacts/three-physical-world-social-v1-20261221/verification.json)在 Linux 上复现了相同配置问题，未进入跨机运行。已将未标明类型的副本配置限定为世界，要求社交组显式声明 host_profile，增加反向隔离测试，并同步页面的隐私提示断言。
+第一次整栈测试（本地 `artifacts/alpha-social-replication-alpine-v1-20261221/verification.json`）通过 7/9 组，失败于未区分世界配置与社交配置，以及旧页面仍预期无复制能力。第一次三机测试（本地 `artifacts/three-physical-world-social-v1-20261221/verification.json`）在 Linux 上复现了相同配置问题，未进入跨机运行。已将未标明类型的副本配置限定为世界，要求社交组显式声明 host_profile，增加反向隔离测试，并同步页面的隐私提示断言。
 
 ## 世界客户端故障接入增量（此前版本）
 
 世界 Describe 新增认证连接推导的 actor 及复制宿主持久固定的授权摘要。世界伴随进程每次转发前都在同一 TLS 连接核对账户主体与域，未先 GET 会话也无法跳过。可选 replica_group 由操作者登记一个主路径及至多七个备用路径，分别固定证书与同一授权摘要，通过有界并行的 Describe 和 quorum Snapshot 选择可用副本。业务只发送一次，丢确认或 Unavailable 不会自动转向其他节点重发。社交组另行登记独立的策略与证书。
 
-专项通过错误账户、授权摘要、逐路径证书拒绝、取消探测清理、丢确认只发送一次、三独立进程主节点退出、同一伴随进程恢复原键及少数派拒绝。真实双浏览器专项在采集确认丢失后停止主节点，保留原伴随进程与端点清单，刷新、原键查询并继续完成全部采集、返回与建造。该浏览器专项首次失败于临时配置写入交接，已集中使用原 Python fixture 生成配置后通过，[首次失败记录](../../artifacts/world-routing-browser-first-attempt-20261221/failure.json)保留，不归为业务通过。
+专项通过错误账户、授权摘要、逐路径证书拒绝、取消探测清理、丢确认只发送一次、三独立进程主节点退出、同一伴随进程恢复原键及少数派拒绝。真实双浏览器专项在采集确认丢失后停止主节点，保留原伴随进程与端点清单，刷新、原键查询并继续完成全部采集、返回与建造。该浏览器专项首次失败于临时配置写入交接，已集中使用原 Python fixture 生成配置后通过，首次失败记录（本地 `artifacts/world-routing-browser-first-attempt-20261221/failure.json`）保留，不归为业务通过。
 
-最终本地组合见[客户端路由组合报告](../../artifacts/alpha-world-routing-v1-20261221/verification.json)，物理多机见[客户端路由三机报告](../../artifacts/three-physical-replicas-routing-v1-20261221/verification.json)。该版本本地 9/9 组、物理三机 32/32 项通过，两份报告输入无漂移，早于下述泛型重构。两类证据互不替代。设计、配置、兼容性及额外探测成本见[世界客户端路由契约](rust-world-client-routing.md)。请求槽耗尽统一返回 Unavailable，保留原键，避免临时负载把已接受的原键重试误报为业务拒绝。世界和社交专项覆盖槽满前后原决定恢复。
+最终本地组合见客户端路由组合报告（本地 `artifacts/alpha-world-routing-v1-20261221/verification.json`），物理多机见客户端路由三机报告（本地 `artifacts/three-physical-replicas-routing-v1-20261221/verification.json`）。该版本本地 9/9 组、物理三机 32/32 项通过，两份报告输入无漂移，早于下述泛型重构。两类证据互不替代。设计、配置、兼容性及额外探测成本见[世界客户端路由契约](runtime/rust-world-client-routing.md)。请求槽耗尽统一返回 Unavailable，保留原键，避免临时负载把已接受的原键重试误报为业务拒绝。世界和社交专项覆盖槽满前后原决定恢复。
 
 本增量不提供公网发现、跨地址族切换、中继、动态成员、稳定账户、社交复制或 E2EE，也没有解除发布阻塞。
 
 ## 本轮有效证据与社交接入候选
 
-世界复制的[完整本地组合报告](../../artifacts/alpha-replication-final-20261221/verification.json)为 9/9，通过 24 项 Web 单元、6 个开发浏览器场景和 7 个生产浏览器场景，源码前后摘要相同。[三物理副本报告](../../artifacts/three-physical-replicas-final-20261221/verification.json)通过全部 25 项检查，ARM64 与 x86_64 远端工作区测试及正式二进制构建均退出 0，三个临时目录均已清理。该物理报告覆盖复制主节点退出、多数派续写、唯一资源并发竞争、少数派拒绝确认和全部进程保留数据库重启。限于私网 IPv4、同一信任管理环境和静态 CFT，未验证公网 IPv6 或独立运营者。这两份报告早于下述社交浏览器新增代码，不能扩展其源码范围。
+世界复制的完整本地组合报告（本地 `artifacts/alpha-replication-final-20261221/verification.json`）为 9/9，通过 24 项 Web 单元、6 个开发浏览器场景和 7 个生产浏览器场景，源码前后摘要相同。三物理副本报告（本地 `artifacts/three-physical-replicas-final-20261221/verification.json`）通过全部 25 项检查，ARM64 与 x86_64 远端工作区测试及正式二进制构建均退出 0，三个临时目录均已清理。该物理报告覆盖复制主节点退出、多数派续写、唯一资源并发竞争、少数派拒绝确认和全部进程保留数据库重启。限于私网 IPv4、同一信任管理环境和静态 CFT，未验证公网 IPv6 或独立运营者。这两份报告早于下述社交浏览器新增代码，不能扩展其源码范围。
 
 社交接入新增认证 Describe、仅本人关系查询和仅本人群角色查询。不存在与无资格的群统一返回 Forbidden，接口不枚举第三方关系或成员列表。独立 `wrp-social-companion` 复用世界伴随服务的 loopback、Origin、Host、能力口令、期限和配额防护，且每次转发前在同一认证 QUIC 连接核对配置主体与域，跳过 HTTP 会话发现也无法绕过。世界和社交具有不同服务与能力，不把世界复制自动扩展为社交复制。
 
-门户社区和消息路由已接此服务，支持关注、取消关注、屏蔽、解屏蔽、建群、邀请、接受、退出、移除、邮箱分页与原键恢复。仅开放固定合成信封发送，尚无真实私聊输入框、E2EE、送达或已读回执。恢复记录绑定域与主体，只保留当前测试命令和合成字节，口令仅在内存。真实消息上线须先集成成熟端到端加密、多设备和恢复能力。设计见[社交浏览器契约](rust-social-browser-design.md)，操作方式见[社交运行说明](rust-social-service-operator-guide.md)。
+门户社区和消息路由已接此服务，支持关注、取消关注、屏蔽、解屏蔽、建群、邀请、接受、退出、移除、邮箱分页与原键恢复。仅开放固定合成信封发送，尚无真实私聊输入框、E2EE、送达或已读回执。恢复记录绑定域与主体，只保留当前测试命令和合成字节，口令仅在内存。真实消息上线须先集成成熟端到端加密、多设备和恢复能力。设计见[社交浏览器契约](runtime/rust-social-browser-design.md)，操作方式见[社交运行说明](operations/rust-social-service-operator-guide.md)。
 
-社交专项的本地 Rust QUIC、独立进程和 HTTP 测试通过，Web 单元目前 36 项通过。双浏览器专项完成收件同意、丢确认刷新原键查询、屏蔽、入群后历史边界、移除后拒绝读取和门户页面退出后原生客户端查询，并检查 390px 布局与口令不入浏览器持久存储。首轮[社交接入组合报告](../../artifacts/alpha-social-browser-final-20261221/verification.json)为 8/9，唯一失败组是仍把社区与消息视为占位页的两项旧 Web 断言。Rust、类型检查、构建和两组浏览器均通过。两项旧断言已修正并增加 UI 测试，专项 36 项单元通过，失败报告保留。后续[完整组合报告](../../artifacts/alpha-social-policy-v2-20261221/verification.json)已通过 9/9，包含 133 项 Rust 活动测试、36 项 Web 单元、7 个开发浏览器场景和 8 个生产浏览器场景，`changed_inputs=[]`。
+社交专项的本地 Rust QUIC、独立进程和 HTTP 测试通过，Web 单元目前 36 项通过。双浏览器专项完成收件同意、丢确认刷新原键查询、屏蔽、入群后历史边界、移除后拒绝读取和门户页面退出后原生客户端查询，并检查 390px 布局与口令不入浏览器持久存储。首轮社交接入组合报告（本地 `artifacts/alpha-social-browser-final-20261221/verification.json`）为 8/9，唯一失败组是仍把社区与消息视为占位页的两项旧 Web 断言。Rust、类型检查、构建和两组浏览器均通过。两项旧断言已修正并增加 UI 测试，专项 36 项单元通过，失败报告保留。后续完整组合报告（本地 `artifacts/alpha-social-policy-v2-20261221/verification.json`）已通过 9/9，包含 133 项 Rust 活动测试、36 项 Web 单元、7 个开发浏览器场景和 8 个生产浏览器场景，`changed_inputs=[]`。
 
 首版全球分布式交付尚未完成，分发继续暂停。下一批核心缺口为稳定身份与设备恢复、社交复制与成熟 E2EE、长期历史和磁盘故障、动态成员变更、公网 IPv6/中继、跨运营者互通、跨世界资产与多个完整现实风实例。
 
 ## 静态复制授权配置绑定候选
 
-复制 RPC 显式升级至 `wrp-raft-quic-alpha/2`。应用剖面、voter 身份与证书、用户证书到 actor 的映射共同形成排序稳定的授权配置摘要。请求和响应均绑定该摘要，SQLite 在 Raft 启动前持久固定它。重启更改 actor 映射、删用户或替换 voter 证书将拒绝启动，地址和 TLS server name 的路径调整不改变权限摘要。具有历史但缺少摘要的旧库保留原文件并拒绝启动，尚无迁移器。设计见[复制授权配置契约](rust-replication-enrollment.md)。
+复制 RPC 显式升级至 `wrp-raft-quic-alpha/2`。应用剖面、voter 身份与证书、用户证书到 actor 的映射共同形成排序稳定的授权配置摘要。请求和响应均绑定该摘要，SQLite 在 Raft 启动前持久固定它。重启更改 actor 映射、删用户或替换 voter 证书将拒绝启动，地址和 TLS server name 的路径调整不改变权限摘要。具有历史但缺少摘要的旧库保留原文件并拒绝启动，尚无迁移器。设计见[复制授权配置契约](runtime/rust-replication-enrollment.md)。
 
-复制库专项 16 项通过，三独立进程变更配置拒绝与保留数据库重启专项通过。新增 readiness 显示剖面及非秘密摘要，仅证明监听已绑定。[新三物理副本报告](../../artifacts/three-physical-replicas-policy-v2-20261221/verification.json)通过全部 27 项检查，包括三份摘要一致、保留数据库重启后不变、主进程退出、多数派续写、唯一资源单赢家和少数派拒绝确认。两台 Linux 工作区测试及二进制构建均成功，三个临时目录清理成功，`changed_inputs=[]`。该证据限于私网 IPv4 和同一信任管理环境。静态配置固定不提供在线撤权、动态成员或设备恢复。
+复制库专项 16 项通过，三独立进程变更配置拒绝与保留数据库重启专项通过。新增 readiness 显示剖面及非秘密摘要，仅证明监听已绑定。新三物理副本报告（本地 `artifacts/three-physical-replicas-policy-v2-20261221/verification.json`）通过全部 27 项检查，包括三份摘要一致、保留数据库重启后不变、主进程退出、多数派续写、唯一资源单赢家和少数派拒绝确认。两台 Linux 工作区测试及二进制构建均成功，三个临时目录清理成功，`changed_inputs=[]`。该证据限于私网 IPv4 和同一信任管理环境。静态配置固定不提供在线撤权、动态成员或设备恢复。
 
 ## Rust 多副本世界服务增量
 
@@ -123,9 +131,9 @@ WRP 是全球去中心化分布式运行系统。账户、社交、创作、AI�
 
 本地专项已通过 13 项复制层测试，包含上游 storage/application suites、失败事务不发布、损坏与倒退快照拒绝、接受历史前缀不可改写、重开与原键恢复。真实 IPv6 回环 QUIC 场景覆盖落后副本经快照追赶、主节点任务失联和多数派继续提交。负向请求通过真实认证连接检查错误 cluster、目标、profile、冒用成员编号与候选编号，拒绝后投票和世界状态均未变化。
 
-新增三独立宿主进程与原生客户端测试，已通过并发条件写仅一方成功、actor/key 绑定拒绝、强制终止主进程、替代主节点继续提交、少数派无法确认读写、所有进程重启与已接受原键查询。该测试运行在一台 Windows 上，不能称为物理三机。设计和运行约束见[复制层设计](rust-replication-design.md)及[独立副本运行说明](rust-replication-operator-guide.md)。
+新增三独立宿主进程与原生客户端测试，已通过并发条件写仅一方成功、actor/key 绑定拒绝、强制终止主进程、替代主节点继续提交、少数派无法确认读写、所有进程重启与已接受原键查询。该测试运行在一台 Windows 上，不能称为物理三机。设计和运行约束见[复制层设计](runtime/rust-replication-design.md)及[独立副本运行说明](operations/rust-replication-operator-guide.md)。
 
-新锁定依赖的[审查报告](../../artifacts/dependency-audits-replication-v1/verification.json)记录 Rust/Web 均未匹配已知公告且无警告。该结果不构成完整安全审查。首次完整复验中的复制浏览器场景失败，定位为丢确认后后台 Snapshot 占用操作锁，使用户触发的一次 lookup 被忽略。现在用户显式的 lookup/retry 被排队到后台读取之后优先执行，新专项增加了竞态测试，三副本浏览器重试和 24 项 Web 单元测试通过。下一轮完整 Rust/Web 组合复验与三物理机器报告须基于这些最终源码分别生成，其结果、源码范围和清理情况以对应 verification.json 为准。此前场景相机与资源释放改动的[9/9 组合报告](../../artifacts/alpha-admission-scene-v2-20261220/verification.json)早于复制层，不能覆盖本次新增源码。
+新锁定依赖的审查报告（本地 `artifacts/dependency-audits-replication-v1/verification.json`）记录 Rust/Web 均未匹配已知公告且无警告。该结果不构成完整安全审查。首次完整复验中的复制浏览器场景失败，定位为丢确认后后台 Snapshot 占用操作锁，使用户触发的一次 lookup 被忽略。现在用户显式的 lookup/retry 被排队到后台读取之后优先执行，新专项增加了竞态测试，三副本浏览器重试和 24 项 Web 单元测试通过。下一轮完整 Rust/Web 组合复验与三物理机器报告须基于这些最终源码分别生成，其结果、源码范围和清理情况以对应 verification.json 为准。此前场景相机与资源释放改动的9/9 组合报告（本地 `artifacts/alpha-admission-scene-v2-20261220/verification.json`）早于复制层，不能覆盖本次新增源码。
 
 新增经过认证的 `Describe` 请求，供用户自有浏览器伴随客户端读取世界标识、固定世界模拟、服务剖面和测试预算。单宿主与复制宿主都实现此接口。伴随服务不会在页面会话里写死权威类型，配置世界不匹配、未知剖面或无法验证时拒绝连接。读取与写入仍独立验证领导和多数派，静态描述不表示副本组当前可用。当前副本服务限于静态登记、彼此信任 voter 的 CFT，不能抵抗恶意 voter。没有动态成员治理、稳定个人账户与恢复、拒绝操作的永久回执、长期历史保留、分块快照传输、自动主节点发现或已验证升级。64 名玩家与 4096 accepted operations 仍是测试边界，时钟复制仍整体编码世界状态。IM 服务尚未接到复制组，端到端加密、联邦、多个现实风 3D 实例、公网 IPv6、多运营者及发布运维仍未验收。首版仍未完成，分发继续暂停。
 
@@ -133,25 +141,25 @@ WRP 是全球去中心化分布式运行系统。账户、社交、创作、AI�
 
 新增显式可选 Admit 请求，由 TLS enrollment 推导 actor，内外操作键必须相同，并在 SQLite immediate 事务内对执行时状态尝试命令。原 Submit 的 expected_revision 检查保持不变。两接口共享原主体/操作键空间，已有命令可跨不相关写入返回原决定，已记录同键换命令拒绝 Conflict。群组和资产等需要条件的动作不应自动复用无条件接口。
 
-专项真实 IPv6 回环 QUIC 测试覆盖两个主体同一 tick 各自移动、稀缺资源只有一个成功且另一个得到 ResourceGone、重开后的原键恢复、actor 冒充与错误键拒绝。SQLite 多连接同时写入各自成功，显式条件写仍保留 Stale 语义。浏览器仍使用原 Submit，未对已保存 pending 解释做变更。契约见[世界动作接纳设计](rust-world-action-admission-design.md)。这一增量仍不提供持久拒绝证书、公平排序、复制或长期原键归档。
+专项真实 IPv6 回环 QUIC 测试覆盖两个主体同一 tick 各自移动、稀缺资源只有一个成功且另一个得到 ResourceGone、重开后的原键恢复、actor 冒充与错误键拒绝。SQLite 多连接同时写入各自成功，显式条件写仍保留 Stale 语义。浏览器仍使用原 Submit，未对已保存 pending 解释做变更。契约见[世界动作接纳设计](runtime/rust-world-action-admission-design.md)。这一增量仍不提供持久拒绝证书、公平排序、复制或长期原键归档。
 
-schema 3 存储调整已在[九组本机组合报告](../../artifacts/alpha-world-clock-schema3-final-20261220/verification.json)通过，107 项活动 Rust 测试，`changed_inputs=[]`，并在[三机 world/social 报告](../../artifacts/three-host-world-schema3-social-20261220/verification.json)通过。上述两个报告早于新的 Admit 扩展，覆盖范围由各自文件清单限定。
+schema 3 存储调整已在九组本机组合报告（本地 `artifacts/alpha-world-clock-schema3-final-20261220/verification.json`）通过，107 项活动 Rust 测试，`changed_inputs=[]`，并在三机 world/social 报告（本地 `artifacts/three-host-world-schema3-social-20261220/verification.json`）通过。上述两个报告早于新的 Admit 扩展，覆盖范围由各自文件清单限定。
 
 ## 世界时钟与升级候选增量
 
 世界存储现使用 schema 3，SQL tick 与最近业务快照时钟分开。空闲 tick 只更新时钟列，重开时先完整校验业务快照，再把时钟前推到已提交值。测试通过禁止 UPDATE state 的 SQLite 触发器确认 128 次空闲 tick 都没有触碰 BLOB。业务提交和 clock 提交均在事务中重读最终状态，触发器改写候选状态时拒绝并回滚。
 
-普通启动保留旧 schema 2 并拒绝打开。新增显式 `wrp-world-local DATABASE migrate-schema-2`，在同一事务完整核验旧库后保留原 postcard 字节与原操作键，升级到 schema 3。schema 1 和未知版本仍不支持，升级前需一致性备份。故障路径、契约与验收详见[世界时钟持久化设计](rust-world-clock-storage-design.md)。社交 journal 仍独立使用 schema 2。
+普通启动保留旧 schema 2 并拒绝打开。新增显式 `wrp-world-local DATABASE migrate-schema-2`，在同一事务完整核验旧库后保留原 postcard 字节与原操作键，升级到 schema 3。schema 1 和未知版本仍不支持，升级前需一致性备份。故障路径、契约与验收详见[世界时钟持久化设计](runtime/rust-world-clock-storage-design.md)。社交 journal 仍独立使用 schema 2。
 
 这项调整减少应用层空闲 tick 的整快照编码与 BLOB 更新。它仍会读取和完整重放历史，没有解决 4096 accepted operations 上限、长期去重、增量恢复或复制权威。不能把它标为持续运行已完成。
 
 ## 最新 Rust 社交服务增量
 
-Rust 新增独立 `wrp-social-host` 与 portal-independent `wrp-social-client`。它们通过 QUIC 双向 TLS 提供静态登记设备的单运营者社交服务。网络操作键恢复、同意私信、屏蔽、群组历史边界、私密邮箱游标、最大信封分页、schema 2 服务域绑定和 SQLite 故障未知结果均有本机真实 QUIC 测试。world host 的后台存储工作也持有并发额度直到阻塞任务真正结束。运行和 JSON 样例见[社交服务运行说明](rust-social-service-operator-guide.md)。该 alpha 没有 E2EE、联邦、复制、动态撤权、账户恢复或门户社交界面。
+Rust 新增独立 `wrp-social-host` 与 portal-independent `wrp-social-client`。它们通过 QUIC 双向 TLS 提供静态登记设备的单运营者社交服务。网络操作键恢复、同意私信、屏蔽、群组历史边界、私密邮箱游标、最大信封分页、schema 2 服务域绑定和 SQLite 故障未知结果均有本机真实 QUIC 测试。world host 的后台存储工作也持有并发额度直到阻塞任务真正结束。运行和 JSON 样例见[社交服务运行说明](operations/rust-social-service-operator-guide.md)。该 alpha 没有 E2EE、联邦、复制、动态撤权、账户恢复或门户社交界面。
 
 社交 schema 2 不会自动升级 schema 1。旧库保留原文件并拒绝启动。具有历史但缺少服务域的旧 journal 同样拒绝作为网络服务启动。没有写入原库的迁移工具，跨版本试验须先做外部备份。Rust 世界 snapshot 当前使用 schema 3 的有界 postcard 编码，并有显式 schema 2 升级器。不能将本地格式视为已冻结的跨语言协议。
 
-以下按阶段记录的测试数和能力均为历史证据，除非有明确链接到更新报告。该社交增量的完整 Rust/Web 组合结果见 [9/9、输入未变化的报告](../../artifacts/alpha-rust-web-social-final-20261220/verification.json)，其中含 100 项活动 Rust 测试。该结果早于后续世界 schema 3 时钟调整，不能自动视为新世界存储的组合验收。最新源代码的独立依赖审查、全量组合结果和三机 world/social 报告应以本节后续追加的报告为准。三机结果若通过，范围仍限于私网 IPv4、静态设备 enrollment 和单一 x86_64 服务宿主。
+以下按阶段记录的测试数和能力均为历史证据，除非有明确链接到更新报告。该社交增量的完整 Rust/Web 组合结果见 9/9、输入未变化的报告（本地 `artifacts/alpha-rust-web-social-final-20261220/verification.json`），其中含 100 项活动 Rust 测试。该结果早于后续世界 schema 3 时钟调整，不能自动视为新世界存储的组合验收。最新源代码的独立依赖审查、全量组合结果和三机 world/social 报告应以本节后续追加的报告为准。三机结果若通过，范围仍限于私网 IPv4、静态设备 enrollment 和单一 x86_64 服务宿主。
 
 ## 邮箱隐私游标与生产 Web 策略增量
 
@@ -159,9 +167,9 @@ Rust 社交库新增 `read_mailbox`，游标绑定个体、邮箱范围、群内
 
 门户新增生产 CSP、禁用 MIME 猜测、无 referrer、来源隔离与设备权限策略，提供逐字段核对的部署头清单和 Caddy 示例。测试从真实 Vite 产物运行五个浏览器场景，既完成联机恢复与建造闭环，也验证浏览器阻止内联脚本和外部 fetch。开发服务器的四个浏览器场景仍单独运行。当前 Web 单元测试为 21 项。Caddy 模板尚未启动验证，真实 HTTPS 部署与不同浏览器仍是单独验收门槛。
 
-Chrome 实测拒绝 CSP 中的 IPv6 字面量来源，因此生产浏览器策略仅允许本机 `127.0.0.1` 伴随客户端。这个本机一跳不限制伴随客户端配置的全球 IPv6 QUIC 宿主地址。没有把策略扩大为允许所有 HTTP 地址。具体边界见[生产 Web 安全说明](../../../WRP-Platform/docs/production-web-security.md)。
+Chrome 实测拒绝 CSP 中的 IPv6 字面量来源，因此生产浏览器策略仅允许本机 `127.0.0.1` 伴随客户端。这个本机一跳不限制伴随客户端配置的全球 IPv6 QUIC 宿主地址。没有把策略扩大为允许所有 HTTP 地址。具体边界见[生产 Web 安全说明](https://github.com/Chaos-Observer/WRP-Platform/blob/main/docs/production-web-security.md)。
 
-本增量的九组本机命令与源码摘要记录在[组合验证目录](../../artifacts/alpha-mailbox-production/verification.json)。下方的 81 项 Rust、19 项 Web、8/8 组合报告继续保留其原版本范围。全部结果仍是 alpha 工程证据，尚未满足全球去中心化首版发布要求。
+本增量的九组本机命令与源码摘要记录在组合验证目录（本地 `artifacts/alpha-mailbox-production/verification.json`）。下方的 81 项 Rust、19 项 Web、8/8 组合报告继续保留其原版本范围。全部结果仍是 alpha 工程证据，尚未满足全球去中心化首版发布要求。
 
 ## Rust 联机浏览器闭环与社交持久化增量
 
@@ -169,11 +177,11 @@ Chrome 实测拒绝 CSP 中的 IPv6 字面量来源，因此生产浏览器策�
 
 `wrp-browser-companion` 与实际 Web 节点客户端已实现。浏览器会话口令仅在内存，待确认操作按世界和个体绑定保存在 sessionStorage，首次发送前写入，查询与重试串行。确认过的决定约束后续投影不能倒退。连接表单和账户页面现在区分真实世界连接、静态门户目录与尚未完成的统一账户能力。
 
-实际 Chrome 双上下文场景完成两名个体加入、移动、三个唯一资源采集、返回和建造信标。测试故意丢弃首次采集的宿主确认，刷新页面并重新连接后按原键查询恢复，双方最终看到相同 revision、三个资源、零材料和单个信标。Rust 专项另外验证会话过期、重复头拒绝、连接配额释放、绝对连接期限及真实 HTTP 慢正文超时后世界未变。最新本机组合检查结果与源码范围见[组合证据](../../artifacts/alpha-connected-social-verified/verification.json)。
+实际 Chrome 双上下文场景完成两名个体加入、移动、三个唯一资源采集、返回和建造信标。测试故意丢弃首次采集的宿主确认，刷新页面并重新连接后按原键查询恢复，双方最终看到相同 revision、三个资源、零材料和单个信标。Rust 专项另外验证会话过期、重复头拒绝、连接配额释放、绝对连接期限及真实 HTTP 慢正文超时后世界未变。最新本机组合检查结果与源码范围见组合证据（本地 `artifacts/alpha-connected-social-verified/verification.json`）。
 
-本次 Rust 工作区在 Windows 上通过 81 项活动测试，三个 subprocess helper 由父测试启动，不作为独立通过项。Web 单元测试为 19 项。两台 Linux 设备也完成当前 Rust 工作区测试，ARM64 与 x86_64 均退出 0，并完成 Windows 与 ARM64 客户端访问 x86_64 宿主的真实私网 QUIC 验证。结果见[当前三设备证据](../../artifacts/rust-connected-social-three-host/verification.json)，源码摘要未变化，两个临时部署均已清理。它仍然只有一个权威宿主，没有公网或独立运营者证据。
+本次 Rust 工作区在 Windows 上通过 81 项活动测试，三个 subprocess helper 由父测试启动，不作为独立通过项。Web 单元测试为 19 项。两台 Linux 设备也完成当前 Rust 工作区测试，ARM64 与 x86_64 均退出 0，并完成 Windows 与 ARM64 客户端访问 x86_64 宿主的真实私网 QUIC 验证。结果见当前三设备证据（本地 `artifacts/rust-connected-social-three-host/verification.json`），源码摘要未变化，两个临时部署均已清理。它仍然只有一个权威宿主，没有公网或独立运营者证据。
 
-首次全量组合的浏览器组失败，见[保留的失败报告](../../artifacts/alpha-connected-social-complete/verification.json)。并行浏览器日志记录 GPU 进程退出，清理阶段超时遮住原始错误。后续把测试机器上的浏览器场景改为串行，并确保上下文关闭失败也清理本地进程和临时密钥。这个变更不证明生产多用户容量。
+首次全量组合的浏览器组失败，见保留的失败报告（本地 `artifacts/alpha-connected-social-complete/verification.json`）。并行浏览器日志记录 GPU 进程退出，清理阶段超时遮住原始错误。后续把测试机器上的浏览器场景改为串行，并确保上下文关闭失败也清理本地进程和临时密钥。这个变更不证明生产多用户容量。
 
 当前世界为单宿主权威剖面，4096 次接受操作后拒绝新写入。长期保留、增量持久化、多副本共识、稳定账户、成熟多设备 E2EE、多个现实风世界、公网 IPv6 与独立运营者仍未验收。下方保留的 53 项、65 项与七项 Web 单元测试为对应阶段的历史记录，不表示当前代码覆盖。旧证据不扩展到后来实现，分发继续暂停。
 
@@ -181,7 +189,7 @@ Chrome 实测拒绝 CSP 中的 IPv6 字面量来源，因此生产浏览器策�
 
 新增 [Rust QUIC 适配层](../../crates/wrp-transport-quic/src/lib.rs)、[世界宿主](../../crates/wrp-node/src/lib.rs)和 `wrp-world-host`、`wrp-world-client` 两个可独立运行的入口。服务端与客户端都验证证书和固定指纹，peer 必须另行登记为场景 actor 才可读写。宿主把已认证 peer、世界范围、操作键和 intent actor 绑定，在 SQLite 事务中裁决状态变更。宿主独占 tick 推进，客户端不能靠发包加速时间。网络超时和存储故障保留未知结果，用原键 lookup 或原请求重试解析。
 
-[本次三设备报告](../../artifacts/rust-quic-three-host-20261221/verification.json)记录了两台 Linux 设备的 Rust 工作区编译和测试，ARM64 与 x86_64 均为退出码 0。随后 x86_64 宿主接收 Windows 与 ARM64 客户端通过真实 QUIC 的加入请求，两端读取相同 revision=2、两名参与者的世界投影，远端原键重试返回 replayed。该过程使用三台真实设备、一个世界权威和两名独立客户端。它不构成三副本共识、独立运营者或全球公网证据。SSH 指纹与此前证据一致，原始首次固定未经过带外确认。临时部署目录已清理，未修改系统软件包。
+本次三设备报告（本地 `artifacts/rust-quic-three-host-20261221/verification.json`）记录了两台 Linux 设备的 Rust 工作区编译和测试，ARM64 与 x86_64 均为退出码 0。随后 x86_64 宿主接收 Windows 与 ARM64 客户端通过真实 QUIC 的加入请求，两端读取相同 revision=2、两名参与者的世界投影，远端原键重试返回 replayed。该过程使用三台真实设备、一个世界权威和两名独立客户端。它不构成三副本共识、独立运营者或全球公网证据。SSH 指纹与此前证据一致，原始首次固定未经过带外确认。临时部署目录已清理，未修改系统软件包。
 
 当前宿主是明确的 `helios-single-host/1` 剖面，属于可独立部署的单域参考服务。它可作为下一步副本复制和浏览器适配的可验证起点。不能用静态 peer 登记替代统一账户和设备恢复，不能用私网三设备证明公网 IPv6，不能将消息密文容器视为已集成 E2EE。
 
@@ -189,7 +197,7 @@ Chrome 实测拒绝 CSP 中的 IPv6 字面量来源，因此生产浏览器策�
 
 在 2026 年 12 月 21 日完成对恢复状态可信性的增量。`World::validate` 现在按每条已接受操作的 revision 顺序从空状态重放，并校验最终状态、资源守恒、成员和操作关联、时间顺序及唯一连续 revision。测试覆盖位置与背包篡改、伪造材料、缺失操作、重复 revision 和倒退时间。世界 SQLite 读取会先检查表结构、唯一快照行、SQLite BLOB 类型和字节长度，再分配并解码，防止从损坏或异常数据库加载无界快照。新增世界存储子进程强制退出场景，分别验证已提交修改在重开后保留，以及未提交事务不会出现半个 tick。
 
-历史阶段 Rust 1.82.0 的 `cargo test --workspace --locked` 通过 **53 项活动测试**，其中 Rust 单元测试 50 项，资产 CLI 集成 2 项，世界 CLI 集成 1 项。两个子进程辅助测试按设计标为 ignored，由父测试启动验证。历史阶段 Rust 1.82.0 Clippy `-D warnings` 与 `cargo fmt --all` 通过。此前 Python/Node 116 项报告记录在下方，未把它混作本次 Rust 证据。较早一轮 Rust/Web 字节级组合报告已通过 7/7，见 [组合报告](../../artifacts/alpha-rust-web-full-retry-20261221/verification.json)。该报告先于新 QUIC 与世界宿主代码，其源码指纹限定了覆盖版本。
+历史阶段 Rust 1.82.0 的 `cargo test --workspace --locked` 通过 **53 项活动测试**，其中 Rust 单元测试 50 项，资产 CLI 集成 2 项，世界 CLI 集成 1 项。两个子进程辅助测试按设计标为 ignored，由父测试启动验证。历史阶段 Rust 1.82.0 Clippy `-D warnings` 与 `cargo fmt --all` 通过。此前 Python/Node 116 项报告记录在下方，未把它混作本次 Rust 证据。较早一轮 Rust/Web 字节级组合报告已通过 7/7，见 组合报告（本地 `artifacts/alpha-rust-web-full-retry-20261221/verification.json`）。该报告先于新 QUIC 与世界宿主代码，其源码指纹限定了覆盖版本。
 
 世界试玩区边界是每侧 24 米，也就是 48 米见方。它是单机示例负载参数，不代表经过压测的多人容量、区域大小或全球网络容量。世界快照当前使用有界 postcard schema 3 类型布局，不能作为冻结的跨语言 WRP 格式。
 
@@ -197,17 +205,17 @@ Chrome 实测拒绝 CSP 中的 IPv6 字面量来源，因此生产浏览器策�
 
 Rust 工作区目前包含 `wrp-core`、`wrp-store`、`wrp-social`、`wrp-protocol`、`wrp-world`、`wrp-world-store`、`wrp-transport-quic` 和 `wrp-node` 八个 alpha crate。资产状态、SQLite 日志、社交同意模型、消息页字节预算、协议帧边界、节点能力声明和本地世界模拟均有可执行测试。历史阶段 Windows 上 Rust 1.82.0 的专项测试通过了新 QUIC 适配层 7 项、世界服务 3 项和独立宿主/客户端 CLI 2 项。结合原 53 项，该阶段工作区共有 65 项活动测试。两个只由父测试调用的崩溃辅助测试按设计标记 ignored。最终组合证据将单独记录工作区整体复验结果。
 
-这仍然不是生产节点实现。Rust 现有真实 QUIC 双向 TLS、显式证书固定、有界消息和静态 peer→actor 登记的世界宿主。稳定账户、动态授权撤销、共识、副本同步、公网连接、MLS、3D 物理和完整服务运维仍未完成。`wrp-protocol` 只做有界帧与广告验证，不能证明安全连接或公网可达。现有 Python 代码仍是实验运行时与参考实现，Node.js 代码仍用于浏览器实验。Rust 是目标运行实现，迁移状态与 crate 边界见 [Rust 核心边界与迁移计划](rust-core-status.md) 和 [协议 alpha 状态](protocol-alpha-status.md)。此前 116 项历史 Python/Node 回归不包含这些 Rust crate，也不能证明 Rust 与 Python 已兼容。
+这仍然不是生产节点实现。Rust 现有真实 QUIC 双向 TLS、显式证书固定、有界消息和静态 peer→actor 登记的世界宿主。稳定账户、动态授权撤销、共识、副本同步、公网连接、MLS、3D 物理和完整服务运维仍未完成。`wrp-protocol` 只做有界帧与广告验证，不能证明安全连接或公网可达。现有 Python 代码仍是实验运行时与参考实现，Node.js 代码仍用于浏览器实验。Rust 是目标运行实现，迁移状态与 crate 边界见 [Rust 核心边界与迁移计划](runtime/rust-core-status.md) 和 [协议 alpha 状态](runtime/protocol-alpha-status.md)。此前 116 项历史 Python/Node 回归不包含这些 Rust crate，也不能证明 Rust 与 Python 已兼容。
 
 ## 历史阶段的门户与可玩 3D Web 入口增量
 
 WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack Query 和 Zod 的 Web 工程，Three.js 作为懒加载世界模块。包含发现目录、节点连接表单、社区/消息/创作产品框架，以及赫利俄斯前哨程序化地表场景和本地样本交互。`pnpm build`、严格 TypeScript 构建及 7 项前端单元测试通过。主 bundle 为 301 KB（约 96 KB gzip），Three.js 世界模块为约 493 KB（约 123 KB gzip）。
 
-门户没有被定义成分布式网络的权威服务。此页面的数据目录仍是明确标注的预览，身份连接没有实际协议端点，社区、消息和创作页面还未接入节点。赫利俄斯前哨现为单浏览器本地地表探索场景，包含固定步长、距离校验、唯一资源采集、返回前哨建造、键盘和触控移动。Rust 世界存储适配器支持 SQLite 快照保存、正常进程关闭后的重开、并发 revision 竞争和损坏快照拒绝。新增子进程直接退出测试，分别验证已提交状态恢复与未提交事务回滚。它没有网络同步、账户连接、跨世界资产转移、碰撞网格、真实程序化行星流水线或在线 AI-NPC。技术边界与后续验收详见 [WRP Platform Web 架构基线](../../../WRP-Platform/docs/web-architecture-v1.md)、[可玩 3D 世界首版设计](playable-worlds-v1.md) 和 [社交与即时消息首版设计](social-and-messaging-v1.md)。这批 Web 页面不能算作已交付的分布式世界、生产 IM 或完整产品首版。
+门户没有被定义成分布式网络的权威服务。此页面的数据目录仍是明确标注的预览，身份连接没有实际协议端点，社区、消息和创作页面还未接入节点。赫利俄斯前哨现为单浏览器本地地表探索场景，包含固定步长、距离校验、唯一资源采集、返回前哨建造、键盘和触控移动。Rust 世界存储适配器支持 SQLite 快照保存、正常进程关闭后的重开、并发 revision 竞争和损坏快照拒绝。新增子进程直接退出测试，分别验证已提交状态恢复与未提交事务回滚。它没有网络同步、账户连接、跨世界资产转移、碰撞网格、真实程序化行星流水线或在线 AI-NPC。技术边界与后续验收详见 [WRP Platform Web 架构基线](https://github.com/Chaos-Observer/WRP-Platform/blob/main/docs/web-architecture-v1.md)、[可玩 3D 世界首版设计](worlds/playable-worlds-v1.md) 和 [社交与即时消息首版设计](domains/social-and-messaging-v1.md)。这批 Web 页面不能算作已交付的分布式世界、生产 IM 或完整产品首版。
 
 ## 当前完整核心回归复核
 
-使用 Python 3.14.7 在门户仓库建立隔离的 `.venv-verification`，安装项目声明的 `cbor2`、`cryptography`、`jsonschema` 测试依赖。首次全量启动遇到进程读到损坏字节的瞬时失败，相关文件的 UTF-8 原始字节检查显示源码当前可读，单项重跑通过。第二次 `tools/verify.py` 完成 **116 项本地检查，全部通过**。门户侧复核报告保存在[报告目录](../../../WRP-Platform/reports/20261220T164158.984216Z)，其中`report.json`包含结果、源码输入摘要和报告范围，`core.log`保留各组退出码。此回归未执行 Rust 测试、浏览器 Playwright、QUIC 或跨 ISP/公网 IPv6 测试。
+使用 Python 3.14.7 在门户仓库建立隔离的 `.venv-verification`，安装项目声明的 `cbor2`、`cryptography`、`jsonschema` 测试依赖。首次全量启动遇到进程读到损坏字节的瞬时失败，相关文件的 UTF-8 原始字节检查显示源码当前可读，单项重跑通过。第二次 `tools/verify.py` 完成 **116 项本地检查，全部通过**。门户侧复核报告保存在报告目录（本地 `../WRP-Platform/reports/20261220T164158.984216Z`），其中`report.json`包含结果、源码输入摘要和报告范围，`core.log`保留各组退出码。此回归未执行 Rust 测试、浏览器 Playwright、QUIC 或跨 ISP/公网 IPv6 测试。
 
 因此当前验收证据分开记录为 Rust **50 项单元测试 + 7 项 QUIC 适配测试 + 3 项世界服务测试 + 5 项 CLI 集成测试**，Python/Node 核心 **116/116**，Web **7/7 单元测试 + 3/3 Playwright 浏览器场景** 与生产构建成功。它们属于不同代码路径，不能相加称为联邦兼容或产品功能套件。历史阶段 Rust 1.82.0 曾在干净构建缓存下通过工作区测试和 Clippy。公开分发所需的 Rust 持久节点、正式线协议、真实互通 API、生产身份和恢复、成熟多设备 E2EE、联机 3D 世界、独立运营者、公网 IPv6/QUIC、外部安全审查、可重现的跨平台构建和运维手册仍未验收。首版发布包仍未制作或对外发布。
 
@@ -229,7 +237,7 @@ WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack
 
 本次补齐响应日志的证明保存。签名适配器把证书原件与响应在同一事务内安装，重启后通过 `load_certified_response` 重新验证宿主固定的成员配置、签名和响应绑定。专项测试覆盖旧 schema 1 日志迁移、证明缺失拒绝、同响应不同合法证明、失败写入回滚、保存证书篡改、重新计算存储摘要后的伪造证书，以及实际进程提交后退出。
 
-新增[验证记录工具](../../tools/record_verification.py)保存回归日志的原始字节、逐项退出码、运行环境，以及测试前后源码清单。缺失检查结果、重复检查、缺失结束标志、非零退出或输入文件改变时不能生成通过结论。新增工具自己的合规测试已纳入完整发现。另加入确定性 SPDX 2.3 源码 SBOM 生成与检查，逐文件记录 SHA-256，标明 Apache-2.0 项目包和声明依赖。它不解析依赖仓库、不生成锁文件、不运行漏洞扫描，也不为待发布 wheel 作出来源证明。SPDX 工件使用由源码清单派生的 UUID 命名空间，根包包含 package verification code，文件同时保留 SHA-256 清单和 SPDX 所需的 SHA-1 校验。最终回归和独立安装证据见[本轮目录](../../artifacts/response-proof-recovery)，详细兼容与权限边界见[恢复说明](response-proof-recovery.md)。
+新增[验证记录工具](../../tools/record_verification.py)保存回归日志的原始字节、逐项退出码、运行环境，以及测试前后源码清单。缺失检查结果、重复检查、缺失结束标志、非零退出或输入文件改变时不能生成通过结论。新增工具自己的合规测试已纳入完整发现。另加入确定性 SPDX 2.3 源码 SBOM 生成与检查，逐文件记录 SHA-256，标明 Apache-2.0 项目包和声明依赖。它不解析依赖仓库、不生成锁文件、不运行漏洞扫描，也不为待发布 wheel 作出来源证明。SPDX 工件使用由源码清单派生的 UUID 命名空间，根包包含 package verification code，文件同时保留 SHA-256 清单和 SPDX 所需的 SHA-1 校验。最终回归和独立安装证据见本轮目录（本地 `artifacts/response-proof-recovery`），详细兼容与权限边界见[恢复说明](runtime/response-proof-recovery.md)。
 
 后来已通过临时固定首次观察到的 SSH 主机指纹，连接到两台已提供设备并完成当前源码三机实验。结果与限制见下方“当前源码三机私网验证”。首次观察的指纹没有通过独立带外渠道确认。
 
@@ -241,7 +249,7 @@ WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack
 
 该阶段记录 **113/113** 的历史回归已保留。当前较新的完整回归为 **116/116**，见[最终回归摘要](evidence/mesh-regression-20261220.json)。历史证据保持原样，不覆盖。
 
-本次扩展[独立安装工具](../../tools/verify_mesh_install.py)，并将其最终报告保存在[配置绑定版本的安装报告](../../artifacts/architecture-v1.2-install-followup/installation-profile2-final.json)。从干净虚拟环境和仓库外目录验证新增模块的安装文件、签名响应核验、持久化、重开恢复、幂等读取及变化载荷拒绝。原有三席 MESH 持久化和被其他写入者占位后的原请求恢复仍通过。[安装报告](../../artifacts/architecture-v1.2-install-followup/installation.json)记录具体依赖及安装文件摘要。
+本次扩展[独立安装工具](../../tools/verify_mesh_install.py)，并将其最终报告保存在配置绑定版本的安装报告（本地 `artifacts/architecture-v1.2-install-followup/installation-profile2-final.json`）。从干净虚拟环境和仓库外目录验证新增模块的安装文件、签名响应核验、持久化、重开恢复、幂等读取及变化载荷拒绝。原有三席 MESH 持久化和被其他写入者占位后的原请求恢复仍通过。安装报告（本地 `artifacts/architecture-v1.2-install-followup/installation.json`）记录具体依赖及安装文件摘要。
 
 这两类检查分别验证候选读取适配器与既有 MESH 路径。读取许可尚未接入真实授权事件顺序或跨节点复制服务。后续三机证据只适用于下方记录的 MESH-2S 私网场景，不等于读取许可的多机验证，也未覆盖公网、多运营者或 BFT。本轮本地验证不包括远端 Linux 机器、公网 IPv6、QUIC 实际传输或独立运营者。全项目仍未通过公开分布式首版验收，未制作或发布新的分发包。
 
@@ -249,7 +257,7 @@ WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack
 
 新增[调用结果与读取权限契约](architecture/call-contracts.md)、[协议冻结检查](architecture/freeze.md)、逻辑 JSON Schema 和向量。新增可安装包内的 call_contract 检查组件，区分结构校验与宿主证据核验，保留已学到终局并拒绝互相矛盾的结果。该模块未接入现有 MESH SDK、门户或网络路径。
 
-专项检查覆盖 9 组逻辑向量、64 类拒绝变体、5040 种观察顺序及回调失败隔离。读取许可模型覆盖授权先后、固定视图、丢包与持久崩溃恢复，原许可可在后续撤权后完成。全部结论限定在模型与候选逻辑契约范围，没有新增真实源剖面证明验证或公网证据。本轮工件见[验证目录](../../artifacts/call-contracts)。
+专项检查覆盖 9 组逻辑向量、64 类拒绝变体、5040 种观察顺序及回调失败隔离。读取许可模型覆盖授权先后、固定视图、丢包与持久崩溃恢复，原许可可在后续撤权后完成。全部结论限定在模型与候选逻辑契约范围，没有新增真实源剖面证明验证或公网证据。本轮工件见验证目录（本地 `artifacts/call-contracts`）。
 
 ## v1.2 全项目设计归并
 
@@ -257,7 +265,7 @@ WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack
 
 该阶段补充源域终局有限模型，检查单事务诚实域在丢包、重复、乱序及持久崩溃恢复下的唯一性与完成路径，覆盖范围不含多跳、证明核验或运行时。未来统一线协议选择确定性 CBOR 为候选；既有 JSON 与 CBOR 剖面各自保留原字节和证明。新交接候选采用源域唯一终局，旧 MESH accept/reject 继续独立解释。继续保留核心和门户两个仓库。
 
-全部需求仍为设计候选或部分实现，24 个新增整体验收场景均保持 planned。统一线协议完整字节格式及互通、成熟 E2EE 与 BFT 集成、有界 MESH 历史、三个实例闭环、公网与独立运营者验证仍有实质工作。不能将设计覆盖解释为需求全部实现。验证工件保存在[本轮目录](../../artifacts/architecture-v1.2)，后续结果按最终文件摘要记录。
+全部需求仍为设计候选或部分实现，24 个新增整体验收场景均保持 planned。统一线协议完整字节格式及互通、成熟 E2EE 与 BFT 集成、有界 MESH 历史、三个实例闭环、公网与独立运营者验证仍有实质工作。不能将设计覆盖解释为需求全部实现。验证工件保存在本轮目录（本地 `artifacts/architecture-v1.2`），后续结果按最终文件摘要记录。
 
 ## 连接期限、服务停止与未知请求恢复增量
 
@@ -279,21 +287,21 @@ WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack
 
 新增 [占位恢复测试](../../conformance/check_mesh_displaced.py)覆盖三剖面、单条与分页读取、非空历史前缀、资产去重、AI 预算和身份代次单次变更。未确认、同键冲突、过期编辑、设备失效、AI 撤权、后缀损坏和断连均保留原请求。新增九次真实恢复进程退出，与原十八次恢复退出合计二十七次。三进程 2T IPv6 CLI 和干净源码安装也加入该场景。
 
-本轮证据保存在[占位恢复验证记录](../../artifacts/mesh-displacement/verification.json)。旧证据继续保留其版本范围。未开展新的远端测试，没有新增公网、多物理主机或独立运营者证据，继续暂停分发包制作。
+本轮证据保存在占位恢复验证记录（本地 `artifacts/mesh-displacement/verification.json`）。旧证据继续保留其版本范围。未开展新的远端测试，没有新增公网、多物理主机或独立运营者证据，继续暂停分发包制作。
 
 ## 已安装历史恢复与源码安装增量
 
-新增 [reconcile 恢复规约](../v0.6/mesh-reconciliation.md)与[独立源码安装说明](mesh-source-install.md)。客户端可以从另一协调者已经确认的历史中找回原请求，支持有效多数票集合不同的情况，完整后缀验证与活跃请求解决在同一事务提交。不同请求先占位且原请求未确认时保留原请求，禁止自动放弃或重签。
+新增 [reconcile 恢复规约](../v0.6/mesh-reconciliation.md)与[独立源码安装说明](../history/lab/mesh-source-install.md)。客户端可以从另一协调者已经确认的历史中找回原请求，支持有效多数票集合不同的情况，完整后缀验证与活跃请求解决在同一事务提交。不同请求先占位且原请求未确认时保留原请求，禁止自动放弃或重签。
 
 新测试覆盖三种剖面、十八次真实恢复进程退出、联合成员证明与退役来源拒绝。三进程 2T CLI 场景覆盖替代协调者完成权限请求并继续推进后，原客户端读取后缀恢复。源码安装增加 mesh 可选依赖与 wrp-mesh 入口，安装检查从临时虚拟环境和仓库之外运行，验证持久化与无门户依赖。
 
-最终结果见[本轮交付证据](../../artifacts/mesh-recovery/verification.json)。此前证据保留其原版本范围，不自动代表最新源码。两台远端设备本轮 SSH 探测均因现有主机密钥信任记录未匹配而未建立会话，没有修改信任记录，没有新增三机实测。
+最终结果见本轮交付证据（本地 `artifacts/mesh-recovery/verification.json`）。此前证据保留其原版本范围，不自动代表最新源码。两台远端设备本轮 SSH 探测均因现有主机密钥信任记录未匹配而未建立会话，没有修改信任记录，没有新增三机实测。
 
 ## 持久化恢复增量
 
 新增 [MESH 持久化请求与恢复契约](../v0.6/mesh-journal.md)、[JournalClient](../../wrp_runtime/mesh_journal.py) 与 CLI 日志模式。客户端在首次发送前落盘原请求，在安装前落盘已验证多数决定，重启后可绕开 head-first 查询续投或补装。节点支持逐字节相同已安装记录的幂等重试。
 
-新增验收覆盖三种剖面共十五个真实进程退出场景、安装回执丢失、写入者排斥、损坏日志拒绝、普通 MESH 联合成员轮换，以及身份、消息、资产和 AI 共用持久客户端。三进程 2T IPv6 CLI 场景已覆盖未决权限投票阻止 head 后的直接 resume。本轮全套核心与门户结果见[本轮独立证据](../../artifacts/mesh-journal/verification.json)。
+新增验收覆盖三种剖面共十五个真实进程退出场景、安装回执丢失、写入者排斥、损坏日志拒绝、普通 MESH 联合成员轮换，以及身份、消息、资产和 AI 共用持久客户端。三进程 2T IPv6 CLI 场景已覆盖未决权限投票阻止 head 后的直接 resume。本轮全套核心与门户结果见本轮独立证据（本地 `artifacts/mesh-journal/verification.json`）。
 
 本增量仍有明确范围。日志完整重放且未裁剪，安装观察要求节点处在目标高度。节点已经继续前进时，恢复客户端现在可用目标位置的逐字节历史证明确认安装。prepared 或 certified 请求已由别处完成时，可使用新 reconcile 路径验证已安装后缀。不同请求先占据保存位置且原请求未在后续确认时保持未解决状态。2T 动态成员与健康门控现已完成本地四进程联合测试。三物理主机复验、运营者密钥独立托管、公网压力测试和全球公网验证仍待完成。传输服务已经为应用会话与健康探测设置独立容量池，新增饱和场景已纳入本地回归，覆盖 8 个应用长连接占满、额外应用拒绝和节点健康探测继续成功。全项目仍未通过公开分布式首版验收，未制作或发布新分发包。
 
@@ -314,9 +322,9 @@ WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack
 | 层级 | 已有结果 | 可以证明的范围 |
 | --- | --- | --- |
 | 当前本机核心与门户回归 | [当时的回归摘要](evidence/mesh-regression-20261220.json)记录 116/116 | Python、Node.js、套接字、多进程恢复和门户组合的本机验证 |
-| 独立源码安装 | [安装说明](mesh-source-install.md)与本轮交付证据 | 干净虚拟环境中通过 wrp-mesh 入口运行，历史实验模块仍有额外依赖 |
+| 独立源码安装 | [安装说明](../history/lab/mesh-source-install.md)与本轮交付证据 | 干净虚拟环境中通过 wrp-mesh 入口运行，历史实验模块仍有额外依赖 |
 | 当前源码三物理主机 | [12 域、36 席、36 决定](evidence/mesh-2s-three-host-20261220.json) | 当前 MESH-2S 候选在一组私网 IPv4、双向 TLS 环境中的冲突决议、缺席追赶和替代协调者恢复 |
-| 历史三物理主机 | [12 域、36 席、48 决定](../../artifacts/mesh-continuity/transport-no-ca-three-host.json) | 此前版本的私网 IPv4 双向 TLS、多域进展与协调者恢复 |
+| 历史三物理主机 | 12 域、36 席、48 决定（本地 `artifacts/mesh-continuity/transport-no-ca-three-host.json`） | 此前版本的私网 IPv4 双向 TLS、多域进展与协调者恢复 |
 | 本次三进程 2T | [独立进程测试](../../conformance/check_mesh_freshness_cli.py)及核心日志 | 一台 Windows 上三个独立节点，IPv6 回环，独立数据库与证书 |
 | 全球公网和多运营者 | 尚未验收 | 本机回环和私网三主机均不能替代跨 ISP、独立运营者与移动网络证据 |
 
@@ -361,7 +369,7 @@ WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack
 
 - 已完成依赖锁定审查，见 `artifacts/dependency-audits-remediated-v2/verification.json`。Rust 使用 1.89 基线，Web 使用当前无公告依赖。
 - `wrp-world-store` 使用有界 postcard schema 3 快照并检查元数据、大小与世界语义。schema 1 目前拒绝且不修改原库，schema 2 有显式事务升级器。
-- 新增独立 QUIC 社交 host/client 原型和[运行说明](rust-social-service-operator-guide.md)，覆盖主体绑定、原键恢复与私密邮箱分页。它仍是单运营者服务，没有联邦、复制、E2EE 或门户社交 UI。
+- 新增独立 QUIC 社交 host/client 原型和[运行说明](operations/rust-social-service-operator-guide.md)，覆盖主体绑定、原键恢复与私密邮箱分页。它仍是单运营者服务，没有联邦、复制、E2EE 或门户社交 UI。
 
 
 ## 最终依赖锁定组合证据
@@ -377,19 +385,19 @@ WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack
 
 更新后的 Rust workspace 已在两台远端 Linux 设备执行完整 `cargo test --workspace --locked`，ARM64 与 x86_64 均通过。随后 x86_64 社交服务宿主同时接收 Windows 与 ARM64 客户端。世界和社交均使用真实 QUIC、双向 TLS、明确证书固定和合成数据。世界场景验证两个客户端写入、双方读取一致投影和原操作键重放。社交场景验证同意后双向私信、完整 65536-byte 信封的两条加一条分页、入群历史隔离、离群拒绝、屏蔽和原键稳定。官方门户没有运行或参与。
 
-[本轮报告](../../artifacts/three-host-world-social-20261220-rerun/verification.json)中 `passed=true`、`changed_inputs=[]`，两个远端 Cargo 测试退出码为 0，两个宿主临时目录已清理。它只证明一组私网 IPv4 上的一个社交服务宿主。SSH 主机密钥与先前保存的 TOFU pin 相符，但没有独立带外确认。它不证明公网 IPv6、独立运营者、消息联邦或复制共识。
+本轮报告（本地 `artifacts/three-host-world-social-20261220-rerun/verification.json`）中 `passed=true`、`changed_inputs=[]`，两个远端 Cargo 测试退出码为 0，两个宿主临时目录已清理。它只证明一组私网 IPv4 上的一个社交服务宿主。SSH 主机密钥与先前保存的 TOFU pin 相符，但没有独立带外确认。它不证明公网 IPv6、独立运营者、消息联邦或复制共识。
 
 屏蔽规则由 Rust 模型和测试核实。屏蔽会隐藏对方发送给自己的既有内容并拒绝对方继续发送，自己发送的既有内容仍保留在自己的邮箱。三机脚本曾使用更严格但错误的“邮箱必须完全清空”断言，首次执行因此失败。该断言已按模型修正，之后完整复验通过。两份报告都保留。
 
-新的依赖审查记录在[社交增量依赖报告](../../artifacts/dependency-audits-social-v1/verification.json)，Rust 与 Web 当前锁定依赖均为 0 条已知公告、0 条警告，`changed_inputs=[]`。这项数据库匹配检查不构成密码学或完整安全证明。
+新的依赖审查记录在社交增量依赖报告（本地 `artifacts/dependency-audits-social-v1/verification.json`），Rust 与 Web 当前锁定依赖均为 0 条已知公告、0 条警告，`changed_inputs=[]`。这项数据库匹配检查不构成密码学或完整安全证明。
 
 
 ## Admit 三机复验与图形客户端后续
 
-[三机动作接纳报告](../../artifacts/three-host-admission-social-20261220/verification.json)记录两台 Linux 的完整 Rust 工作区测试、Windows 与 ARM64 客户端分别完成六次动作接纳移动、同一份资源的唯一胜者和 revision 15 的一致投影。原条件 Submit 及社交服务五项跨机场景也继续通过。两个临时部署目录已清理，`changed_inputs=[]`。该版本的证据早于后续嵌套 Command 未知字段拒绝的收紧，仍只限私网 IPv4 和单宿主权威。
+三机动作接纳报告（本地 `artifacts/three-host-admission-social-20261220/verification.json`）记录两台 Linux 的完整 Rust 工作区测试、Windows 与 ARM64 客户端分别完成六次动作接纳移动、同一份资源的唯一胜者和 revision 15 的一致投影。原条件 Submit 及社交服务五项跨机场景也继续通过。两个临时部署目录已清理，`changed_inputs=[]`。该版本的证据早于后续嵌套 Command 未知字段拒绝的收紧，仍只限私网 IPv4 和单宿主权威。
 
-3D 客户端已升级海岸几何、程序表面、工程栖息舱、太阳能阵列、分段关节角色、指针轨道相机与键盘相机操作。五个开发浏览器场景通过，包含真实双浏览器 Rust QUIC 任务、桌面与390px任务、WebGL失败后的任务操作、相机不改变状态与卸载重入。截图已检查，仍属程序化几何风格，不能称为多个完整现实风世界。图形变更没有增加权威碰撞、AI-NPC 或跨区域同步。设计见 [scene v2](../../../WRP-Platform/docs/helios-scene-v2.md)。
+3D 客户端已升级海岸几何、程序表面、工程栖息舱、太阳能阵列、分段关节角色、指针轨道相机与键盘相机操作。五个开发浏览器场景通过，包含真实双浏览器 Rust QUIC 任务、桌面与390px任务、WebGL失败后的任务操作、相机不改变状态与卸载重入。截图已检查，仍属程序化几何风格，不能称为多个完整现实风世界。图形变更没有增加权威碰撞、AI-NPC 或跨区域同步。设计见 [scene v2](https://github.com/Chaos-Observer/WRP-Platform/blob/main/docs/helios-scene-v2.md)。
 
 ## 客户端副本选择在研
 
-世界 Describe 的账户主体核对与显式登记副本选择进入实现，设计见[客户端路由契约](rust-world-client-routing.md)。上述已通过报告早于本增量，不自动覆盖新源码。业务只发送一次，未知结果仍需原键查询或明确重试，不能把探测或静态描述当作已提交证明。
+世界 Describe 的账户主体核对与显式登记副本选择进入实现，设计见[客户端路由契约](runtime/rust-world-client-routing.md)。上述已通过报告早于本增量，不自动覆盖新源码。业务只发送一次，未知结果仍需原键查询或明确重试，不能把探测或静态描述当作已提交证明。

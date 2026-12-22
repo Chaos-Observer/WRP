@@ -23,4 +23,4 @@
 
 [机器清单](../specs/architecture/v1.2.json)可通过 `python tools/verify_architecture.py` 核对。`python conformance/check_architecture.py` 检查正常目录和错误变体。该测试已由现有完整验证器自动发现。
 
-历史 [v1.1](WRP-整体架构设计-v1.1.md)和[首版分布式设计](project/first-distributed-design.md)保留原内容，作为来源与实验约束。
+历史 [v1.1](history/proposals/WRP-整体架构设计-v1.1.md)和[首版分布式设计](project/first-distributed-design.md)保留原内容，作为来源与实验约束。

@@ -1,0 +1,17 @@
+# WRP 机器规约与互操作数据
+
+本目录保存可被程序读取的契约、验收清单、结构定义和互操作向量。Rust 主实现位于 [crates](../crates/)。[架构文档](../docs/README.md)给出选择理由和运行边界。
+
+| 用途 | 入口 | 复核命令 |
+| --- | --- | --- |
+| 组件、需求、接口和场景 | [架构清单](architecture/v1.2.json) · [模块映射](architecture/module-map-v1.json) | `python tools/verify_architecture.py` 和 `python tools/verify_module_map.py` |
+| 发布依赖、验收项及阻塞原因 | [v1 发布计划](release/v1-design-plan.json) | `python tools/verify_release_design.py` |
+| 发现、路由与撤销 | [P2P](p2p/README.md) · [通告](connectivity/zero-config-v1-vectors.json) · [撤销](connectivity/route-withdrawal-v1-vectors.json) | `node tools/verify_peer_advertisement_v1.mjs`、`node tools/verify_zero_config_v1.mjs`、`node tools/verify_route_withdrawal_v1.mjs` |
+| 资产与转移 | [资产样例](assets/public-vectors.json) · [转移回执](transfers/receipt-v1-vectors.json) | `python tools/verify_asset_contract.py --output artifacts/asset-review-01` 与 `node tools/verify_transfer_receipt_v1.mjs` |
+| 内容和代表世界 | [内容](content/) · [北岭站](alpine-station/README.md) · [Helios](examples/helios-movement-1.json) | `node tools/verify_content_manifest_v1.mjs` 与 `cargo test --locked --workspace` |
+| 真机运行记录 | [运行字段](validation/real-machine-run-v1.json) | [采集与脱敏步骤](../docs/project/operations/real-machine-validation-and-observability-v1.md) |
+| 历史交换格式 | [v0.4](v0.4/) · [v0.6](v0.6/) | `python tools/verify.py --jobs 4` |
+
+资产工具的输出位置应使用新的本地目录。结构检查通过只说明引用和依赖可解析。向量验证说明指定样例能被对应实现一致解释。部署能力需另行给出版本、环境、网络范围与实测结果。
+
+每次不兼容变更应分配新的 profile，保留旧向量，记录升级与拒绝条件。禁止把用户私钥、设备凭据或未脱敏的真实请求作为测试向量。

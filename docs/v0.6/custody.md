@@ -1,6 +1,6 @@
 # FW1-C1 · 固定信任组的资产保管交接实验
 
-[候选契约](../project/federation-contracts.md)的有限实现。独立运行库位于 [custody.py](../../wrp_runtime/custody.py)。只需 Python、SQLite 和 cryptography。无官方门户、全局数据库或账户服务依赖。每个域有一个可信签发者，独立保管私钥。调用方负责主体授权和业务许可。该剖面不能证明签发者没有双签，不能直接用于互不信任的运营者。
+[候选契约](../project/domains/federation-contracts.md)的有限实现。独立运行库位于 [custody.py](../../wrp_runtime/custody.py)。只需 Python、SQLite 和 cryptography。无官方门户、全局数据库或账户服务依赖。每个域有一个可信签发者，独立保管私钥。调用方负责主体授权和业务许可。该剖面不能证明签发者没有双签，不能直接用于互不信任的运营者。
 
 ## 逻辑记录与字节
 

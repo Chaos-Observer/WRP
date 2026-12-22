@@ -67,10 +67,10 @@ mesh_quic.py 另需 aioquic。最后一项要求输出文件尚不存在。三�
 
 ## 证据
 
-- [三机 36 席并行恢复](../../artifacts/design-fw1/mesh-scale-36.json)的 12 个独立域各完成三笔决定，36 份副本全部达到高度 3，每域三份摘要一致。主机轮流缺席，每台缺席四次。并行运行阶段 0.877 秒，不含部署、建联和清理。只有一名测试操作者，不能据此推断公网吞吐或独立治理能力。
-- [最终三机双域复测](../../artifacts/design-fw1/mesh-three-host-final.json)在服务端支持并发连接、重启验证加强后完成。共 52 条决定，两个世界的资产终态分别为第 2 代在用和已迁出。30 次移动排序后中间两项均值 76.09 ms，第 29 项 151.96 ms。两轮复测分别保存。
-- [核心回归](../../artifacts/design-fw1/mesh-core-final.log)通过 97 项，包含[独立客户端进程测试](../../artifacts/design-fw1/check_mesh_cli.py.log)和[双写者与重启故障测试](../../artifacts/design-fw1/check_mesh_writers.py.log)。[IPv6 回环 QUIC](../../artifacts/design-fw1/mesh_quic.py.log)另行执行。[门户回归](../../../WRP-Platform/reports/20261219T122233.225296Z/report.json)单独通过 16 组，包含浏览器、门户退出和路由测试。其执行早于最后的核心恢复改动，未验证星港接入新剖面。
+- 三机 36 席并行恢复（本地 `artifacts/design-fw1/mesh-scale-36.json`）的 12 个独立域各完成三笔决定，36 份副本全部达到高度 3，每域三份摘要一致。主机轮流缺席，每台缺席四次。并行运行阶段 0.877 秒，不含部署、建联和清理。只有一名测试操作者，不能据此推断公网吞吐或独立治理能力。
+- 最终三机双域复测（本地 `artifacts/design-fw1/mesh-three-host-final.json`）在服务端支持并发连接、重启验证加强后完成。共 52 条决定，两个世界的资产终态分别为第 2 代在用和已迁出。30 次移动排序后中间两项均值 76.09 ms，第 29 项 151.96 ms。两轮复测分别保存。
+- 核心回归（本地 `artifacts/design-fw1/mesh-core-final.log`）通过 97 项，包含独立客户端进程测试（本地 `artifacts/design-fw1/check_mesh_cli.py.log`）和双写者与重启故障测试（本地 `artifacts/design-fw1/check_mesh_writers.py.log`）。IPv6 回环 QUIC（本地 `artifacts/design-fw1/mesh_quic.py.log`）另行执行。门户回归（本地 `../WRP-Platform/reports/20261219T122233.225296Z/report.json`）单独通过 16 组，包含浏览器、门户退出和路由测试。其执行早于最后的核心恢复改动，未验证星港接入新剖面。
 
-- [新版三机原始结果](../../artifacts/design-fw1/mesh-three-host-v2.json)中 Aurora 和 Ocean 分别为 34、18 条决定。相同世界三份摘要一致。资产返回 Aurora 后为第 2 代，Ocean 已迁出。30 次移动的样本中位次取第 15 项，耗时 74.65 ms，第 29 项为 148.65 ms。只统计完整客户端请求，不是帧率。
-- [旧版负载](../../artifacts/design-fw1/mesh-load.json)与[新版负载](../../artifacts/design-fw1/mesh-load-v2.json)各一次。本机三份存储，32 个身份，顺序提交 640 次位置更新。新版末批 64 次操作 P95 为 84.26 ms，原版为 151.23 ms。不能将单次结果作为服务承诺。
+- 新版三机原始结果（本地 `artifacts/design-fw1/mesh-three-host-v2.json`）中 Aurora 和 Ocean 分别为 34、18 条决定。相同世界三份摘要一致。资产返回 Aurora 后为第 2 代，Ocean 已迁出。30 次移动的样本中位次取第 15 项，耗时 74.65 ms，第 29 项为 148.65 ms。只统计完整客户端请求，不是帧率。
+- 旧版负载（本地 `artifacts/design-fw1/mesh-load.json`）与新版负载（本地 `artifacts/design-fw1/mesh-load-v2.json`）各一次。本机三份存储，32 个身份，顺序提交 640 次位置更新。新版末批 64 次操作 P95 为 84.26 ms，原版为 151.23 ms。不能将单次结果作为服务承诺。
 - 空间测试使用 100000 条静态位置和三个查询点，分别检查 46、53、51 个候选，返回 13、14、16 个对象。与全量逐点核对一致。静态索引规模不代表同时在线用户数。

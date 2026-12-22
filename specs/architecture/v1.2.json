@@ -21,7 +21,7 @@
     "docs/project/architecture/scenarios.md",
     "docs/project/architecture/call-contracts.md",
     "docs/project/architecture/freeze.md",
-    "docs/project/response-proof-recovery.md"
+    "docs/project/runtime/response-proof-recovery.md"
   ],
   "components": [
     {
@@ -1229,7 +1229,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "docs/project/personal-service-contracts.md",
+          "path": "docs/project/domains/personal-service-contracts.md",
           "kind": "existing_contract",
           "scope": "既有授权顺序模型和契约，跨域统一执行仍待实现。",
           "proves_full_requirement": false
@@ -1425,7 +1425,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "docs/project/response-proof-recovery.md",
+          "path": "docs/project/runtime/response-proof-recovery.md",
           "kind": "existing_contract",
           "scope": "Recovery and migration boundaries for the response proof adapter. It does not claim production replication.",
           "proves_full_requirement": false
@@ -1955,7 +1955,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "docs/project/mesh-source-install.md",
+          "path": "docs/history/lab/mesh-source-install.md",
           "kind": "existing_contract",
           "scope": "MESH 源码安装入口，不覆盖未来全部统一接口。",
           "proves_full_requirement": false

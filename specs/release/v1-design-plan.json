@@ -41,9 +41,9 @@
       "evidence": [
         "docs/project/first-distributed-design.md",
         "docs/project/v1-runtime-implementation-status.md",
-        "docs/project/project-review-20261221.md",
+        "docs/history/20261221/project-review-20261221.md",
         "docs/project/release-design/README.md",
-        "docs/project/real-machine-validation-and-observability-v1.md",
+        "docs/project/operations/real-machine-validation-and-observability-v1.md",
         "specs/validation/real-machine-run-v1.json",
         "tools/collect_real_machine_preflight.ps1",
         "docs/project/architecture/modules.md",
@@ -91,9 +91,9 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/identity-recovery-v1.md",
+        "docs/project/domains/identity-recovery-v1.md",
         "docs/project/v1-runtime-implementation-status.md",
-        "docs/project/account-region-v1.md",
+        "docs/project/domains/account-region-v1.md",
         "crates/wrp-replication/src/account_region.rs",
         "crates/wrp-replication/src/account_region/tests.rs",
         "crates/wrp-node/src/services/account_region.rs",
@@ -126,7 +126,7 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/ai-agent-delegation-v1.md",
+        "docs/project/domains/ai-agent-delegation-v1.md",
         "docs/project/v1-runtime-implementation-status.md",
         "docs/project/architecture/shared-agent.md",
         "docs/project/architecture/shared-agent-local-20261222.json",
@@ -153,7 +153,7 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/distributed-write-semantics-v1.md",
+        "docs/project/runtime/distributed-write-semantics-v1.md",
         "docs/project/v1-runtime-implementation-status.md",
         "docs/project/architecture/client-journal.md",
         "crates/wrp-node/src/clients/workshop_client/journal.rs",
@@ -181,7 +181,7 @@
       "implementation_status": "candidate",
       "test_status": "candidate",
       "evidence": [
-        "docs/project/membership-transition-v1.md"
+        "docs/project/runtime/membership-transition-v1.md"
       ],
       "blocking_reason": "Dynamic membership and operator lifecycle are not implemented for public operation.",
       "acceptance_scenarios": [
@@ -232,7 +232,7 @@
         "docs/project/release-design/global-deployment.md",
         "docs/project/release-design/ipv6-preflight.md",
         "tools/check_public_ipv6.ps1",
-        "docs/project/real-machine-validation-and-observability-v1.md",
+        "docs/project/operations/real-machine-validation-and-observability-v1.md",
         "specs/validation/real-machine-run-v1.json",
         "tools/collect_real_machine_preflight.ps1",
         "experiments/wrp-link/three-host-alpha2.json",
@@ -323,7 +323,7 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/asset-object-world-interactions-v1.md",
+        "docs/project/domains/asset-object-world-interactions-v1.md",
         "docs/project/v1-runtime-implementation-status.md",
         "docs/project/replica-physical-20261222.json",
         "docs/project/architecture/workshop-service.md",
@@ -375,7 +375,7 @@
       "evidence": [
         "docs/project/architecture/state.md",
         "docs/project/release-design/core-contracts.md",
-        "docs/project/rust-transfer-coordinator.md",
+        "docs/project/runtime/rust-transfer-coordinator.md",
         "crates/wrp-protocol/src/transfer_proof.rs",
         "crates/wrp-core/src/transfer.rs",
         "crates/wrp-replication/src/transfers.rs",
@@ -405,8 +405,8 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/social-and-messaging-v1.md",
-        "docs/project/rust-social-service-design.md",
+        "docs/project/domains/social-and-messaging-v1.md",
+        "docs/project/runtime/rust-social-service-design.md",
         "docs/project/replica-physical-20261222.json"
       ],
       "blocking_reason": "Current replicated service and synthetic-message tests are not a public account-integrated social network. Account admission and independent-operator federation remain incomplete.",
@@ -429,7 +429,7 @@
       "implementation_status": "candidate",
       "test_status": "candidate",
       "evidence": [
-        "docs/project/social-e2ee-v1.md",
+        "docs/project/domains/social-e2ee-v1.md",
         "docs/project/release-design/applications.md"
       ],
       "blocking_reason": "No integrated MLS library/profile, durable multi-device group state or release interoperability evidence.",
@@ -455,7 +455,7 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/ai-agent-delegation-v1.md",
+        "docs/project/domains/ai-agent-delegation-v1.md",
         "docs/project/v1-runtime-implementation-status.md",
         "docs/project/architecture/shared-agent.md",
         "crates/wrp-core/src/agent/shared.rs",
@@ -482,12 +482,12 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/content-manifest-v1.md",
+        "docs/project/domains/content-manifest-v1.md",
         "crates/wrp-protocol/src/content.rs",
         "crates/wrp-protocol/examples/content_manifest_vector.rs",
         "specs/content/manifest-v1-vectors.json",
         "tools/verify_content_manifest_v1.mjs",
-        "docs/project/playable-worlds-v1.md",
+        "docs/project/worlds/playable-worlds-v1.md",
         "docs/project/release-design/applications.md"
       ],
       "blocking_reason": "内容清单完整性已实现并有独立向量验证。完整内容分发、发布者身份、许可真实性、资源解析器沙箱与生产导入流程仍未集成。",
@@ -512,8 +512,8 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/playable-worlds-v1.md",
-        "docs/project/rust-world-alpha-status.md",
+        "docs/project/worlds/playable-worlds-v1.md",
+        "docs/project/runtime/rust-world-alpha-status.md",
         "docs/project/replica-physical-20261222.json"
       ],
       "blocking_reason": "Existing Helios and Alpine are constrained procedural scenarios, not full planet/city, region handoff and public world runtime.",
@@ -537,14 +537,14 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/playable-worlds-v1.md",
+        "docs/project/worlds/playable-worlds-v1.md",
         "crates/wrp-world/src/pelagos.rs",
         "crates/wrp-replication/src/pelagos.rs",
         "crates/wrp-replication/src/foundation_cluster_tests.rs",
         "crates/wrp-node/src/bin/wrp-pelagos.rs",
         "crates/wrp-node/tests/pelagos_cli.rs",
         "specs/content/pelagos-v1.json",
-        "docs/project/pelagos-atoll-v1.md",
+        "docs/project/worlds/pelagos-atoll-v1.md",
         "experiments/wrp-link/three-host-alpha2.json"
       ],
       "blocking_reason": "Link replays bounded Pelagos checkpoints. This does not cover migration of a live region, preservation of user edits across generator upgrades, or planetary and orbital city content.",
@@ -567,7 +567,7 @@
       "implementation_status": "implemented_unverified",
       "test_status": "verified_scoped",
       "evidence": [
-        "docs/project/playable-worlds-v1.md",
+        "docs/project/worlds/playable-worlds-v1.md",
         "docs/project/current-acceptance.md"
       ],
       "blocking_reason": "Current browser alpha evidence does not include final shared world transactions, full responsive accessibility or all devices.",
@@ -615,7 +615,7 @@
       "test_status": "candidate",
       "evidence": [
         "docs/project/release-design/operations-evolution.md",
-        "docs/project/real-machine-validation-and-observability-v1.md",
+        "docs/project/operations/real-machine-validation-and-observability-v1.md",
         "specs/validation/real-machine-run-v1.json",
         "tools/collect_real_machine_preflight.ps1"
       ],
@@ -641,7 +641,7 @@
       "test_status": "candidate",
       "evidence": [
         "docs/project/release-design/operations-evolution.md",
-        "docs/project/membership-transition-v1.md"
+        "docs/project/runtime/membership-transition-v1.md"
       ],
       "blocking_reason": "Unified freeze, migration tooling, independent review and change governance are incomplete.",
       "acceptance_scenarios": [
@@ -693,9 +693,9 @@
       "test_status": "candidate",
       "evidence": [
         "docs/project/publication.md",
-        "docs/project/release-gap-review-20261221.md",
-        "docs/project/project-review-20261221.md",
-        "docs/project/real-machine-validation-and-observability-v1.md",
+        "docs/history/20261221/release-gap-review-20261221.md",
+        "docs/history/20261221/project-review-20261221.md",
+        "docs/project/operations/real-machine-validation-and-observability-v1.md",
         "specs/validation/real-machine-run-v1.json",
         "tools/collect_real_machine_preflight.ps1"
       ],

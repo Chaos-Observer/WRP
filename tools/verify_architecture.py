@@ -237,7 +237,7 @@ def validate(manifest, root=ROOT):
 
 
 def source_inventory(manifest, root=ROOT):
-    paths = set(manifest["documents"]) | {MANIFEST, "tools/verify_architecture.py", "conformance/check_architecture.py", "wrp_runtime/call_contract.py", "conformance/check_call_contract.py", "conformance/check_read_permit_model.py", "wrp_runtime/read_permit.py", "conformance/check_read_permit_contract.py", "wrp_runtime/read_permit_store.py", "conformance/check_read_permit_store.py", "wrp_runtime/read_permit_replica.py", "conformance/check_read_permit_replica.py", "tools/record_verification.py", "conformance/check_verification_evidence.py", "docs/project/response-proof-recovery.md"}
+    paths = set(manifest["documents"]) | {MANIFEST, "tools/verify_architecture.py", "conformance/check_architecture.py", "wrp_runtime/call_contract.py", "conformance/check_call_contract.py", "conformance/check_read_permit_model.py", "wrp_runtime/read_permit.py", "conformance/check_read_permit_contract.py", "wrp_runtime/read_permit_store.py", "conformance/check_read_permit_store.py", "wrp_runtime/read_permit_replica.py", "conformance/check_read_permit_replica.py", "tools/record_verification.py", "conformance/check_verification_evidence.py", "docs/project/runtime/response-proof-recovery.md"}
     paths.update(manifest.get("schemas", []))
     for row in manifest["requirements"]:
         paths.update(item["path"] for item in row["current_evidence"])

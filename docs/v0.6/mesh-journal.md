@@ -84,7 +84,7 @@ cache 与 journal 互斥。已有无日志命令仍保持其四字段端点格�
 
 ## 后缀恢复与源码安装
 
-跨协调者恢复见[已安装历史恢复规约](mesh-reconciliation.md)。独立安装入口与历史实验模块的限制见[源码安装说明](../project/mesh-source-install.md)。
+跨协调者恢复见[已安装历史恢复规约](mesh-reconciliation.md)。独立安装入口与历史实验模块的限制见[源码安装说明](../history/lab/mesh-source-install.md)。
 
 ## 连接中断后的未知结果
 

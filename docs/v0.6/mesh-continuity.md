@@ -61,16 +61,16 @@ CA 不在 TLS 信任配置中。客户端和服务端信任的都是各自明确
 
 ## 本轮验证
 
-- [双向公钥固定三机复测](../../artifacts/mesh-continuity/split-keypin-three-host.json)使用独立核对的客户端和服务端 SPKI 公钥固定值，三台机器、12 域及 36 个逻辑席位全部恢复一致。运行阶段 0.672 秒，不含部署、建联和清理。
-- [身份加固后的核心回归](../../artifacts/mesh-continuity/no-ca-core.log)通过 99 项，覆盖无 CA 配置下的自签名节点验证、未授权证书拒绝、错误服务器公钥拒绝、运行时与既有协议检查。
-- [身份加固后的门户回归](../../../WRP-Platform/reports/20261219T130902.536758Z/report.json)通过 16 组。报告记录的执行期间输入无变化。
+- 双向公钥固定三机复测（本地 `artifacts/mesh-continuity/split-keypin-three-host.json`）使用独立核对的客户端和服务端 SPKI 公钥固定值，三台机器、12 域及 36 个逻辑席位全部恢复一致。运行阶段 0.672 秒，不含部署、建联和清理。
+- 身份加固后的核心回归（本地 `artifacts/mesh-continuity/no-ca-core.log`）通过 99 项，覆盖无 CA 配置下的自签名节点验证、未授权证书拒绝、错误服务器公钥拒绝、运行时与既有协议检查。
+- 身份加固后的门户回归（本地 `../WRP-Platform/reports/20261219T130902.536758Z/report.json`）通过 16 组。报告记录的执行期间输入无变化。
 
 - [连续运行测试](../../conformance/check_mesh_continuity.py)覆盖分裂证明、安装丢失、重启、分页原子性、缓存恢复、错误计划和缓存损坏。
-- [三机分裂实测](../../artifacts/mesh-continuity/split-three-host.json)中三台物理机承载 12 个独立域和 36 个逻辑席位。每域先验证一席漏接，再在同一位置产生三个冲突投票，新协调者恢复至高度 3。
-- [三机分页分裂复测](../../artifacts/mesh-continuity/split-paged-three-host.json)使用每页四条的复制路径，12 域均恢复一致。运行阶段 0.620 秒，不含部署、建联和清理。两次实测都使用内网 IPv4 双向 TLS，SSH 用于部署和控制。36 个逻辑席共享三个主机进程，缺席与协调者丢失由测试程序模拟。
-- [长历史实测](../../artifacts/mesh-continuity/history.json)使用内存生成的 10,001 条有效签名决定和本地 SQLite 缓存。第 5,056 条后断开，重开从第 5,057 条继续，共 157 页，无重复取页。完整重放和重启验证阶段 8.842 秒。这个实验没有跨机传输，也不能代表公网容量。
-- [无 CA 核心回归日志](../../artifacts/mesh-continuity/no-ca-core.log)在完整核心套件中通过 99 项。测试使用自签名节点证书并删去 CA 文件。
-- [无 CA 三机互验](../../artifacts/mesh-continuity/split-no-ca-three-host.json)包含 12 域、36 席，所有域恢复到高度 3 并在域内得到相同摘要。TLS 配置不含 CA 文件。
+- 三机分裂实测（本地 `artifacts/mesh-continuity/split-three-host.json`）中三台物理机承载 12 个独立域和 36 个逻辑席位。每域先验证一席漏接，再在同一位置产生三个冲突投票，新协调者恢复至高度 3。
+- 三机分页分裂复测（本地 `artifacts/mesh-continuity/split-paged-three-host.json`）使用每页四条的复制路径，12 域均恢复一致。运行阶段 0.620 秒，不含部署、建联和清理。两次实测都使用内网 IPv4 双向 TLS，SSH 用于部署和控制。36 个逻辑席共享三个主机进程，缺席与协调者丢失由测试程序模拟。
+- 长历史实测（本地 `artifacts/mesh-continuity/history.json`）使用内存生成的 10,001 条有效签名决定和本地 SQLite 缓存。第 5,056 条后断开，重开从第 5,057 条继续，共 157 页，无重复取页。完整重放和重启验证阶段 8.842 秒。这个实验没有跨机传输，也不能代表公网容量。
+- 无 CA 核心回归日志（本地 `artifacts/mesh-continuity/no-ca-core.log`）在完整核心套件中通过 99 项。测试使用自签名节点证书并删去 CA 文件。
+- 无 CA 三机互验（本地 `artifacts/mesh-continuity/split-no-ca-three-host.json`）包含 12 域、36 席，所有域恢复到高度 3 并在域内得到相同摘要。TLS 配置不含 CA 文件。
 
 ## 尚未完成
 

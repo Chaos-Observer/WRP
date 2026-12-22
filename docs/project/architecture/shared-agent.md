@@ -1,6 +1,6 @@
 # 代理任务共享委托与工具回执
 
-这是[用户代理委托草案](../ai-agent-delegation-v1.md)中 AC-AI-BUDGET、AC-AI-TOOL-REPLAY、AC-AI-PARENT-REVOKE 与 AC-AI-HUMAN-CONFIRM 的内部候选子集。旧 `wrp-agent-task-application/1` 仍按任务保存上限。切勿把旧上限累加成授权总额。新应用使用 `wrp-agent-shared-application/1`、复制标识 `wrp-agent-shared-raft-quic-alpha/1` 与数据库标识 `0x5752523c`，不得将旧历史自动导入为一份未消费的委托。
+这是[用户代理委托草案](../domains/ai-agent-delegation-v1.md)中 AC-AI-BUDGET、AC-AI-TOOL-REPLAY、AC-AI-PARENT-REVOKE 与 AC-AI-HUMAN-CONFIRM 的内部候选子集。旧 `wrp-agent-task-application/1` 仍按任务保存上限。切勿把旧上限累加成授权总额。新应用使用 `wrp-agent-shared-application/1`、复制标识 `wrp-agent-shared-raft-quic-alpha/1` 与数据库标识 `0x5752523c`，不得将旧历史自动导入为一份未消费的委托。
 
 ## 决定边界
 

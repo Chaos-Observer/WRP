@@ -22,11 +22,11 @@
 | [舱板工坊](../v0.6/craft-recovery.md) | SDK 开发者 | 三份材料生成一块舱板，重复提交、撤权与崩溃恢复 | [可安装工坊](workshop.md)使用本地身份和固定配方，签名实验另用测试身份 |
 | [副本恢复](../v0.6/peer-recovery.md) | 节点运营者 | 两个成员直连，第三个成员验签后重放 | 固定成员，另有[自动接管实验](../v0.6/orbit-handoff.md) |
 | [雾岬港与轨道城](../../wrp_lab/harbor.md) | 个人与创作者 | 双端试航、观察授予写入权和 WebGL 场景 | 3D 姿态和物品权威尚未集成 |
-| [河流共创](../WRP-跨世界共创案例-v0.3.md) | 研究者、社区与 AI 开发者 | 计划将观测、模拟和公共展示分域运行 | 设计案例，尚不能运行 |
+| [河流共创](../history/proposals/WRP-跨世界共创案例-v0.3.md) | 研究者、社区与 AI 开发者 | 计划将观测、模拟和公共展示分域运行 | 设计案例，尚不能运行 |
 
 ## 仓库边界与合并方式
 
-沿用 [Chaos-Observer/WRP](https://github.com/Chaos-Observer/WRP) 与提交历史。新版以 specs、conformance、wrp_lab 和版本化 docs 为主，独立实验放在 experiments。旧组件按[审查表](legacy-review.md)选取。
+沿用 [Chaos-Observer/WRP](https://github.com/Chaos-Observer/WRP) 与提交历史。新版以 specs、conformance、wrp_lab 和版本化 docs 为主，独立实验放在 experiments。旧组件按[审查表](../history/reviews/legacy-review.md)选取。
 
 - 协议、规约、向量和最小实例在一个变更中评审。SDK、节点二进制和规范使用独立标签、变更记录与兼容表。首个节点版本只承诺已验证的剖面。
 - 一种实现只有在维护团队、权限、依赖或发版节奏独立，且能通过版本化测试包与主库对接时才拆仓。独立运营产品、私有部署和生产密钥与公共仓库分离。官网文档初期从仓库生成。URM 保持独立依赖。
@@ -35,22 +35,22 @@
 
 ## 恢复能力的评审工件
 
-[C2 归档接续评审](archive-sync-review.md)对应 artifacts/continuity，含三机结果及可选 QUIC 实验。
+[C2 归档接续评审](../history/reviews/archive-sync-review.md)对应 artifacts/continuity，含三机结果及可选 QUIC 实验。
 
-[O1-RC1 回执评审](receipts-review.md)对应 artifacts/o1-receipts，含独立签名样例和本地离线包。
+[O1-RC1 回执评审](../history/reviews/receipts-review.md)对应 artifacts/o1-receipts，含独立签名样例和本地离线包。
 
-[O1 有序资源流评审](ordered-review.md)对应 artifacts/o1，包含独立业务格式和签名向量，在 W3-G1 上验证历史关闭、换写者和余额守恒。原有自由操作号及 E1 数据表保持不变。
+[O1 有序资源流评审](../history/reviews/ordered-review.md)对应 artifacts/o1，包含独立业务格式和签名向量，在 W3-G1 上验证历史关闭、换写者和余额守恒。原有自由操作号及 E1 数据表保持不变。
 
-[W3-G1 活动投票保护评审](active-guard-review.md)对应 artifacts/w3-guard。新建见证可用独立保护记录核对本地日志。包含故障复核与离线只读工具，保护库的可信持久性由部署方保证。
+[W3-G1 活动投票保护评审](../history/reviews/active-guard-review.md)对应 artifacts/w3-guard。新建见证可用独立保护记录核对本地日志。包含故障复核与离线只读工具，保护库的可信持久性由部署方保证。
 
-[W3-C1 控制容量评审](control-capacity-review.md)对应 artifacts/w3-capacity。使用独立本地存储模式及固定向量，含 Python 认证接纳和 Node.js 轨迹复算。逻辑配额仍需部署侧磁盘与多机可用性验证。
+[W3-C1 控制容量评审](../history/reviews/control-capacity-review.md)对应 artifacts/w3-capacity。使用独立本地存储模式及固定向量，含 Python 认证接纳和 Node.js 轨迹复算。逻辑配额仍需部署侧磁盘与多机可用性验证。
 
-[W3-R1 保留与回收评审](retention-review.md)对应 artifacts/w3-retention。新增本地存储策略，仅支持新建保留库。相同版本号的实验 wheel 以各目录的 SHA256SUMS 区分。
+[W3-R1 保留与回收评审](../history/reviews/retention-review.md)对应 artifacts/w3-retention。新增本地存储策略，仅支持新建保留库。相同版本号的实验 wheel 以各目录的 SHA256SUMS 区分。
 
-[W3 分块恢复评审](chunks-review.md)记录分块库存、进程中断续传、超过单帧大小的业务状态及独立复算。工件位于 artifacts/w3。该版本的基础归档没有垃圾回收，IPv6 传输仅通过本机回环验证。
+[W3 分块恢复评审](../history/reviews/chunks-review.md)记录分块库存、进程中断续传、超过单帧大小的业务状态及独立复算。工件位于 artifacts/w3。该版本的基础归档没有垃圾回收，IPv6 传输仅通过本机回环验证。
 
 
-[W2 安全恢复评审](segment-safety-review.md)记录独立封存锚点、容量准入及安装过程的中断验证。评审包放在 artifacts/w2-safety，早期工件保留。尚未打标签或对外发布。
+[W2 安全恢复评审](../history/reviews/segment-safety-review.md)记录独立封存锚点、容量准入及安装过程的中断验证。评审包放在 artifacts/w2-safety，早期工件保留。尚未打标签或对外发布。
 
 ## 授权范围
 

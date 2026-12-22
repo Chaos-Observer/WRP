@@ -33,9 +33,9 @@ foreach ($binary in $binaries) {
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $files = @(
     @{ Source = (Join-Path $root 'LICENSE'); Destination = 'LICENSE' },
-    @{ Source = (Join-Path $root 'docs\project\account-region-v1.md'); Destination = 'docs\account-region-v1.md' },
-    @{ Source = (Join-Path $root 'docs\project\distributed-write-semantics-v1.md'); Destination = 'docs\distributed-write-semantics-v1.md' },
-    @{ Source = (Join-Path $root 'docs\project\real-machine-validation-and-observability-v1.md'); Destination = 'docs\real-machine-validation-and-observability-v1.md' },
+    @{ Source = (Join-Path $root 'docs\project\domains\account-region-v1.md'); Destination = 'docs\account-region-v1.md' },
+    @{ Source = (Join-Path $root 'docs\project\runtime\distributed-write-semantics-v1.md'); Destination = 'docs\distributed-write-semantics-v1.md' },
+    @{ Source = (Join-Path $root 'docs\project\operations\real-machine-validation-and-observability-v1.md'); Destination = 'docs\real-machine-validation-and-observability-v1.md' },
     @{ Source = (Join-Path $root 'docs\project\release-design\README.md'); Destination = 'docs\release-design.md' },
     @{ Source = (Join-Path $root 'specs\validation\real-machine-run-v1.json'); Destination = 'specs\real-machine-run-v1.json' },
     @{ Source = (Join-Path $root 'tools\collect_real_machine_preflight.ps1'); Destination = 'tools\collect_real_machine_preflight.ps1' },

@@ -52,7 +52,7 @@
 - R04 的[既有依据](../../../conformance/check_paths.py)支持的局部范围为路径实验不能替代当前候选公网跨网络验收。
 - R06 的[既有依据](../../../conformance/check_identity.py)支持的局部范围为身份状态转换实验，未覆盖完整个人服务连续性。
 - R07 的[既有依据](../../../conformance/check_device_session.py)支持的局部范围为设备与工坊实验，不等于全部服务已集成。
-- R08 的[既有依据](../../../docs/project/personal-service-contracts.md)支持的局部范围为既有授权顺序模型和契约，跨域统一执行仍待实现。
+- R08 的[既有依据](../domains/personal-service-contracts.md)支持的局部范围为既有授权顺序模型和契约，跨域统一执行仍待实现。
 - R09 的[既有依据](../../../conformance/check_budget.py)支持的局部范围为本地共享池和多进程预算验证，未覆盖所有作业工具。
 - R10 的[既有依据](../../../conformance/check_mesh_writers.py)支持的局部范围为MESH 三席多写入者实验仍有已声明活性边界。另有 [MESH-2S 三机摘要](../evidence/mesh-2s-three-host-20261220.json)，限当时的私网环境。
 - R11 的[归档摘要](../evidence/mesh-lifecycle.json)支持的局部范围为历史本机生命周期与未知恢复证据，仅其源码和剖面范围。
@@ -62,7 +62,7 @@
 - R20 的[既有依据](../../../docs/v0.6/custody.md)支持的局部范围为旧 accept/reject 交接实验，与新源终局候选不能混用。
 - R25 的[既有依据](../../../docs/v0.6/agent-budget.md)支持的局部范围为预算委托实验不等于完整调度及执行平台。
 - R31 的[归档摘要](../evidence/mesh-scale-36.json)支持的局部范围为历史多域逻辑节点实验，不能推导单区人口或公网容量。
-- R33 的[既有依据](../../../docs/project/mesh-source-install.md)支持的局部范围为MESH 源码安装入口，不覆盖未来全部统一接口。
+- R33 的[既有依据](../../history/lab/mesh-source-install.md)支持的局部范围为MESH 源码安装入口，不覆盖未来全部统一接口。
 - R35 的[既有依据](../../../conformance/check_governance.py)支持的局部范围为既有治理模型，未验证未来统一运行时滚动升级。
 - R38 的[归档摘要](../evidence/mesh-source-install.json)支持的局部范围为历史本机干净源码安装，未含所有目标平台及新设计模块。
 - R39 的[既有依据](../../../docs/project/publication.md)支持的局部范围为已有代码许可和发布范围声明，文档及素材许可仍需独立界定。
@@ -84,7 +84,7 @@
 - R08 与 R11 的[读取响应日志候选](../../../wrp_runtime/read_permit_store.py)将已授权单页响应原子写入本地 SQLite，并在同一许可下拒绝改写为不同内容。[专门检查](../../../conformance/check_read_permit_store.py)覆盖提交后进程退出、失败写入回滚、并发竞争及持久数据篡改。该证据只适用于单服务节点的本地存储，不证明跨节点复制或多运营者持久性。
 - R08 与 R11 的[跨节点响应证明候选](../../../wrp_runtime/read_permit_replica.py)使用 WRP-READ-RESPONSE-CERT-2 将固定响应记录摘要、规范化成员清单摘要及阈值共同绑定到 Ed25519 签名，再安装到单节点响应日志。[专门检查](../../../conformance/check_read_permit_replica.py)覆盖二取三证明、配置替换和降阈值重放拒绝、改写记录、重复签名、错误成员、伪造配置摘要、阈值不足、载荷不匹配和持久安装。它不排序授权事件、不复制历史、不选举成员，也不提供 BFT 保证。
 
-- R11 与 R38 的[证书恢复增量](../response-proof-recovery.md)包含响应和证明的原子安装、旧日志迁移、重启后按固定成员配置重新核验，以及带原始字节日志的通用验证记录工具和确定性 SPDX 2.3 源码 SBOM。该增量仍限定单机持久存储与本地验收，SBOM 不构成锁定依赖、漏洞扫描或构建来源证明。
+- R11 与 R38 的[证书恢复增量](../runtime/response-proof-recovery.md)包含响应和证明的原子安装、旧日志迁移、重启后按固定成员配置重新核验，以及带原始字节日志的通用验证记录工具和确定性 SPDX 2.3 源码 SBOM。该增量仍限定单机持久存储与本地验收，SBOM 不构成锁定依赖、漏洞扫描或构建来源证明。
 
 ## Rust 工坊与通用代理
 

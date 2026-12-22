@@ -43,7 +43,7 @@ python -B conformance/check_capacity.py
 | 核心场景有限模型 | `check_handoff.py` | 对“发布新版本、撤销代理、冻结旧端、开启新端、重复完成、争用采用”这一组有限事件进行穷举 | v0.5 全部接口、所有授权模式或所有故障组合均已验证 |
 | 舱板拆装与回收 | [check_panel_lifecycle.py](../../conformance/check_panel_lifecycle.py) | 同舱复装后迟到的拆卸请求、换舱、重复回收、后续制造、整组重启、历史页原子拒收 | 真实材料损耗、跨账户资产与多机分区 |
 | 甲板工坊 | [check_orbit_workshop.py](../../conformance/check_orbit_workshop.py) | 制作与安装共用签名历史，安装回复丢失后接管重试，重启核对库存与位置，拒绝无效和重复消耗 | 账户间交易、跨世界转移、三维渲染、硬件断电 |
-| 本地轨道城入口 | [操作指南](../project/orbit-node.md)、[check_orbit_cluster.py](../../conformance/check_orbit_cluster.py) | 全部子进程关闭后重新打开同一目录，验证历史、过期请求、双开保护、主协调端意外退出与接续 | 跨主机、证书轮换、三维显示、待办队列整合 |
+| 本地轨道城入口 | [操作指南](../history/lab/orbit-node.md)、[check_orbit_cluster.py](../../conformance/check_orbit_cluster.py) | 全部子进程关闭后重新打开同一目录，验证历史、过期请求、双开保护、主协调端意外退出与接续 | 跨主机、证书轮换、三维显示、待办队列整合 |
 | 甲板自动选主 | [check_deck_election.py](../../conformance/check_deck_election.py) 和[任期规约](../v0.6/orbit-handoff.md) | 两个协调端通过三个独立成员观察心跳，主进程退出后接任、旧端重入、二次接任、失去多数后停写 | 跨主机分区、双候选同时启动、恶意成员、公网时延指标 |
 | 无本地日志的甲板接管 | [check_deck_handoff.py](../../conformance/check_deck_handoff.py) 和[任期规约](../v0.6/orbit-handoff.md) | 多数保存后丢回执、空目录恢复、旧任期隔离、成员重启、拒绝跨任期拼票 | 自动选主、跨主机物理故障、未送达成员的本地请求 |
 | 监督进程重启 | [check_deck_journal.py](../../conformance/check_deck_journal.py) | 三处进程退出后按持久请求恢复，重复提交最后一次改建，三个归档成员布局一致，拒绝冲突配置与损坏记录 | 多机选主、整盘回退、多个并发请求和硬件断电 |

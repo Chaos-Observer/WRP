@@ -6,6 +6,15 @@ WRP 的目标是让世界、资产、创作、社交、消息和 AI 服务由参
 
 > 当前阶段为受控 alpha。已验证三台物理设备通过私网 QUIC 复制，另有 IPv6 loopback 和 WRP Link 公共中继证据。全球公网 IPv6、多运营者运行和生产首版验收仍未完成。
 
+## 工程导航
+
+| 打算做什么 | 从这里开始 |
+| --- | --- |
+| 评审协议与首版范围 | [文档入口](docs/README.md) · [机器规约与向量](specs/README.md) · [发布依赖表](docs/project/architecture/module-index.md#发布依赖与验证范围) |
+| 修改 Rust 实现 | [Cargo 工作区](Cargo.toml) · [运行节点分层](crates/wrp-node/README.md) · [复制状态机](crates/wrp-replication/src/) |
+| 运行实例 | [Rust 工坊](docs/project/architecture/workshop.md) · [独立 Link 试验](experiments/wrp-link/README.md) · [门户源码](https://github.com/Chaos-Observer/WRP-Platform) |
+| 复验与贡献 | [贡献指南](CONTRIBUTING.md) · [合规验证](conformance/README.md) · [工程工具](tools/README.md) · [历史资料](docs/history/README.md) |
+
 ## 框架怎样组合
 
 从[模块边界与整合计划](docs/project/architecture/modules.md)了解状态域、运行入口和交付顺序。[模块索引](docs/project/architecture/module-index.md)对照 19 项模块提议和 8 项基础责任，逐项给出实际 Cargo 依赖、源码、验证范围与下一项验收。模块名描述职责，部署按信任边界与原子约束组合。[发布依赖表](docs/project/architecture/module-index.md#发布依赖与验证范围)列出每项工作的前置条件与受影响的后续功能。
@@ -23,6 +32,8 @@ alpha.2 允许两台设备分别计算和存储同一份 Pelagos 调查结果，
 [WRP Link](experiments/wrp-link/README.md) 支持通过一次性邀请加入临时 Helios 世界。房主按回车建房，访客粘贴邀请即可尝试加入。用户无需配置地址、端口或中继。Windows x64 与 Linux ARM64、Linux x64 均完成双人试验。这条实验路径依赖 n0 公共中继提供跨网回退，尚未接入正式账户或多副本运行时。详见[零配置互联设计](docs/project/zero-config-connectivity-v1.md)。
 
 开发分支增加发行方中继配置和本机诊断，详见[开发版说明](experiments/wrp-link/README.md)。alpha.2 预发布包未签名，仅供使用合成数据的受控试验。下载包不包含开发版新增功能或下述固定成员复制组。
+
+开发分支上的 Rust 试验目录另有[签名撤销与重启恢复规约](docs/project/architecture/directory-recovery.md)。发布和撤销使用独立签名。需要同步升级签名发布者与目录，早期只携带通告的撤销消息已停用。中继重启后的重新监听经本机进程验证。
 
 ## 三台物理设备上的多数派复制
 
@@ -52,11 +63,11 @@ alpha.2 允许两台设备分别计算和存储同一份 Pelagos 调查结果，
 | 内容与世界 | 有界内容 manifest、Helios/Alpine/Pelagos 代表场景 | Rust 与 Node.js 向量、本机浏览器场景 | 不是完整星球或宇宙城，不含生产内容分发和发布者认证 |
 | 门户 | `WRP-Platform` Web 应用和 companion 接入 | [b0145ec](https://github.com/Chaos-Observer/WRP-Platform/commit/b0145ec) 本机构建、94 项 Vitest 与 14 项浏览器测试通过 | 尚未验收生产部署和跨运营者接入 |
 
-完整复核见[项目全面复核](docs/project/project-review-20261221.md)。设计基线见[完整工程设计](docs/project/WRP-v1-complete-design.md)和[发布设计包](docs/project/release-design/README.md)。
+前一阶段的复核见[项目全面复核](docs/history/20261221/project-review-20261221.md)。设计基线见[完整工程设计](docs/project/WRP-v1-complete-design.md)和[发布设计包](docs/project/release-design/README.md)。
 
 ## 当前 Windows x64 pilot
 
-当前工作区已经生成一个受控 alpha pilot 压缩包：
+历史试验记录中的 Windows x64 pilot 使用以下工作区路径。源码仓库不包含该压缩包。
 
 ```text
 ../WRP-Pilot-Release/WRP-Pilot-0.1.0-alpha.10-win-x64.zip
@@ -79,12 +90,12 @@ alpha.2 允许两台设备分别计算和存储同一份 Pelagos 调查结果，
 
 ## 主要文档
 
-- [真机验证与可审查观测规约](docs/project/real-machine-validation-and-observability-v1.md)
+- [真机验证与可审查观测规约](docs/project/operations/real-machine-validation-and-observability-v1.md)
 - [机器可读的真机运行 profile](specs/validation/real-machine-run-v1.json)
-- [分布式写入语义](docs/project/distributed-write-semantics-v1.md)
-- [账户区域和 companion](docs/project/account-region-v1.md)
-- [物品、资源和世界交互规约](docs/project/asset-object-world-interactions-v1.md)
-- [AI 代理委托规约草案](docs/project/ai-agent-delegation-v1.md)
+- [分布式写入语义](docs/project/runtime/distributed-write-semantics-v1.md)
+- [账户区域和 companion](docs/project/domains/account-region-v1.md)
+- [物品、资源和世界交互规约](docs/project/domains/asset-object-world-interactions-v1.md)
+- [AI 代理委托规约草案](docs/project/domains/ai-agent-delegation-v1.md)
 - [全球 P2P 网络设计](docs/project/global-p2p-network-v1.md)
 - [Release 需求和验收矩阵](specs/release/v1-design-plan.json)
 - [发布和许可说明](docs/project/publication.md)
@@ -125,7 +136,7 @@ powershell -NoProfile -File tools/collect_real_machine_preflight.ps1 `
   -NodeId <node-id>
 ```
 
-它采集系统、网络地址类别、IPv6 路由、端口和资源信息，不改网络或防火墙，也不读取凭据。预检包要经脱敏检查后再回传。细节见[真机验证规约](docs/project/real-machine-validation-and-observability-v1.md)。
+它采集系统、网络地址类别、IPv6 路由、端口和资源信息，不改网络或防火墙，也不读取凭据。预检包要经脱敏检查后再回传。细节见[真机验证规约](docs/project/operations/real-machine-validation-and-observability-v1.md)。
 
 ### 本机 pilot 打包和验证
 
