@@ -1,0 +1,21 @@
+{
+  "schema": "wrp-archived-summary/1",
+  "source_sha256": "239b9955c992bed029a9dd532bef1364fc00b7dc9700c7f1f46660a3bea0b364",
+  "scope": "Historical local Windows pilot archive only. Unsigned, unpublished. This is separate from the public Link experiment.",
+  "establishes_full_acceptance": false,
+  "observations": {
+    "profile": "wrp-pilot-package-evidence/1",
+    "version": "0.1.0-alpha.10",
+    "archive": "WRP-Pilot-0.1.0-alpha.10-win-x64.zip",
+    "sha256": "12eb820e1cf95df16d30cb84465f2044509225336277d98614fda28db16c3159",
+    "archive_bytes": 57362713,
+    "created_utc": "2026-12-21T12:51:51.5197911Z",
+    "binary_count": 17,
+    "binary_smoke_passed": true,
+    "extracted_archive_verify_passed": true,
+    "checksum_failures": 0,
+    "third_party_license_records": 168,
+    "signature": "unsigned SHA-256 checksum only",
+    "public_production_release": false
+  }
+}

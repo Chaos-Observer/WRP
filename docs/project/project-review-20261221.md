@@ -78,7 +78,7 @@ WRP 已经形成可运行的 Rust 分布式运行内核和一组可复用的服�
 5. 在获得外部机器网络条件后执行 IPv6 preflight，再执行三机互联和故障矩阵。没有公网返回路由时只记录 blocked_external，不修改网络配置。
 6. 只有 P0 阻断项具备当前证据后，才进入签名发行包和公开分发审查。
 
-当前已生成一个小范围 Windows x64 pilot 包，可供可信测试者在 staging 环境运行。包名、SHA-256、二进制 smoke 和证据边界见 [package-evidence.json](../../artifacts/pilot-release-20261221-alpha.10/package-evidence.json)。包包含 17 个 Rust 可执行文件、操作说明、规约、真实机器只读预检工具、运行时证据和 168 条 Cargo 依赖 license inventory。该包只有 SHA-256 校验，没有发布者签名，适用于受控技术试用，不适合作为不可信镜像来源下的安全安装器或生产发布包。
+当前已生成一个小范围 Windows x64 pilot 包，可供可信测试者在 staging 环境运行。包名、SHA-256、二进制 smoke 和证据边界见 [试用包摘要](evidence/pilot-alpha10-20261221.json)。包包含 17 个 Rust 可执行文件、操作说明、规约、真实机器只读预检工具、运行时证据和 168 条 Cargo 依赖 license inventory。该包只有 SHA-256 校验，没有发布者签名，适用于受控技术试用，不适合作为不可信镜像来源下的安全安装器或生产发布包。
 
 ## 审查决定
 

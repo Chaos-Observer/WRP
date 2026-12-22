@@ -1293,6 +1293,12 @@
           "kind": "existing_test",
           "scope": "本地共享池和多进程预算验证，未覆盖所有作业工具。",
           "proves_full_requirement": false
+        },
+        {
+          "path": "docs/project/architecture/shared-agent-local-20261222.json",
+          "kind": "archived_run",
+          "scope": "单机回环三副本核验根委托下的多任务共享额度、审批、撤销和迟到回执，未接外部工具。",
+          "proves_full_requirement": false
         }
       ]
     },
@@ -1323,9 +1329,15 @@
           "proves_full_requirement": false
         },
         {
-          "path": "artifacts/three-host-current-20261220T145036Z/evidence.json",
+          "path": "docs/project/evidence/mesh-2s-three-host-20261220.json",
           "kind": "archived_run",
           "scope": "当前 WRP-MESH-2S 候选在私网 IPv4 三台物理设备、12 个域和 36 个逻辑席位上的并发冲突决议、缺席追赶与替代协调者恢复。未验证 BFT、独立运营者、公网 IPv6 或全项目多写入者闭环。",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "docs/project/architecture/workshop-journal-physical-20261222.json",
+          "kind": "archived_run",
+          "scope": "工坊在固定互信三机上核验最后一份委托、唯一物品、切主和少数派拒绝，限单域。",
           "proves_full_requirement": false
         }
       ]
@@ -1353,7 +1365,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "artifacts/mesh-lifecycle/verification.json",
+          "path": "docs/project/evidence/mesh-lifecycle.json",
           "kind": "archived_run",
           "scope": "上轮本机生命周期与未知恢复证据，仅其源码和剖面范围。",
           "proves_full_requirement": false
@@ -1416,6 +1428,12 @@
           "path": "docs/project/response-proof-recovery.md",
           "kind": "existing_contract",
           "scope": "Recovery and migration boundaries for the response proof adapter. It does not claim production replication.",
+          "proves_full_requirement": false
+        },
+        {
+          "path": "docs/project/architecture/workshop-journal-physical-20261222.json",
+          "kind": "archived_run",
+          "scope": "Windows 原生客户端与私网三机工坊核验持久原键、撤权后查询和事件同步，不含跨服务投递。",
           "proves_full_requirement": false
         }
       ]
@@ -1748,6 +1766,12 @@
           "kind": "existing_contract",
           "scope": "预算委托实验不等于完整调度及执行平台。",
           "proves_full_requirement": false
+        },
+        {
+          "path": "docs/project/architecture/shared-agent-local-20261222.json",
+          "kind": "archived_run",
+          "scope": "代理共享预算内部应用在一台机器验证规则、回执和快照，不含模型、外部执行或跨域授权。",
+          "proves_full_requirement": false
         }
       ]
     },
@@ -1876,7 +1900,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "artifacts/design-fw1/mesh-scale-36.json",
+          "path": "docs/project/evidence/mesh-scale-36.json",
           "kind": "archived_run",
           "scope": "历史多域逻辑节点实验，不能推导单区人口或公网容量。",
           "proves_full_requirement": false
@@ -2057,7 +2081,7 @@
       "status": "partial",
       "current_evidence": [
         {
-          "path": "artifacts/mesh-lifecycle/source-install.json",
+          "path": "docs/project/evidence/mesh-source-install.json",
           "kind": "archived_run",
           "scope": "上轮本机干净源码安装，未含所有目标平台及新设计模块。",
           "proves_full_requirement": false

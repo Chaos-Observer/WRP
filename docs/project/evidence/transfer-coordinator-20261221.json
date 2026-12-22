@@ -1,0 +1,62 @@
+{
+  "schema": "wrp-archived-summary/1",
+  "source_sha256": "578f9755d1c0830123098b89ac6306bea8085b1f77a101ed95c6d22b1c3e18b9",
+  "scope": "TRANSFER-001. Internal coordinator and loopback recovery only. No live inventory, cross-domain deployment or independent operator acceptance.",
+  "establishes_full_acceptance": false,
+  "observations": {
+    "passed": true,
+    "started_utc": "2026-12-21T06:11:13.1027305Z",
+    "completed_utc": "2026-12-21T06:13:33.8344384Z",
+    "source_unchanged": true,
+    "boundaries": [
+      "single Windows host",
+      "IPv6 loopback transport evidence",
+      "no global IPv6 reachability evidence",
+      "Web verification is recorded in separate WRP-Platform artifacts",
+      "no public release acceptance"
+    ],
+    "checks": [
+      {
+        "name": "rust-format",
+        "exit_code": 0
+      },
+      {
+        "name": "rust-clippy",
+        "exit_code": 0
+      },
+      {
+        "name": "rust-workspace",
+        "exit_code": 0
+      },
+      {
+        "name": "peer-vector-node",
+        "exit_code": 0
+      },
+      {
+        "name": "release-design",
+        "exit_code": 0
+      },
+      {
+        "name": "ipv6-classifier-powershell51",
+        "exit_code": 0
+      },
+      {
+        "name": "ipv6-classifier-pwsh",
+        "exit_code": 0
+      }
+    ],
+    "workspace_log_sha256": "4e0bc60cc6551b1f556e4d546a45ef473799add598ec7567d85029bc213b3818",
+    "transfer_checks": [
+      "foundation_cluster_tests::source_transfer_finality_is_replicated_and_restored_with_original_receipts",
+      "foundation_cluster_tests::target_transfer_prepare_and_activation_restore_on_all_replicas",
+      "transfer::tests::aborted_generation_can_retry_with_new_key_and_export_tombstone_blocks_old_generation",
+      "transfer::tests::all_delivery_sequences_preserve_single_terminal_and_single_usable_side",
+      "transfer::tests::contracts_wrong_domain_early_activation_and_changed_evidence_are_rejected",
+      "transfer::tests::delayed_lock_after_abort_can_prepare_but_only_abort_releases_it",
+      "transfer::tests::exported_or_aborted_is_unique_and_prepared_never_self_expires",
+      "transfer::tests::history_rebuild_rejects_rollback_tamper_and_all_stage_snapshots_are_valid",
+      "transfers::tests::capacity_refusal_preserves_space_for_every_accepted_terminal_and_replay",
+      "transfers::tests::initialization_is_immutable_and_profile_and_trailing_bytes_are_checked"
+    ]
+  }
+}

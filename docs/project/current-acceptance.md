@@ -215,15 +215,15 @@ WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack
 
 ## 当前源码三机私网验证
 
-本轮在本机 Windows、Ubuntu ARM64 与 Ubuntu x86_64 三台物理设备上运行当前 `WRP-MESH-2S` 源码。12 个隔离域各有 3 个逻辑见证席位，共完成 36 个状态决定。试验覆盖冲突投票确定性决议、每域一个席位缺席后追赶、替代协调者恢复，以及三席最终状态根一致。报告和源码指纹见[三机验证目录](../../artifacts/three-host-current-20261220T145036Z)，证据格式由 [check_multihost_evidence.py](../../conformance/check_multihost_evidence.py) 校验。 本机回归的成功日志见该目录的 [final-release-check-2/verification.json](../../artifacts/three-host-current-20261220T145036Z/final-release-check-2/verification.json)。
+本轮在本机 Windows、Ubuntu ARM64 与 Ubuntu x86_64 三台物理设备上运行当前 `WRP-MESH-2S` 源码。12 个隔离域各有 3 个逻辑见证席位，共完成 36 个状态决定。试验覆盖冲突投票确定性决议、每域一个席位缺席后追赶、替代协调者恢复，以及三席最终状态根一致。见[三机摘要](evidence/mesh-2s-three-host-20261220.json)。原始本机目录为 `artifacts/three-host-current-20261220T145036Z/`，原报告格式由 [check_multihost_evidence.py](../../conformance/check_multihost_evidence.py) 校验。另见[当时的本机回归摘要](evidence/mesh-regression-20261220.json)。
 
 传输为同一私有网络上的 IPv4 直连与 TLS 1.3 双向认证。两台远端设备未观察到公网 IPv6 地址。本结果不证明公网 IPv6、跨 ISP、QUIC、NAT 穿越、中继、运营者独立或拜占庭容错。首次 SSH 主机指纹在本次会话中固定，未获带外确认。远程试验使用临时部署并按正常路径清理。
 
 远程环境原有 `cryptography 3.4.8`，为满足项目声明，本轮在两台设备的用户级 Python 环境安装 `cryptography 50.0.2` 及其依赖。系统包未替换，用户级包保留。最初尝试隔离虚拟环境时因远端缺少 `ensurepip` 未成功，相关临时目录已清理。本机两次可编辑安装回归发生子进程读取异常字节，源码前后摘要相同，根因尚未确定，失败日志完整保留。非可编辑安装的回归结果单独记录。
 
-另外，响应许可与证书持久化专项已在两台远端设备分别执行，ARM64 与 x86_64 均通过。结果见[跨平台响应检查](../../artifacts/three-host-current-20261220T145036Z/remote-response-checks.json)，它验证的是各主机上的独立源码执行，不宣称跨主机复制服务或多运营者授权。
+另外，响应许可与证书持久化专项已在两台远端设备分别执行，ARM64 与 x86_64 均通过。结果见[跨平台响应检查摘要](evidence/mesh-response-20261220.json)，它验证的是各主机上的独立源码执行，不宣称跨主机复制服务或多运营者授权。
 
-本机当前完整回归的最新证据为 **116/116 通过**，具体见[完整回归报告](../../artifacts/three-host-current-20261220T145036Z/final-release-check-2/verification.json)。完整本机回归和三机私网实验仍不足以通过公开分布式首版验收，分发包继续暂停。
+本机当前完整回归的最新证据为 **116/116 通过**，具体见[回归摘要](evidence/mesh-regression-20261220.json)。完整本机回归和三机私网实验仍不足以通过公开分布式首版验收，分发包继续暂停。
 
 ## 响应证书原子保存与恢复核验
 
@@ -239,7 +239,7 @@ WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack
 
 ## 读取响应持久化与独立安装验证
 
-该阶段记录 **113/113** 的历史回归已保留。当前较新的完整回归为 **116/116**，见[最终回归报告](../../artifacts/three-host-current-20261220T145036Z/final-release-check-2/verification.json)。历史证据保持原样，不覆盖。
+该阶段记录 **113/113** 的历史回归已保留。当前较新的完整回归为 **116/116**，见[最终回归摘要](evidence/mesh-regression-20261220.json)。历史证据保持原样，不覆盖。
 
 本次扩展[独立安装工具](../../tools/verify_mesh_install.py)，并将其最终报告保存在[配置绑定版本的安装报告](../../artifacts/architecture-v1.2-install-followup/installation-profile2-final.json)。从干净虚拟环境和仓库外目录验证新增模块的安装文件、签名响应核验、持久化、重开恢复、幂等读取及变化载荷拒绝。原有三席 MESH 持久化和被其他写入者占位后的原请求恢复仍通过。[安装报告](../../artifacts/architecture-v1.2-install-followup/installation.json)记录具体依赖及安装文件摘要。
 
@@ -265,7 +265,7 @@ WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack
 
 客户端遇到发送失败、回复中断、超时或非法响应后废弃连接，后续调用直接失败，不重连或重放请求。结构正确的业务拒绝允许继续使用连接。未知请求结果仍由原签名请求、操作键和持久化日志解决。
 
-新增[生命周期测试](../../conformance/check_mesh_lifecycle.py)覆盖脚本化累计期限、真实 IPv6 双向 TLS 的慢速头和正文、普通客户端回复超时、八条 TLS 会话与原始握手连接停止，以及节点持久化资产发行后丢失回复的恢复。重开日志并建立新连接后，只保留一项资产、一条决定。最终证据见[本轮验证记录](../../artifacts/mesh-lifecycle/verification.json)。测试仅在本机运行，没有新增物理多机或公网证据，未制作或发布分发包。
+新增[生命周期测试](../../conformance/check_mesh_lifecycle.py)覆盖脚本化累计期限、真实 IPv6 双向 TLS 的慢速头和正文、普通客户端回复超时、八条 TLS 会话与原始握手连接停止，以及节点持久化资产发行后丢失回复的恢复。重开日志并建立新连接后，只保留一项资产、一条决定。最终证据见[生命周期验证摘要](evidence/mesh-lifecycle.json)。测试仅在本机运行，没有新增物理多机或公网证据，未制作或发布分发包。
 
 ## 2T 动态成员健康门控增量
 
@@ -313,9 +313,9 @@ WRP-Platform 新增严格 TypeScript、React 19、Vite、React Router、TanStack
 
 | 层级 | 已有结果 | 可以证明的范围 |
 | --- | --- | --- |
-| 当前本机核心与门户回归 | [最新完整回归](../../artifacts/three-host-current-20261220T145036Z/final-release-check-2/verification.json)记录 116/116 | Python、Node.js、套接字、多进程恢复和门户组合的本机验证 |
+| 当前本机核心与门户回归 | [当时的回归摘要](evidence/mesh-regression-20261220.json)记录 116/116 | Python、Node.js、套接字、多进程恢复和门户组合的本机验证 |
 | 独立源码安装 | [安装说明](mesh-source-install.md)与本轮交付证据 | 干净虚拟环境中通过 wrp-mesh 入口运行，历史实验模块仍有额外依赖 |
-| 当前源码三物理主机 | [12 域、36 席、36 决定](../../artifacts/three-host-current-20261220T145036Z/evidence.json) | 当前 MESH-2S 候选在一组私网 IPv4、双向 TLS 环境中的冲突决议、缺席追赶和替代协调者恢复 |
+| 当前源码三物理主机 | [12 域、36 席、36 决定](evidence/mesh-2s-three-host-20261220.json) | 当前 MESH-2S 候选在一组私网 IPv4、双向 TLS 环境中的冲突决议、缺席追赶和替代协调者恢复 |
 | 历史三物理主机 | [12 域、36 席、48 决定](../../artifacts/mesh-continuity/transport-no-ca-three-host.json) | 此前版本的私网 IPv4 双向 TLS、多域进展与协调者恢复 |
 | 本次三进程 2T | [独立进程测试](../../conformance/check_mesh_freshness_cli.py)及核心日志 | 一台 Windows 上三个独立节点，IPv6 回环，独立数据库与证书 |
 | 全球公网和多运营者 | 尚未验收 | 本机回环和私网三主机均不能替代跨 ISP、独立运营者与移动网络证据 |

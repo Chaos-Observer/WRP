@@ -1,0 +1,15 @@
+{
+  "schema": "wrp-archived-summary/1",
+  "source_sha256": "fca7f16a1e215a18329d68e28baf0e0e014d2f8a53316f2ba26901fe0e8cc9ab",
+  "scope": "Historical Python and Node regression run on one host. No distributed or current release acceptance.",
+  "establishes_full_acceptance": false,
+  "observations": {
+    "passed": true,
+    "check_count": 116,
+    "passed_count": 116,
+    "failed_checks": [],
+    "exit_code": 0,
+    "finished_utc": "2026-12-20T15:25:36.821148+00:00",
+    "log_sha256": "616ae46c2b300f4dfa094b91b12fa560114ed21f86ad29de90b1422311240ec3"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "schema": "wrp-archived-summary/1",
+  "source_sha256": "f5d18441446bcb449ee80642733a70ca903f80c1502829d0035bed6932736536",
+  "scope": "AUTH-001. A single fixed Pelagos account group on one machine. No cross-service or independent-operator identity claim.",
+  "establishes_full_acceptance": false,
+  "observations": {
+    "passed": true,
+    "scope": "single-host IPv6 loopback",
+    "voters": 3,
+    "accounts": 2,
+    "concurrent_winners": 1,
+    "revisions": 2,
+    "failover": true,
+    "recovery": true,
+    "quorum_loss": true,
+    "policy_edit_rejected": true,
+    "restart": true,
+    "offline_replay": true
+  }
+}

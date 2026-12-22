@@ -8,7 +8,7 @@
 
 新增 [真机验证与可审查观测规约](real-machine-validation-and-observability-v1.md)、[`real-machine-run/1` manifest](../../specs/validation/real-machine-run-v1.json) 和只读预检工具 [`collect_real_machine_preflight.ps1`](../../tools/collect_real_machine_preflight.ps1)。它们规定节点事件、控制器事件、独立客户端复核、离线证据包、脱敏、checksums、签名和 L0 至 L5 分类。预检工具自测证据位于 `artifacts/real-machine-preflight-local-20261221-v2/`，仅代表当前机器的 private/loopback 条件。
 
-新增可复现 Windows x64 alpha pilot 打包器 [`build_pilot_release.ps1`](../../tools/build_pilot_release.ps1) 和离线包验证器 [`verify_pilot_release.ps1`](../../tools/verify_pilot_release.ps1)。`WRP-Pilot-Release/WRP-Pilot-0.1.0-alpha.10-win-x64.zip` 含 17 个 Rust binary、独立操作说明、Apache 2.0 项目许可证、168 条 Cargo 依赖 license inventory、运行时证据、preflight 和验证工具。压缩包解压后 checksum 和 17 个 binary smoke 全部通过。SHA-256 记录位于 `artifacts/pilot-release-20261221-alpha.10/package-evidence.json`。包没有发布者签名，属于小范围受控技术试用，不是公开生产发行。
+新增可复现 Windows x64 alpha pilot 打包器 [`build_pilot_release.ps1`](../../tools/build_pilot_release.ps1) 和离线包验证器 [`verify_pilot_release.ps1`](../../tools/verify_pilot_release.ps1)。`WRP-Pilot-Release/WRP-Pilot-0.1.0-alpha.10-win-x64.zip` 含 17 个 Rust binary、独立操作说明、Apache 2.0 项目许可证、168 条 Cargo 依赖 license inventory、运行时证据、preflight 和验证工具。压缩包解压后 checksum 和 17 个 binary smoke 全部通过。[包摘要与 SHA-256](evidence/pilot-alpha10-20261221.json)对应本机原始记录 `artifacts/pilot-release-20261221-alpha.10/package-evidence.json`。包没有发布者签名，属于小范围受控技术试用，不是公开生产发行。
 
 ## 本轮设计交付
 
@@ -18,7 +18,7 @@
 
 新增容量饱和测试，分别覆盖源域和目标域预算，确认拒绝新交接不改变状态，已接受交接仍能完成唯一终局。新增三个复制 voter 的 IPv6 loopback QUIC 测试，覆盖源终局、目标准备/激活、真实快照安装、回滚快照和截断快照拒绝，以及 SQLite 重开。
 
-新证据目录为 [`artifacts/release-design-20261221-transfer-verified/`](../../artifacts/release-design-20261221-transfer-verified/)。`verification.json` 记录 Rust fmt、workspace Clippy、locked workspace tests、Node 独立向量、release-design 校验，以及两种 PowerShell 的 IPv6 分类测试全部通过，源码前后清单一致。该证据属于单台 Windows 主机和 IPv6 loopback 范围，不能替代公网、多物理机或多运营者证明。
+[交接验证摘要](evidence/transfer-coordinator-20261221.json)对应本机目录 `artifacts/release-design-20261221-transfer-verified/`。`verification.json` 记录 Rust fmt、workspace Clippy、locked workspace tests、Node 独立向量、release-design 校验，以及两种 PowerShell 的 IPv6 分类测试全部通过，源码前后清单一致。该证据属于单台 Windows 主机和 IPv6 loopback 范围，不能替代公网、多物理机或多运营者证明。
 
 新增 [首版工程设计与验证交接包](release-design/README.md)，将主线边界和冲突处理分解到以下独立文件。
 
@@ -78,7 +78,7 @@ WRP 与 WRP-Platform 均尚不能据此认定公开首版发布条件全部具�
 
 `tools/verify_account_region.py` 已完成可重复的本机进程验收。它启动三个 Rust 副本和两个账户，竞争写入、主节点退出、恢复提案、设备撤销、失去多数派、篡改 genesis、进程重启与离线重放均已检查。最近结果为 `passed: true`，范围是单机 IPv6 loopback，不能替代独立物理主机和公网 IPv6 证据。
 
-最新账户进程证据位于 `artifacts/account-region-process-20261221-v1/verification.json`。账户区域的最新门户证据位于 `../WRP-Platform/artifacts/nonpublic-web-1797847131636-1vK3yi/verification.json`。
+[账户进程验证摘要](evidence/account-region-20261221.json)对应本机原始记录 `artifacts/account-region-process-20261221-v1/verification.json`。账户区域的最新门户证据位于 `../WRP-Platform/artifacts/nonpublic-web-1797847131636-1vK3yi/verification.json`。
 
 ## 零配置全球互联设计与回环原型增量
 

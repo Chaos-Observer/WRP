@@ -1,0 +1,31 @@
+{
+  "schema": "wrp-archived-summary/1",
+  "source_sha256": "b0e5a40ea61386f28b0694c6624c5a5ded87683d530600dfca9e1045e108652c",
+  "scope": "R31. Historical MESH-2 run. Logical seats are not concurrent users. Single run elapsed time does not establish a performance target.",
+  "establishes_full_acceptance": false,
+  "observations": {
+    "profile": "WRP-MESH-2",
+    "transport": "LAN IPv4 direct mutual TLS 1.3, 4 links per remote host",
+    "fault": "one omitted seat per group and replacement coordinator after votes",
+    "hosts": 3,
+    "domains": 12,
+    "logical_seats": 36,
+    "decisions": 36,
+    "elapsed_s": 0.877,
+    "group_count": 12,
+    "heights": [
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3
+    ]
+  }
+}

@@ -100,7 +100,7 @@
         "crates/wrp-node/src/bin/wrp-account-replica.rs",
         "crates/wrp-node/src/bin/wrp-account-companion.rs",
         "tools/verify_account_region.py",
-        "artifacts/account-region-process-20261221-v1/verification.json"
+        "docs/project/evidence/account-region-20261221.json"
       ],
       "blocking_reason": "The account/region adapter and companion are verified in a single fixed trusted voter group. Cross-service admission, portable device enrollment, global freshness and independent-operator federation remain open.",
       "acceptance_scenarios": [
@@ -124,7 +124,11 @@
       "test_status": "verified_scoped",
       "evidence": [
         "docs/project/ai-agent-delegation-v1.md",
-        "docs/project/v1-runtime-implementation-status.md"
+        "docs/project/v1-runtime-implementation-status.md",
+        "docs/project/architecture/shared-agent.md",
+        "docs/project/architecture/shared-agent-local-20261222.json",
+        "docs/project/architecture/workshop-service.md",
+        "docs/project/architecture/workshop-journal-physical-20261222.json"
       ],
       "blocking_reason": "No complete trusted execution chain or all-service authorization integration.",
       "acceptance_scenarios": [
@@ -147,7 +151,11 @@
       "test_status": "verified_scoped",
       "evidence": [
         "docs/project/distributed-write-semantics-v1.md",
-        "docs/project/v1-runtime-implementation-status.md"
+        "docs/project/v1-runtime-implementation-status.md",
+        "docs/project/architecture/client-journal.md",
+        "crates/wrp-node/src/workshop_client/journal.rs",
+        "docs/project/architecture/workshop-journal-physical-20261222.json",
+        "docs/project/replica-physical-20261222.json"
       ],
       "blocking_reason": "Evidence belongs to fixed-membership trusted crash-fault profiles.",
       "acceptance_scenarios": [
@@ -352,7 +360,7 @@
         "crates/wrp-core/src/transfer.rs",
         "crates/wrp-replication/src/transfers.rs",
         "crates/wrp-replication/src/foundation_cluster_tests.rs",
-        "artifacts/release-design-20261221-transfer-verified/",
+        "docs/project/evidence/transfer-coordinator-20261221.json",
         "specs/transfers/receipt-v1-vectors.json",
         "tools/verify_transfer_receipt_v1.mjs"
       ],
@@ -427,7 +435,11 @@
       "test_status": "verified_scoped",
       "evidence": [
         "docs/project/ai-agent-delegation-v1.md",
-        "docs/project/v1-runtime-implementation-status.md"
+        "docs/project/v1-runtime-implementation-status.md",
+        "docs/project/architecture/shared-agent.md",
+        "crates/wrp-core/src/agent/shared.rs",
+        "crates/wrp-replication/src/agent/shared.rs",
+        "docs/project/architecture/shared-agent-local-20261222.json"
       ],
       "blocking_reason": "Task state is not the complete executor, tool sandbox and service-recovery path.",
       "acceptance_scenarios": [

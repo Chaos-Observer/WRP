@@ -1,0 +1,31 @@
+{
+  "schema": "wrp-archived-summary/1",
+  "source_sha256": "710f3eb012687d8dfacd3ab5e6cfdba48681b92a5778b4a3de9a4a5646159475",
+  "scope": "R10. Historical MESH-2S experiment. One operator, three physical hosts. No Rust Raft, public IPv6, or production capacity claim.",
+  "establishes_full_acceptance": false,
+  "observations": {
+    "created_utc": "2026-12-20T14:52:48Z",
+    "result": "passed",
+    "scope": {
+      "hosts": 3,
+      "domains": 12,
+      "logical_seats": 36,
+      "decisions": 36,
+      "scenario": "WRP-MESH-2S split profile, signed deterministic resolution of conflicting immutable votes, one seat omitted per domain and caught up, replacement coordinator recovery, identical final state digest across all three seats"
+    },
+    "transport": {
+      "type": "direct mutual TLS 1.3",
+      "network": "private IPv4 LAN, four direct links per remote host",
+      "global_ipv6_observed": false,
+      "global_ipv6_claim": false,
+      "quic_claim": false
+    },
+    "limitations": [
+      "This is one private network with a common operator and one local plus two remote physical machines.",
+      "No public IPv6, cross-ISP path, QUIC, NAT traversal, relay, or network mobility was exercised.",
+      "The test establishes behavior for this candidate WRP-MESH-2S profile and its stated crash/disconnection scenario. It does not establish Byzantine consensus, independent operators, production capacity, or release readiness.",
+      "SSH host keys were pinned from first observation during the run and were not verified through a separate channel."
+    ],
+    "mesh_report_sha256": "de35e9b1a483932f1b1afa014e12207c11b937a0b8c88a306dde5560bb1a390b"
+  }
+}

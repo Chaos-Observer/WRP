@@ -1,0 +1,29 @@
+{
+  "schema": "wrp-archived-summary/1",
+  "source_sha256": "4691f089f1927965d35db04bd5a917c6786a706ae8eb50bb4a31c224a4a7e91d",
+  "scope": "R38. Clean installation of the historical Python source profile only. No reproducible Rust builds or cross-platform release claim.",
+  "establishes_full_acceptance": false,
+  "observations": {
+    "passed": true,
+    "scope": "one host, clean source install, no portal or checkout import path",
+    "height": 4,
+    "phase": "idle",
+    "seats": 3,
+    "displaced_reconciliation": true,
+    "dependencies": {
+      "wrp-workshop": "0.1.0a1",
+      "cryptography": "50.0.2",
+      "pip": "26.2.1"
+    },
+    "portal": false,
+    "conformance_imports": false,
+    "pyproject_sha256": "6ca81f830bad351b72dab60adf68ee792964887223ac58c0dedd971574b2c841",
+    "python": "3.14.7",
+    "entrypoint": "wrp-mesh",
+    "requirements": [
+      "cffi==2.1.1",
+      "cryptography==50.0.2",
+      "pycparser==3.12"
+    ]
+  }
+}

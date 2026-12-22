@@ -22,4 +22,4 @@
 
 [传输测试](../../crates/wrp-node/tests/account_region.rs) 使用三套独立 SQLite 库、三个投票端点与三条受固定证书保护的客户端连接，检查未授权控制、主体注入、错误策略、操作键冲突、设备冒用与在连撤销。[复制测试](../../crates/wrp-replication/src/account_region/tests.rs) 另行验证恢复、重新登记、容量保留和快照重开。均在单台主机上运行。已增加 `wrp-account-replica`、`wrp-account-client` 和 `wrp-account-companion`。客户端只对显式固定的副本组做读取探测，Control 和 Submit 只向选定副本发送一次，超时保留原操作键。`--export` 可导出经过账户设备授权的 Pelagos 调查记录，随后由无网络 `wrp-pelagos replay` 检查。伴随客户端只允许 Snapshot 和已固定设备授权的调查 Submit，不能登记设备、恢复账户或改变恢复策略。浏览器的本地调查记录不能用于取得共享世界授权。门户仍需接入账户伴随客户端后才能操作共享环礁。
 
-最新进程证据保存在 [account-region-process-20261221-v1](../../artifacts/account-region-process-20261221-v1/verification.json)。
+见[账户区进程验证摘要](evidence/account-region-20261221.json)。原始本机记录为 `artifacts/account-region-process-20261221-v1/verification.json`。

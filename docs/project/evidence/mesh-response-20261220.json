@@ -1,0 +1,18 @@
+{
+  "schema": "wrp-archived-summary/1",
+  "source_sha256": "06ad30a062a066bc78ca3b0faee4fbae6f5fb8f7d1b91e36b22209662513f810",
+  "scope": "Historical response tests on two Linux machines. Tests run separately, without cross-host replication.",
+  "establishes_full_acceptance": false,
+  "observations": {
+    "passed": true,
+    "scope": "Independent local execution on both remote hosts, not network replication of response permits.",
+    "limitations": [
+      "The checks execute the response modules independently on each host. They do not replicate a response journal between hosts or prove a multi-operator authorization service.",
+      "Both hosts are on private IPv4 addresses and exposed no global IPv6 address during this run."
+    ],
+    "remote_exits": [
+      0,
+      0
+    ]
+  }
+}

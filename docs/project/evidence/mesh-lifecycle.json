@@ -1,0 +1,28 @@
+{
+  "schema": "wrp-archived-summary/1",
+  "source_sha256": "4ac7e0977ed4a32504e3718104fdae71370346f071a69d60ea717c9464deba45",
+  "scope": "R11. Historical single-host Python MESH lifecycle and unknown-result recovery. No cross-service outbox claim.",
+  "establishes_full_acceptance": false,
+  "observations": {
+    "scope": "absolute frame read deadline, active TLS connection shutdown, invalid stream disposal and durable unknown-result recovery",
+    "core": {
+      "passed": true,
+      "checks": 106
+    },
+    "lifecycle": {
+      "passed": true,
+      "iterations": 5
+    },
+    "fresh_source_install": {
+      "passed": true,
+      "portal": false,
+      "outside_checkout": true
+    },
+    "initial_failure_recorded": true,
+    "limits": [
+      "IPv6 loopback only.",
+      "Read deadlines cover frames, not total RPC duration.",
+      "No production or distribution acceptance."
+    ]
+  }
+}

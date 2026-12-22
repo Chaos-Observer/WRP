@@ -64,7 +64,7 @@ alpha.2 允许两台设备分别计算和存储同一份 Pelagos 调查结果，
 
 它包含 17 个 Rust 程序、运行说明、操作规约、只读 Windows 预检工具、运行时验证证据和 168 条 Cargo 依赖许可清单。包内 SHA-256 校验和及程序启动 smoke 均通过。
 
-这份包目前是工作区里的小范围技术试用物，尚未作为 GitHub Release 上传，也没有发布者签名。下载或转发前请核对[包证据与 SHA-256](artifacts/pilot-release-20261221-alpha.10/package-evidence.json)。pilot 使用者需要自行准备配置、证书和 enrollment，应使用合成数据和专用 staging 目录。
+这份包目前是工作区里的小范围技术试用物，尚未作为 GitHub Release 上传，也没有发布者签名。下载或转发前请核对[包证据摘要与 SHA-256](docs/project/evidence/pilot-alpha10-20261221.json)。pilot 使用者需要自行准备配置、证书和 enrollment，应使用合成数据和专用 staging 目录。
 
 它不是公开生产发行版，不能证明全球 IPv6、多物理主机、多运营者、NAT traversal、relay 生产可用性、动态成员、Byzantine 容错、正式 MLS、完整跨域资产结算或完整 3D 星球运行。
 
