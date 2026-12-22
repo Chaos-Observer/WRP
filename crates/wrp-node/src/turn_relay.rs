@@ -14,7 +14,8 @@
 
 use crate::Result;
 use std::{
-    net::{SocketAddr, ToSocketAddrs, UdpSocket},
+    collections::HashMap,
+    net::{IpAddr, SocketAddr, ToSocketAddrs, UdpSocket},
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc,
@@ -22,7 +23,7 @@ use std::{
     thread::JoinHandle,
     time::Duration,
 };
-use util::Conn as _;
+use util::Conn;
 
 const DEFAULT_SOFTWARE: &str = "wrp-zero-config/1";
 const SETUP_TIMEOUT: Duration = Duration::from_secs(8);
@@ -209,6 +210,207 @@ pub fn start_forwarder(
             stop.store(true, Ordering::Relaxed);
             let _ = thread.join();
             Err(format!("turn forwarder setup timed out: {error}").into())
+        }
+    }
+}
+
+/// Host-side forwarder: allocates a TURN relayed transport address and maps
+/// each remote peer (client relayed address) to its own local UDP socket toward
+/// the WRP host target. This lets hosts behind NAT be reached through a TURN
+/// server without any inbound port.
+pub struct TurnHost {
+    pub relayed: Option<SocketAddr>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for TurnHost {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Start a host-side TURN allocation forwarding relayed datagrams to `target`.
+pub fn start_host_forwarder(
+    server: &str,
+    username: &str,
+    password: &str,
+    realm: &str,
+    software: &str,
+    target: &str,
+    extra_peers: &[IpAddr],
+) -> Result<TurnHost> {
+    if server.is_empty() || username.is_empty() || password.is_empty() || realm.is_empty() {
+        return Err("turn host requires server, username, password and realm".into());
+    }
+    let server_address = resolve_one(server)?;
+    let server_text = server_address.to_string();
+    let target_address = resolve_one(target)?;
+    let software = if software.is_empty() {
+        DEFAULT_SOFTWARE.to_owned()
+    } else {
+        software.to_owned()
+    };
+    let extra_peers = extra_peers.to_vec();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let (ready_tx, ready_rx) = mpsc::sync_channel::<std::result::Result<SocketAddr, String>>(1);
+    let username_owned = username.to_owned();
+    let password_owned = password.to_owned();
+    let realm_owned = realm.to_owned();
+
+    let thread = std::thread::Builder::new()
+        .name("wrp-turn-host".into())
+        .spawn(move || {
+            let runtime = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(runtime) => runtime,
+                Err(error) => {
+                    let _ = ready_tx.send(Err(format!("turn host runtime: {error}")));
+                    return;
+                }
+            };
+            runtime.block_on(async move {
+                let setup = async {
+                    let base_bind = if server_address.is_ipv6() {
+                        "[::]:0"
+                    } else {
+                        "0.0.0.0:0"
+                    };
+                    let base = tokio::net::UdpSocket::bind(base_bind)
+                        .await
+                        .map_err(|error| format!("turn host base socket: {error}"))?;
+                    let config = turn::client::ClientConfig {
+                        stun_serv_addr: server_text.clone(),
+                        turn_serv_addr: server_text.clone(),
+                        username: username_owned,
+                        password: password_owned,
+                        realm: realm_owned,
+                        software,
+                        rto_in_ms: 0,
+                        conn: Arc::new(base),
+                        vnet: None,
+                    };
+                    let client = turn::client::Client::new(config)
+                        .await
+                        .map_err(|error| format!("turn host client: {error}"))?;
+                    client
+                        .listen()
+                        .await
+                        .map_err(|error| format!("turn host listen: {error}"))?;
+                    let relay = client
+                        .allocate()
+                        .await
+                        .map_err(|error| format!("turn host allocate: {error}"))?;
+                    let relayed = relay
+                        .local_addr()
+                        .map_err(|error| format!("turn host relayed address: {error}"))?;
+                    let relay: Arc<dyn Conn + Send + Sync> = Arc::new(relay);
+                    // TURN permissions are per peer IP. Pre-authorise the relay
+                    // address IP (clients using the same TURN server originate
+                    // there) and any operator-supplied peer IPs by sending a
+                    // one-byte probe to the TURN server's own listening port,
+                    // which creates the permission without triggering ICMP
+                    // port-unreachable errors on the relay socket.
+                    let probe_port = server_address.port();
+                    let _ = relay
+                        .send_to(b"\0", SocketAddr::new(relayed.ip(), probe_port))
+                        .await;
+                    for peer_ip in extra_peers {
+                        let _ = relay
+                            .send_to(b"\0", SocketAddr::new(peer_ip, probe_port))
+                            .await;
+                    }
+                    Ok::<_, String>((client, relay, relayed))
+                }
+                .await;
+                let (client, relay, relayed) = match setup {
+                    Ok(setup) => setup,
+                    Err(error) => {
+                        let _ = ready_tx.send(Err(error));
+                        return;
+                    }
+                };
+                let _ = ready_tx.send(Ok(relayed));
+                let mut locals: HashMap<SocketAddr, Arc<tokio::net::UdpSocket>> = HashMap::new();
+                let mut relay_buffer = [0u8; 4096];
+                while !flag.load(Ordering::Relaxed) {
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+                        received = relay.recv_from(&mut relay_buffer) => {
+                            match received {
+                                Ok((size, peer)) if size > 0 => {
+                                    let local = if let Some(local) = locals.get(&peer) {
+                                        local.clone()
+                                    } else {
+                                        let bind = if target_address.is_ipv6() {
+                                            "[::1]:0"
+                                        } else {
+                                            "127.0.0.1:0"
+                                        };
+                                        let socket = match tokio::net::UdpSocket::bind(bind).await {
+                                            Ok(socket) => Arc::new(socket),
+                                            Err(_) => continue,
+                                        };
+                                        locals.insert(peer, socket.clone());
+                                        let relay_side = relay.clone();
+                                        let local_side = socket.clone();
+                                        let task_flag = flag.clone();
+                                        tokio::spawn(async move {
+                                            let mut buffer = [0u8; 4096];
+                                            while !task_flag.load(Ordering::Relaxed) {
+                                                tokio::select! {
+                                                    _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+                                                    received = local_side.recv_from(&mut buffer) => {
+                                                        match received {
+                                                            Ok((size, _)) if size > 0 => {
+                                                                let _ = relay_side
+                                                                    .send_to(&buffer[..size], peer)
+                                                                    .await;
+                                                            }
+                                                            Ok(_) => {}
+                                                            Err(_) => break,
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        });
+                                        socket
+                                    };
+                                    let _ = local.send_to(&relay_buffer[..size], target_address).await;
+                                }
+                                Ok(_) => {}
+                                Err(_) => break,
+                            }
+                        }
+                    }
+                }
+                let _ = client.close().await;
+            });
+        })
+        .map_err(|error| format!("turn host thread: {error}"))?;
+
+    match ready_rx.recv_timeout(SETUP_TIMEOUT) {
+        Ok(Ok(relayed)) => Ok(TurnHost {
+            relayed: Some(relayed),
+            stop,
+            thread: Some(thread),
+        }),
+        Ok(Err(error)) => {
+            stop.store(true, Ordering::Relaxed);
+            let _ = thread.join();
+            Err(format!("turn host forwarder: {error}").into())
+        }
+        Err(error) => {
+            stop.store(true, Ordering::Relaxed);
+            let _ = thread.join();
+            Err(format!("turn host forwarder setup timed out: {error}").into())
         }
     }
 }

@@ -341,6 +341,32 @@ class HostStack:
         if tunnel_ready.get("event") != "tunnel-host-ready":
             raise RuntimeError(f"tunnel host not ready: {tunnel_ready}")
 
+        # When a TURN server is configured, allocate a host-side TURN relayed
+        # address so a host behind NAT is reachable without inbound ports.
+        if self.turn:
+            turn_host = spawn(
+                [
+                    self.binaries["wrp-zeroconf"],
+                    "turn-host",
+                    "--server",
+                    self.turn["server"],
+                    "--username",
+                    self.turn["username"],
+                    "--password",
+                    self.turn["password"],
+                    "--realm",
+                    self.turn["realm"],
+                    "--target",
+                    tunnel_target,
+                ],
+                cwd=self.workdir,
+            )
+            self.children.append(turn_host)
+            turn_ready = read_json_line(turn_host, timeout=20)
+            if turn_ready.get("event") != "turn-host-ready":
+                raise RuntimeError(f"turn host not ready: {turn_ready}")
+            self.turn = dict(self.turn, peer_address=turn_ready["relayed"])
+
         self.info = {
             "host_id": self.host_id,
             "tunnel_id": self.tunnel_id,
@@ -414,7 +440,7 @@ def discovery_for(info, mode):
                 "username": turn["username"],
                 "password": turn["password"],
                 "realm": turn["realm"],
-                "peer_address": info["direct_address"],
+                "peer_address": turn.get("peer_address") or info["direct_address"],
                 "local_bind": "127.0.0.1:0",
             },
             "timeout_ms": 800,
@@ -731,7 +757,7 @@ def command_local(args):
                 "rendezvous": scope
                 + " (QUIC direct via rendezvous record lookup)",
                 "tunnel": "relay-tunnel over UDP relay (world client -> tunnel client -> relay -> tunnel host -> world host)",
-                "turn": "standard TURN (RFC 8656) allocation via wrp-zeroconf turn-server (world client -> TURN forwarder -> TURN relay -> world host)",
+                "turn": "standard TURN (RFC 8656) dual allocation (client turn forwarder -> TURN relay -> host turn-host forwarder -> world host)",
                 "auto": scope + " with relay tunnel fallback configured",
             }.get(mode, mode)
             outcome["scope"] = scope_text

@@ -775,6 +775,16 @@ struct TurnServerArgs {
     users: Vec<(String, String)>,
 }
 
+struct TurnHostArgs {
+    server: String,
+    username: String,
+    password: String,
+    realm: String,
+    target: String,
+    software: Option<String>,
+    allow_peers: Vec<IpAddr>,
+}
+
 enum Command {
     Help,
     Serve {
@@ -786,6 +796,7 @@ enum Command {
     Node(Box<NodeArgs>),
     TunnelHost(Box<TunnelHostArgs>),
     TurnServer(Box<TurnServerArgs>),
+    TurnHost(Box<TurnHostArgs>),
 }
 
 fn resolve_socket(text: &str) -> Result<SocketAddr, String> {
@@ -1613,6 +1624,61 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
                 listen,
             })))
         }
+        "turn-host" => {
+            let mut server = String::new();
+            let mut username = String::new();
+            let mut password = String::new();
+            let mut realm = String::new();
+            let mut target = String::new();
+            let mut software = None;
+            let mut allow_peers = Vec::new();
+            let mut index = 1;
+            while index < args.len() {
+                let value = |index: &mut usize, name: &str| -> Result<String, String> {
+                    *index += 1;
+                    args.get(*index)
+                        .cloned()
+                        .ok_or_else(|| format!("{name} requires a value"))
+                };
+                match args[index].as_str() {
+                    "--server" => server = value(&mut index, "--server")?,
+                    "--username" => username = value(&mut index, "--username")?,
+                    "--password" => password = value(&mut index, "--password")?,
+                    "--realm" => realm = value(&mut index, "--realm")?,
+                    "--target" => target = value(&mut index, "--target")?,
+                    "--software" => software = Some(value(&mut index, "--software")?),
+                    "--allow-peer" => {
+                        let text = value(&mut index, "--allow-peer")?;
+                        allow_peers.push(
+                            text.parse::<IpAddr>()
+                                .map_err(|_| "--allow-peer must be an IP address".to_string())?,
+                        );
+                    }
+                    other => return Err(format!("unexpected argument: {other}")),
+                }
+                index += 1;
+            }
+            if server.is_empty()
+                || username.is_empty()
+                || password.is_empty()
+                || realm.is_empty()
+                || target.is_empty()
+            {
+                return Err(
+                    "turn-host requires --server, --username, --password, --realm and --target"
+                        .into(),
+                );
+            }
+            Ok(Command::TurnHost(Box::new(TurnHostArgs {
+                server,
+                username,
+                password,
+                realm,
+                target,
+                software,
+                allow_peers,
+            })))
+        }
         "turn-server" => {
             let mut listen = "0.0.0.0:3478".to_string();
             let mut public_ip: Option<IpAddr> = None;
@@ -1735,6 +1801,33 @@ fn run_turn_server(args: &TurnServerArgs) -> Result<(), String> {
         let _ = server.close().await;
         Ok::<(), String>(())
     })
+}
+
+fn run_turn_host(args: &TurnHostArgs) -> Result<(), String> {
+    let host = wrp_node::turn_relay::start_host_forwarder(
+        &args.server,
+        &args.username,
+        &args.password,
+        &args.realm,
+        args.software.as_deref().unwrap_or(""),
+        &args.target,
+        &args.allow_peers,
+    )
+    .map_err(|error| error.to_string())?;
+    println!(
+        "{}",
+        json!({
+            "event": "turn-host-ready",
+            "profile": PROFILE,
+            "relayed": host.relayed.map(|address| address.to_string()),
+            "target": args.target,
+            "server": args.server,
+        })
+    );
+    let _ = std::io::stdout().flush();
+    loop {
+        std::thread::sleep(Duration::from_secs(3600));
+    }
 }
 
 fn run_serve(
@@ -2166,7 +2259,8 @@ fn main() {
     };
     match command {
         Command::Help => {
-            println!("wrp-zeroconf serve --listen HOST:PORT [--trust-key HEX] [--revocation-store FILE] [--propagate-to HOST:PORT[,..]] | node --id ID [--listen HOST:PORT] --rendezvous HOST:PORT[,..] [--relay HOST:PORT[,..]] [--peer ID] [--text TEXT] [--advertise ADDR[:PORT],..] [--peer-invite JSON|@FILE] [--secret S] [--signing-key HEX64] [--refresh-seconds N] [--no-direct] [--revoke [--revoke-seq N]] | tunnel-host --id ID --relay HOST:PORT [--session ID] --target HOST:PORT [--listen HOST:PORT] | turn-server --listen HOST:PORT --public-ip IP --user NAME=PASSWORD [--realm R] [--relay-bind ADDR]\nRendezvous + relay, node, QUIC tunnel forwarder and standard TURN server CLI for wrp-zero-config/1. TURN uses long-term credentials (RFC 8656 via the turn crate).");
+            println!("wrp-zeroconf serve --listen HOST:PORT [--trust-key HEX] [--revocation-store FILE] [--propagate-to HOST:PORT[,..]] | node --id ID [--listen HOST:PORT] --rendezvous HOST:PORT[,..] [--relay HOST:PORT[,..]] [--peer ID] [--text TEXT] [--advertise ADDR[:PORT],..] [--peer-invite JSON|@FILE] [--secret S] [--signing-key HEX64] [--refresh-seconds N] [--no-direct] [--revoke [--revoke-seq N]] | tunnel-host --id ID --relay HOST:PORT [--session ID] --target HOST:PORT [--listen HOST:PORT] | turn-server --listen HOST:PORT --public-ip IP --user NAME=PASSWORD [--realm R] [--relay-bind ADDR] | turn-host --server HOST:PORT --username U --password P --realm R --target HOST:PORT [--allow-peer IP]
+Rendezvous + relay, node, QUIC tunnel forwarder and standard TURN server/host CLI for wrp-zero-config/1. TURN uses long-term credentials (RFC 8656 via the turn crate).");
         }
         Command::Serve {
             listen,
@@ -2198,6 +2292,12 @@ fn main() {
         }
         Command::TurnServer(turn_server) => {
             if let Err(error) = run_turn_server(&turn_server) {
+                eprintln!("{}", json!({"event": "error", "error": error}));
+                std::process::exit(1);
+            }
+        }
+        Command::TurnHost(turn_host) => {
+            if let Err(error) = run_turn_host(&turn_host) {
                 eprintln!("{}", json!({"event": "error", "error": error}));
                 std::process::exit(1);
             }

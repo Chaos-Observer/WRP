@@ -558,3 +558,72 @@ fn world_client_reaches_host_through_turn_server_cli() {
     let reply = run_world_client(base, Some(discovery_path.to_str().unwrap()));
     assert!(reply.get("Description").is_some(), "{reply}");
 }
+
+#[test]
+fn world_client_reaches_nat_host_via_dual_turn_allocations() {
+    let directory = Directory::new();
+    let base = &directory.0;
+    credentials(base, "host");
+    credentials(base, "client");
+    let (_host, host_address) = start_host(base);
+
+    let username = "turn-user";
+    let password = "turn-pass";
+    let realm = "wrp-test";
+    let (_turn_server, listening) = spawn_reader(
+        env!("CARGO_BIN_EXE_wrp-zeroconf"),
+        &[
+            "turn-server",
+            "--listen",
+            "127.0.0.1:0",
+            "--public-ip",
+            "127.0.0.1",
+            "--realm",
+            realm,
+            "--user",
+            &format!("{username}={password}"),
+        ],
+    );
+    assert_eq!(listening["event"], "turn-listening", "{listening}");
+    let turn_address = listening["listen"].as_str().unwrap().to_string();
+
+    let (_turn_host, host_ready) = spawn_reader(
+        env!("CARGO_BIN_EXE_wrp-zeroconf"),
+        &[
+            "turn-host",
+            "--server",
+            &turn_address,
+            "--username",
+            username,
+            "--password",
+            password,
+            "--realm",
+            realm,
+            "--target",
+            &host_address,
+        ],
+    );
+    assert_eq!(host_ready["event"], "turn-host-ready", "{host_ready}");
+    let relayed = host_ready["relayed"].as_str().unwrap().to_string();
+    assert_ne!(relayed, host_address);
+
+    write_client_config(base, &host_address);
+    let discovery_path = base.join("discovery-dual-turn.json");
+    std::fs::write(
+        &discovery_path,
+        json!({
+            "peer": "alice",
+            "turn": {
+                "server": turn_address,
+                "username": username,
+                "password": password,
+                "realm": realm,
+                "peer_address": relayed,
+            },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let reply = run_world_client(base, Some(discovery_path.to_str().unwrap()));
+    assert!(reply.get("Description").is_some(), "{reply}");
+}
