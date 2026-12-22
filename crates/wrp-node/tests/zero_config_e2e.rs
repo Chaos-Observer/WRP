@@ -427,3 +427,134 @@ fn world_client_uses_tunnel_listener_with_auto_session_without_rendezvous() {
     let reply = run_world_client(base, Some(discovery_path.to_str().unwrap()));
     assert!(reply.get("Description").is_some(), "{reply}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn world_client_reaches_host_through_standard_turn_allocation() {
+    use std::collections::HashMap;
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+    use std::sync::Arc;
+
+    struct TurnAuth {
+        keys: HashMap<String, Vec<u8>>,
+    }
+    impl turn::auth::AuthHandler for TurnAuth {
+        fn auth_handle(
+            &self,
+            username: &str,
+            _realm: &str,
+            _src_addr: SocketAddr,
+        ) -> std::result::Result<Vec<u8>, turn::Error> {
+            self.keys
+                .get(username)
+                .cloned()
+                .ok_or(turn::Error::ErrFakeErr)
+        }
+    }
+
+    let directory = Directory::new();
+    let base = &directory.0;
+    credentials(base, "host");
+    credentials(base, "client");
+    let (_host, host_address) = start_host(base);
+
+    let realm = "wrp-test";
+    let username = "turn-user";
+    let password = "turn-pass";
+    let listener = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let turn_address = listener.local_addr().unwrap();
+    let mut keys = HashMap::new();
+    keys.insert(
+        username.to_owned(),
+        turn::auth::generate_auth_key(username, realm, password),
+    );
+    let _turn_server = turn::server::Server::new(turn::server::config::ServerConfig {
+        conn_configs: vec![turn::server::config::ConnConfig {
+            conn: Arc::new(listener),
+            relay_addr_generator: Box::new(
+                turn::relay::relay_static::RelayAddressGeneratorStatic {
+                    relay_address: IpAddr::V4(Ipv4Addr::LOCALHOST),
+                    address: "127.0.0.1".to_owned(),
+                    net: Arc::new(util::vnet::net::Net::new(None)),
+                },
+            ),
+        }],
+        realm: realm.to_owned(),
+        auth_handler: Arc::new(TurnAuth { keys }),
+        channel_bind_timeout: std::time::Duration::from_secs(0),
+        alloc_close_notify: None,
+    })
+    .await
+    .unwrap();
+
+    write_client_config(base, &host_address);
+    let discovery_path = base.join("discovery-turn.json");
+    std::fs::write(
+        &discovery_path,
+        json!({
+            "peer": "alice",
+            "turn": {
+                "server": turn_address.to_string(),
+                "username": username,
+                "password": password,
+                "realm": realm,
+                "peer_address": host_address,
+            },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let resolved = discovery::resolve(&discovery_path).unwrap();
+    assert_eq!(resolved.addresses.len(), 1);
+    assert!(resolved.addresses[0].ip().is_loopback());
+    let reply = run_world_client(base, Some(discovery_path.to_str().unwrap()));
+    assert!(reply.get("Description").is_some(), "{reply}");
+}
+
+#[test]
+fn world_client_reaches_host_through_turn_server_cli() {
+    let directory = Directory::new();
+    let base = &directory.0;
+    credentials(base, "host");
+    credentials(base, "client");
+    let (_host, host_address) = start_host(base);
+
+    let username = "turn-user";
+    let password = "turn-pass";
+    let realm = "wrp-test";
+    let (_turn_server, listening) = spawn_reader(
+        env!("CARGO_BIN_EXE_wrp-zeroconf"),
+        &[
+            "turn-server",
+            "--listen",
+            "127.0.0.1:0",
+            "--public-ip",
+            "127.0.0.1",
+            "--realm",
+            realm,
+            "--user",
+            &format!("{username}={password}"),
+        ],
+    );
+    assert_eq!(listening["event"], "turn-listening", "{listening}");
+    let turn_address = listening["listen"].as_str().unwrap().to_string();
+
+    write_client_config(base, &host_address);
+    let discovery_path = base.join("discovery-turn-cli.json");
+    std::fs::write(
+        &discovery_path,
+        json!({
+            "peer": "alice",
+            "turn": {
+                "server": turn_address,
+                "username": username,
+                "password": password,
+                "realm": realm,
+                "peer_address": host_address,
+            },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let reply = run_world_client(base, Some(discovery_path.to_str().unwrap()));
+    assert!(reply.get("Description").is_some(), "{reply}");
+}

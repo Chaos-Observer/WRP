@@ -243,6 +243,7 @@ class HostStack:
         tunnel_id="alice-tunnel",
         client_id="bob",
         record=True,
+        turn=None,
     ):
         self.workdir = Path(workdir)
         self.binaries = binaries
@@ -254,6 +255,7 @@ class HostStack:
         self.tunnel_id = tunnel_id
         self.client_id = client_id
         self.record = record
+        self.turn = turn
         self.children = []
         self.info = None
 
@@ -353,6 +355,7 @@ class HostStack:
             "actor": [1] * 32,
             "invite": invite,
             "tunnel_target": tunnel_target,
+            "turn": self.turn,
             "certificates": {
                 "certificate": "client.cert.der",
                 "private_key": "client.key.der",
@@ -400,6 +403,22 @@ def discovery_for(info, mode):
         "local_bind": "127.0.0.1:0",
     }
     allow_loopback = bool(info.get("allow_loopback"))
+    if mode == "turn":
+        turn = info.get("turn")
+        if not turn:
+            raise RuntimeError("TURN mode requires --turn-server settings in host info")
+        return {
+            "peer": info["host_id"],
+            "turn": {
+                "server": turn["server"],
+                "username": turn["username"],
+                "password": turn["password"],
+                "realm": turn["realm"],
+                "peer_address": info["direct_address"],
+                "local_bind": "127.0.0.1:0",
+            },
+            "timeout_ms": 800,
+        }
     if mode == "direct":
         return {
             "invite_file": "invite.json",
@@ -507,10 +526,44 @@ def command_serve(args):
         return 0
 
 
+def command_turn_serve(args):
+    binaries = find_binaries(args.bin_dir)
+    command = [
+        binaries["wrp-zeroconf"],
+        "turn-server",
+        "--listen",
+        args.listen,
+        "--public-ip",
+        args.public_ip,
+        "--realm",
+        args.realm,
+        "--relay-bind",
+        args.relay_bind,
+    ]
+    if not args.user:
+        args.user = ["wrp-user=wrp-pass"]
+    for item in args.user:
+        command.extend(["--user", item])
+    process = subprocess.Popen(command)
+    try:
+        return process.wait()
+    except KeyboardInterrupt:
+        stop_process(process)
+        return 0
+
+
 def command_host(args):
     binaries = find_binaries(args.bin_dir)
     workdir = Path(args.workdir).resolve()
     session = args.session or "auto"
+    turn = None
+    if args.turn_server:
+        turn = {
+            "server": args.turn_server,
+            "username": args.turn_username,
+            "password": args.turn_password,
+            "realm": args.turn_realm,
+        }
     stack = HostStack(
         workdir=workdir,
         binaries=binaries,
@@ -522,6 +575,7 @@ def command_host(args):
         tunnel_id=args.tunnel_id,
         client_id=args.client_id,
         record=not args.no_record,
+        turn=turn,
     )
     try:
         info = stack.start()
@@ -556,7 +610,12 @@ def command_client(args):
     info = json.loads(Path(args.info).read_text(encoding="utf-8"))
     if "info" in info:
         info = info["info"]
-    modes = ["direct", "tunnel", "auto"] if args.mode == "all" else [args.mode]
+    if args.mode == "all":
+        modes = ["direct", "tunnel", "auto"]
+        if info.get("turn"):
+            modes.append("turn")
+    else:
+        modes = [args.mode]
     results = [run_client(info, workdir, mode, binaries) for mode in modes]
     passed = all(item["passed"] for item in results)
     print(
@@ -611,6 +670,34 @@ def command_local(args):
             world_bind = "127.0.0.1:0"
             scope = "loopback-same-machine"
         session = "auto"
+        turn = None
+        turn_server = None
+        if "turn" in allowed_modes:
+            turn_port = free_udp_port()
+            turn = {
+                "server": f"127.0.0.1:{turn_port}",
+                "username": "wrp-user",
+                "password": "wrp-pass",
+                "realm": "wrp-local",
+            }
+            turn_server = spawn(
+                [
+                    binaries["wrp-zeroconf"],
+                    "turn-server",
+                    "--listen",
+                    turn["server"],
+                    "--public-ip",
+                    "127.0.0.1",
+                    "--realm",
+                    turn["realm"],
+                    "--user",
+                    f"{turn['username']}={turn['password']}",
+                ],
+                cwd=workdir,
+            )
+            turn_listening = read_json_line(turn_server, timeout=15)
+            if turn_listening.get("event") != "turn-listening":
+                raise RuntimeError(f"turn server not listening: {turn_listening}")
         stack = HostStack(
             workdir=workdir,
             binaries=binaries,
@@ -618,6 +705,7 @@ def command_local(args):
             session=session,
             advertise_ip=advertise_ip,
             world_bind=world_bind,
+            turn=turn,
         )
         info = stack.start()
         report["environment"] = {
@@ -628,6 +716,7 @@ def command_local(args):
                 for name, path in binaries.items()
             },
             "relay": relay,
+            "turn_server": turn["server"] if turn else None,
             "advertise_ip": advertise_ip,
             "session": session,
             "workdir": str(workdir),
@@ -642,6 +731,7 @@ def command_local(args):
                 "rendezvous": scope
                 + " (QUIC direct via rendezvous record lookup)",
                 "tunnel": "relay-tunnel over UDP relay (world client -> tunnel client -> relay -> tunnel host -> world host)",
+                "turn": "standard TURN (RFC 8656) allocation via wrp-zeroconf turn-server (world client -> TURN forwarder -> TURN relay -> world host)",
                 "auto": scope + " with relay tunnel fallback configured",
             }.get(mode, mode)
             outcome["scope"] = scope_text
@@ -676,6 +766,8 @@ def command_local(args):
         if stack is not None:
             stack.stop()
         stop_process(serve)
+        if "turn_server" in locals() and turn_server is not None:
+            stop_process(turn_server)
         if not keep:
             shutil.rmtree(workdir, ignore_errors=True)
 
@@ -717,6 +809,15 @@ def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
+    turn_serve = sub.add_parser("turn-serve", help="run standard TURN server on a reachable host")
+    turn_serve.add_argument("--listen", default="0.0.0.0:3478")
+    turn_serve.add_argument("--public-ip", required=True)
+    turn_serve.add_argument("--realm", default="wrp-zero-config")
+    turn_serve.add_argument("--user", action="append", default=[])
+    turn_serve.add_argument("--relay-bind", default="0.0.0.0")
+    turn_serve.add_argument("--bin-dir")
+    turn_serve.set_defaults(func=command_turn_serve)
+
     serve = sub.add_parser("serve", help="run rendezvous/relay on a reachable host")
     serve.add_argument("--listen", default="0.0.0.0:9000")
     serve.add_argument("--trust-key", action="append")
@@ -733,6 +834,10 @@ def build_parser():
     host.add_argument("--tunnel-id", default="alice-tunnel")
     host.add_argument("--client-id", default="bob")
     host.add_argument("--no-record", action="store_true")
+    host.add_argument("--turn-server")
+    host.add_argument("--turn-username", default="wrp-user")
+    host.add_argument("--turn-password", default="wrp-pass")
+    host.add_argument("--turn-realm", default="wrp-zero-config")
     host.add_argument("--bin-dir")
     host.set_defaults(func=command_host)
 
@@ -740,7 +845,7 @@ def build_parser():
     client.add_argument("--workdir", required=True)
     client.add_argument("--info", required=True)
     client.add_argument(
-        "--mode", choices=["direct", "rendezvous", "tunnel", "auto", "all"], default="all"
+        "--mode", choices=["direct", "rendezvous", "tunnel", "turn", "auto", "all"], default="all"
     )
     client.add_argument("--bin-dir")
     client.set_defaults(func=command_client)
@@ -750,7 +855,7 @@ def build_parser():
     local.add_argument("--workdir")
     local.add_argument("--bin-dir")
     local.add_argument("--advertise-ip")
-    local.add_argument("--modes", default="rendezvous,tunnel")
+    local.add_argument("--modes", default="rendezvous,tunnel,turn")
     local.add_argument("--keep", action="store_true")
     local.set_defaults(func=command_local)
 

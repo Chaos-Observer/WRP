@@ -46,6 +46,28 @@ pub struct DiscoveryConfig {
     /// Optional relay tunnel fallback tried after direct candidates.
     #[serde(default)]
     pub tunnel: Option<TunnelConfig>,
+    /// Optional standard TURN (RFC 8656) relay adapter tried before the tunnel.
+    #[serde(default)]
+    pub turn: Option<TurnConfig>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TurnConfig {
+    /// TURN server `HOST:PORT`.
+    pub server: String,
+    pub username: String,
+    pub password: String,
+    pub realm: String,
+    /// Peer `HOST:PORT` reachable by the TURN server; defaults to the first
+    /// direct candidate address.
+    #[serde(default)]
+    pub peer_address: Option<String>,
+    /// Local application-facing UDP bind (default `127.0.0.1:0`).
+    #[serde(default)]
+    pub local_bind: Option<String>,
+    #[serde(default)]
+    pub software: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -326,6 +348,7 @@ fn invite_candidates(
 /// the lifetime of this value.
 pub struct Resolved {
     pub addresses: Vec<SocketAddr>,
+    _turn: Option<crate::turn_relay::TurnForwarder>,
     _tunnel: Option<TunnelClient>,
 }
 
@@ -338,6 +361,7 @@ pub fn resolve(path: &Path) -> Result<Resolved> {
         return Err("trusted_keys entries must be 64 lowercase hex characters".into());
     }
     let allow_tunnel = config.tunnel.is_some();
+    let allow_relay_fallback = allow_tunnel || config.turn.is_some();
     let mut addresses = if let Some(invite_file) = &config.invite_file {
         let candidate_path = Path::new(invite_file);
         let invite_path = if candidate_path.is_absolute() {
@@ -354,7 +378,7 @@ pub fn resolve(path: &Path) -> Result<Resolved> {
             config.allow_self_signed,
             config.allow_loopback,
         )?;
-        socket_addresses(&candidates, allow_tunnel)?
+        socket_addresses(&candidates, allow_relay_fallback)?
     } else if !config.rendezvous.is_empty() {
         let peer = config
             .peer
@@ -374,11 +398,40 @@ pub fn resolve(path: &Path) -> Result<Resolved> {
             config.allow_self_signed,
             config.allow_loopback,
         )?;
-        socket_addresses(&candidates, allow_tunnel)?
-    } else if allow_tunnel {
+        socket_addresses(&candidates, allow_relay_fallback)?
+    } else if allow_relay_fallback {
         Vec::new()
     } else {
         return Err("discovery config requires peer or invite_file".into());
+    };
+    let turn = match &config.turn {
+        Some(turn) => {
+            if turn.server.is_empty()
+                || turn.username.is_empty()
+                || turn.password.is_empty()
+                || turn.realm.is_empty()
+            {
+                return Err("turn config requires server, username, password and realm".into());
+            }
+            let peer = match &turn.peer_address {
+                Some(peer) if !peer.is_empty() => peer.clone(),
+                _ => addresses.first().map(ToString::to_string).ok_or(
+                    "turn config requires peer_address when no direct candidate is available",
+                )?,
+            };
+            let forwarder = crate::turn_relay::start_forwarder(
+                &turn.server,
+                &turn.username,
+                &turn.password,
+                &turn.realm,
+                turn.software.as_deref().unwrap_or(""),
+                &peer,
+                turn.local_bind.as_deref().unwrap_or("127.0.0.1:0"),
+            )?;
+            addresses.push(forwarder.listen);
+            Some(forwarder)
+        }
+        None => None,
     };
     let tunnel = match &config.tunnel {
         Some(tunnel) => {
@@ -410,6 +463,7 @@ pub fn resolve(path: &Path) -> Result<Resolved> {
     }
     Ok(Resolved {
         addresses,
+        _turn: turn,
         _tunnel: tunnel,
     })
 }

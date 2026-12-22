@@ -115,3 +115,11 @@ WRP 与 WRP-Platform 均尚不能据此认定公开首版发布条件全部具�
 - 副本组发现接入：`ClientConfig` 与 `ReplicaTargetConfig` 增加可选 `discovery_file`；`open_service_client` 为主目标与各 `alternates` 解析 `DISCOVERY.json`（支持隧道回退），按该目标固定证书 pin 展开多个 `ClientTarget`，按 `bind`/`alternate_bind` 过滤地址族，无 `replica_group` 时拒绝；world/social/asset/Alpine/account 共用。新增 config 单测 1 项。
 - Python 原型隧道对齐：`tools/wrp_zeroconf.py` 新增 `tunnel_listen/open/join`、双向临时端口与转发线程；`verify_zero_config_net.py` 新增第 8 场景（监听 offer、join、双端数据转发、错误节点拒绝）8/8 通过。
 - 边界：真实双机/公网 N2、TURN/MASQUE、真实 NAT、enrollment 链与密钥轮换仍待做；Python 原型仍无签名发布/撤销传播。
+
+## Rust 标准 TURN 适配增量（2026-12-22）
+
+- 新增 `wrp-node::turn_relay`：基于 `turn 0.17.4`（MIT/Apache-2.0，带动 `stun 0.17.4`、`webrtc-util 0.17.4` 等传递依赖并更新 `Cargo.lock`）实现 RFC 8656 长期凭证的 TURN 客户端分配与本地 UDP 转发器：绑定应用侧本地 UDP，`Client::allocate()` 取得 relayed address，按 peer 自动创建 permission 并转发不透明数据报（TLS/QUIC pin 与业务语义不变）；失败/超时向上返回，Drop 停止任务并关闭分配。
+- `wrp-zeroconf turn-server`：使用 `turn` crate 的内置标准 TURN 服务（`--listen`、`--public-ip`、`--realm`、`--user NAME=PASSWORD`、`--relay-bind`），输出 `turn-listening` JSON。
+- `wrp-node::discovery` 新增 `turn` 回退配置（server/username/password/realm/peer_address/local_bind/software）；顺序为直连候选 → TURN → 隧道；`peer_address` 缺省取首个直连候选；`Resolved` 持有 `TurnForwarder` 生命周期。
+- 端到端：`zero_config_e2e.rs` 新增 2 项（进程内 `turn::server` 与 `wrp-zeroconf turn-server` CLI，各用真实 `wrp-world-client` → TURN → `wrp-world-host` `Describe` 通过）；`verify_zero_config_multihost.py` 新增 `turn-serve` 角色、`turn` 模式与本地 TURN 子进程，`local` 实测 rendezvous/tunnel/turn 三项全过。
+- 边界：单边 TURN 分配（对端须被 TURN 服务访问）；双端 TURN-to-TURN、MASQUE/CONNECT-UDP、生产凭证审计/配额治理未实现；依赖审计（cargo-audit）未在本机运行。

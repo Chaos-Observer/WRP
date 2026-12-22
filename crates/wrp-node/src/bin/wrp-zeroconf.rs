@@ -18,6 +18,7 @@ use std::{
     io::Write,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket},
     path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use wrp_protocol::connectivity::{Advertisement, Candidate};
@@ -766,6 +767,14 @@ struct TunnelHostArgs {
     listen: String,
 }
 
+struct TurnServerArgs {
+    listen: String,
+    public_ip: IpAddr,
+    relay_bind: String,
+    realm: String,
+    users: Vec<(String, String)>,
+}
+
 enum Command {
     Help,
     Serve {
@@ -776,6 +785,7 @@ enum Command {
     },
     Node(Box<NodeArgs>),
     TunnelHost(Box<TunnelHostArgs>),
+    TurnServer(Box<TurnServerArgs>),
 }
 
 fn resolve_socket(text: &str) -> Result<SocketAddr, String> {
@@ -1603,8 +1613,128 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
                 listen,
             })))
         }
+        "turn-server" => {
+            let mut listen = "0.0.0.0:3478".to_string();
+            let mut public_ip: Option<IpAddr> = None;
+            let mut relay_bind = "0.0.0.0".to_string();
+            let mut realm = "wrp-zero-config".to_string();
+            let mut users = Vec::new();
+            let mut index = 1;
+            while index < args.len() {
+                let value = |index: &mut usize, name: &str| -> Result<String, String> {
+                    *index += 1;
+                    args.get(*index)
+                        .cloned()
+                        .ok_or_else(|| format!("{name} requires a value"))
+                };
+                match args[index].as_str() {
+                    "--listen" => listen = value(&mut index, "--listen")?,
+                    "--public-ip" => {
+                        let text = value(&mut index, "--public-ip")?;
+                        public_ip = Some(
+                            text.parse::<IpAddr>()
+                                .map_err(|_| "--public-ip must be an IP address".to_string())?,
+                        );
+                    }
+                    "--relay-bind" => relay_bind = value(&mut index, "--relay-bind")?,
+                    "--realm" => realm = value(&mut index, "--realm")?,
+                    "--user" => {
+                        let text = value(&mut index, "--user")?;
+                        let (user, password) = text
+                            .split_once('=')
+                            .filter(|(user, password)| !user.is_empty() && !password.is_empty())
+                            .ok_or_else(|| "--user must be NAME=PASSWORD".to_string())?;
+                        users.push((user.to_string(), password.to_string()));
+                    }
+                    other => return Err(format!("unexpected argument: {other}")),
+                }
+                index += 1;
+            }
+            let Some(public_ip) = public_ip else {
+                return Err("turn-server requires --public-ip".into());
+            };
+            if users.is_empty() {
+                return Err("turn-server requires at least one --user NAME=PASSWORD".into());
+            }
+            Ok(Command::TurnServer(Box::new(TurnServerArgs {
+                listen,
+                public_ip,
+                relay_bind,
+                realm,
+                users,
+            })))
+        }
         other => Err(format!("unknown command: {other}")),
     }
+}
+
+fn run_turn_server(args: &TurnServerArgs) -> Result<(), String> {
+    struct Credentials(std::collections::HashMap<String, Vec<u8>>);
+    impl turn::auth::AuthHandler for Credentials {
+        fn auth_handle(
+            &self,
+            username: &str,
+            _realm: &str,
+            _src_addr: SocketAddr,
+        ) -> std::result::Result<Vec<u8>, turn::Error> {
+            self.0.get(username).cloned().ok_or(turn::Error::ErrFakeErr)
+        }
+    }
+    let bind = resolve_socket(&args.listen)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| format!("turn runtime: {error}"))?;
+    let mut keys = std::collections::HashMap::new();
+    for (user, password) in &args.users {
+        keys.insert(
+            user.clone(),
+            turn::auth::generate_auth_key(user, &args.realm, password),
+        );
+    }
+    let realm = args.realm.clone();
+    let public_ip = args.public_ip;
+    let relay_bind = args.relay_bind.clone();
+    runtime.block_on(async move {
+        let listener = tokio::net::UdpSocket::bind(bind)
+            .await
+            .map_err(|error| format!("turn bind: {error}"))?;
+        let local = listener
+            .local_addr()
+            .map_err(|error| format!("turn local address: {error}"))?;
+        let server = turn::server::Server::new(turn::server::config::ServerConfig {
+            conn_configs: vec![turn::server::config::ConnConfig {
+                conn: Arc::new(listener),
+                relay_addr_generator: Box::new(
+                    turn::relay::relay_static::RelayAddressGeneratorStatic {
+                        relay_address: public_ip,
+                        address: relay_bind,
+                        net: Arc::new(util::vnet::net::Net::new(None)),
+                    },
+                ),
+            }],
+            realm: realm.clone(),
+            auth_handler: Arc::new(Credentials(keys)),
+            channel_bind_timeout: Duration::from_secs(0),
+            alloc_close_notify: None,
+        })
+        .await
+        .map_err(|error| format!("turn server: {error}"))?;
+        println!(
+            "{}",
+            json!({
+                "event": "turn-listening",
+                "profile": PROFILE,
+                "listen": local.to_string(),
+                "realm": realm,
+                "public_ip": public_ip.to_string(),
+            })
+        );
+        let _ = std::io::stdout().flush();
+        let _ = tokio::signal::ctrl_c().await;
+        let _ = server.close().await;
+        Ok::<(), String>(())
+    })
 }
 
 fn run_serve(
@@ -2036,7 +2166,7 @@ fn main() {
     };
     match command {
         Command::Help => {
-            println!("wrp-zeroconf serve --listen HOST:PORT [--trust-key HEX] [--revocation-store FILE] [--propagate-to HOST:PORT[,..]] | node --id ID [--listen HOST:PORT] --rendezvous HOST:PORT[,..] [--relay HOST:PORT[,..]] [--peer ID] [--text TEXT] [--advertise ADDR[:PORT],..] [--peer-invite JSON|@FILE] [--secret S] [--signing-key HEX64] [--refresh-seconds N] [--no-direct] [--revoke [--revoke-seq N]] | tunnel-host --id ID --relay HOST:PORT [--session ID] --target HOST:PORT [--listen HOST:PORT]\nRendezvous + relay, node and QUIC tunnel forwarder CLI for wrp-zero-config/1 §6.1 over UDP. Prototype: plain UDP tunnel, no TURN/MASQUE adapters.");
+            println!("wrp-zeroconf serve --listen HOST:PORT [--trust-key HEX] [--revocation-store FILE] [--propagate-to HOST:PORT[,..]] | node --id ID [--listen HOST:PORT] --rendezvous HOST:PORT[,..] [--relay HOST:PORT[,..]] [--peer ID] [--text TEXT] [--advertise ADDR[:PORT],..] [--peer-invite JSON|@FILE] [--secret S] [--signing-key HEX64] [--refresh-seconds N] [--no-direct] [--revoke [--revoke-seq N]] | tunnel-host --id ID --relay HOST:PORT [--session ID] --target HOST:PORT [--listen HOST:PORT] | turn-server --listen HOST:PORT --public-ip IP --user NAME=PASSWORD [--realm R] [--relay-bind ADDR]\nRendezvous + relay, node, QUIC tunnel forwarder and standard TURN server CLI for wrp-zero-config/1. TURN uses long-term credentials (RFC 8656 via the turn crate).");
         }
         Command::Serve {
             listen,
@@ -2062,6 +2192,12 @@ fn main() {
         },
         Command::TunnelHost(tunnel) => {
             if let Err(error) = run_tunnel_host(&tunnel) {
+                eprintln!("{}", json!({"event": "error", "error": error}));
+                std::process::exit(1);
+            }
+        }
+        Command::TurnServer(turn_server) => {
+            if let Err(error) = run_turn_server(&turn_server) {
                 eprintln!("{}", json!({"event": "error", "error": error}));
                 std::process::exit(1);
             }

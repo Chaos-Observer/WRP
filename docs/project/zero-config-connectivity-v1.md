@@ -1,6 +1,6 @@
 # WRP 零配置全球互联设计 v1
 
-状态：`specified`（设计基线已冻结，2026-12-21 修订；预发布多机互联验证见 §17）。冻结范围：不变量、自动选路、§6.1 控制消息与记录范围、§7 中继规则、§9 验收矩阵与 §12 已定决策。已落地结构记录、Rust/Python 引导与中继服务、签名发布与信任锚、真实 WRP QUIC 经中继隧道和单机多进程/局域网地址的多机验证脚本（见第 13、15、17 节）；公网原生 IPv6（N2）、TURN/MASQUE 标准适配、多运营者与独立物理机证据尚未完成。本文细化 [全球 P2P 网络 v1 草案](global-p2p-network-v1.md) 的 N3/N4 阶段以及 [全球网络与部署设计](release-design/global-deployment.md) §1、§6，回答一个产品问题：**普通用户不做任何网络配置（不碰路由器、不开端口、不配 IPv6、不买 VPS）时，WRP 节点和客户端如何接入全球网络。**
+状态：`specified`（设计基线已冻结，2026-12-21 修订；预发布多机互联验证见 §17）。冻结范围：不变量、自动选路、§6.1 控制消息与记录范围、§7 中继规则、§9 验收矩阵与 §12 已定决策。已落地结构记录、Rust/Python 引导与中继服务、签名发布与信任锚、真实 WRP QUIC 经中继隧道和单机多进程/局域网地址的多机验证脚本（见第 13、15、17 节）；标准 TURN 适配已接入（`turn` crate、RFC 8656 长期凭证、`wrp-zeroconf turn-server` CLI 与发现 `turn` 回退，真实 world host/client 端到端测试通过）；MASQUE/CONNECT-UDP、公网原生 IPv6（N2）、多运营者与独立物理机证据尚未完成。本文细化 [全球 P2P 网络 v1 草案](global-p2p-network-v1.md) 的 N3/N4 阶段以及 [全球网络与部署设计](release-design/global-deployment.md) §1、§6，回答一个产品问题：**普通用户不做任何网络配置（不碰路由器、不开端口、不配 IPv6、不买 VPS）时，WRP 节点和客户端如何接入全球网络。**
 
 本文不修改 N1/N2/N5/N6 的定义，不替代公网 IPv6 直连验收证据，也不把候选设计升级为已发布标准。
 
@@ -116,6 +116,7 @@
 - 元数据披露：可观察 IP/端口、时间、字节量与会话关联；向用户明示；不记录业务明文（端到端加密）。
 - 失效切换：配置多个中继候选；切换只触发只读重连与原键查询，不改变账户、操作键与成员资格。
 - 降级禁止：中继不可用、证书错误或 profile 不符时明示失败，不静默降低认证、加密或业务 profile。
+- TURN 适配实现（2026-12-22）：Rust `wrp-node::turn_relay` 使用 `turn 0.17.4`（MIT/Apache-2.0，依赖 `stun 0.17.4`/`webrtc-util 0.17.4`）实现 RFC 8656 长期凭证分配（Allocate/CreatePermission/Data/ChannelData 由 crate 处理）与本地 UDP 转发器；`wrp-zeroconf turn-server` 提供内置标准 TURN 服务（`--public-ip`、`--realm`、`--user NAME=PASSWORD`）；`DISCOVERY.json` 的 `turn` 回退追加在直连候选之后、`tunnel` 之前。当前为单边分配（WRP 客户端分配、对端须能被 TURN 服务访问）；双端 TURN-to-TURN 分配与 MASQUE/CONNECT-UDP 尚未实现；凭证仅保存在内存、不写日志。
 
 ## 8. 安全与资源控制
 
@@ -191,10 +192,11 @@
 | 两机连接原型 | `tools/wrp_zeroconf.py` | `python tools/verify_zero_config_net.py` | 按 §6.1 在单 UDP 端口实现引导 + 中继 + 节点 + tunnel 控制/转发；8 项子进程场景通过（IPv4 直连、IPv6 回环直连、双栈节点、离线邀请、中继回退、撤销流程、Python 隧道转发、多引导回退） |
 | Rust 引导/中继服务与节点 CLI | `crates/wrp-node/src/bin/wrp-zeroconf.rs` | `cargo test -p wrp-node --bin wrp-zeroconf`、`cargo test -p wrp-node --test zeroconf_cli` | `serve` 实现 §6.1 控制消息、签名/信任锚、过期清理、限流、attach 租约、tunnel 会话端口、`--revocation-store` 持久化与 `--propagate-to` 撤销传播；`node` 支持 register/observed/lookup/直连/中继/邀请/`--signing-key`/`--refresh-seconds`/`--revoke`；`tunnel-host` 支持监听/指定会话转发；9 项单测 + 3 项进程级集成测试（含双服务撤销传播与重启持久化） |
 | 副本组发现接入 | `crates/wrp-node/src/config.rs` | `cargo test -p wrp-node --locked --lib config::tests` | `replica_group` 主目标与 `alternates[]` 支持 `discovery_file` 指向 `DISCOVERY.json`；解析后的候选地址按该目标证书 pin 展开为多个 `ClientTarget`（world/social/asset/Alpine/account 共用）；按 `bind`/`alternate_bind` 过滤地址族；未配置 `replica_group` 时拒绝 `discovery_file`；1 项单测 |
-| 真实 QUIC 经中继隧道 | `crates/wrp-node/src/tunnel.rs`、`wrp-node::discovery`、`wrp-world-client`/`wrp-social-client` | `cargo test -p wrp-node --locked --test zero_config_e2e` | 发现配置可附 `tunnel` 回退；`wrp-world-client` 对真实 `wrp-world-host` 完成 direct-discovery 与 relay-tunnel 两条路径的 `Describe`；4 项端到端进程测试；隧道为明文 UDP 转发原型（QUIC 自身仍端到端加密） |
+| 真实 QUIC 经中继隧道 | `crates/wrp-node/src/tunnel.rs`、`wrp-node::discovery`、`wrp-world-client`/`wrp-social-client` | `cargo test -p wrp-node --locked --test zero_config_e2e` | 发现配置可附 `tunnel` 回退；`wrp-world-client` 对真实 `wrp-world-host` 完成 direct-discovery 与 relay-tunnel 两条路径的 `Describe`；6 项端到端进程测试（含 2 项 TURN）；隧道为明文 UDP 转发原型（QUIC 自身仍端到端加密） |
+| 标准 TURN 适配（RFC 8656） | `crates/wrp-node/src/turn_relay.rs`、`wrp-zeroconf turn-server`、`discovery` 的 `turn` 配置 | `cargo test -p wrp-node --locked --test zero_config_e2e`（2 项 TURN）；`python tools/verify_zero_config_multihost.py local` | 真实 `wrp-world-client` 经 `turn` crate 的 TURN 服务（进程内 + CLI 各 1 项）完成分配、权限与不透明数据报转发并连到真实 `wrp-world-host`；多机脚本 `turn` 模式通过；仅单边分配，不含 MASQUE/双端 TURN-to-TURN/生产凭证治理 |
 | 多机验证脚本 | `tools/verify_zero_config_multihost.py` | `python tools/verify_zero_config_multihost.py local --bin-dir target/debug` | `serve`/`host`/`client`/`local`/`preflight` 角色；本机多进程用局域网地址验证 rendezvous 直连与 relay 隧道；证据写入 `artifacts/zero-config-multihost-local-20261221/verification.json`（仅单物理机、非公网证据） |
 
-阶段对应：ZC-P0 记录/控制消息与跨语言向量、ZC-P1 的引导/中继/隧道原型、ZC-P2 的 `wrp-world-client`/`wrp-social-client` 发现与隧道回退以及副本组 `discovery_file`、ZC-P3 的单机多进程与局域网地址验收已落地；ZC-P4 多运营者运维、公网 N2 与 TURN/MASQUE 适配未开始。
+阶段对应：ZC-P0 记录/控制消息与跨语言向量、ZC-P1 的引导/中继/隧道与标准 TURN 适配、ZC-P2 的 `wrp-world-client`/`wrp-social-client` 发现与隧道/TURN 回退以及副本组 `discovery_file`、ZC-P3 的单机多进程与局域网地址验收已落地；ZC-P4 多运营者运维、公网 N2 与 MASQUE 适配未开始。
 
 ## 14. 两机连接原型用法（`tools/wrp_zeroconf.py`）
 
@@ -236,7 +238,7 @@ python tools/wrp_zeroconf.py node --id bob --rendezvous <A的局域网IP>:9000 -
 | 3 | 局域网/授权近端（near-local） | §5；RFC1918/ULA/链路本地 | 原型直连实测（IPv4、IPv6 回环、双栈节点）+ 7 场景实验室 | 可用（LAN）；不是全球路径 |
 | 4 | STUN 类映射发现 | §6.1 `registered.observed` | `serve` 返回 observed；节点追加映射候选并重注册 | 消息已冻结并实现；真实 NAT 映射变化待实测 |
 | 5 | NAT 打洞 | §7；探测首包开启映射，失败回退中继 | 原型探测/回退实测；实验室覆盖直连失败→中继 | 真实对称 NAT/移动网络待实测（不承诺必成） |
-| 6 | 认证中继（原生会话数据面） | §6.1 attach/allocate/data/error、§7 配额与元数据 | `serve` 实测 relay（在线+邀请）；实验室覆盖配额隔离、故障切换、伪造拒绝；Rust `wrp-zeroconf` 提供 serve/node、签名广告注册与撤销、`--trust-key` 信任锚、tunnel_* 转发；Python `serve` 亦实现 tunnel_* 转发（子进程场景 8/8） | 原型已通；TURN/MASQUE 适配器与生产治理未实现 |
+| 6 | 认证中继（原生会话数据面） | §6.1 attach/allocate/data/error、§7 配额与元数据 | `serve` 实测 relay（在线+邀请）；实验室覆盖配额隔离、故障切换、伪造拒绝；Rust `wrp-zeroconf` 提供 serve/node、签名广告注册与撤销、`--trust-key` 信任锚、tunnel_* 转发；Python `serve` 亦实现 tunnel_* 转发（子进程场景 8/8）；标准 TURN 适配与内置 TURN 服务已接入 | 原型已通；TURN 生产凭证/审计治理与 MASQUE 未实现 |
 | 7 | 发现：在线引导/多源回退 | §4/§6；入口可替换 | 多引导子进程实测（首个停机仍连）；签名记录经 `trusted_keys` 校验（`zero_config_e2e` signed 发布+刷新测试） | 已测；跨节点/多中继撤销传播未实现 |
 | 8 | 发现：离线邀请/显式端点 | §4 最小恢复路径 | `--peer-invite` 实测（免引导，直连/中继均通）；邀请过期/节点绑定/签名校验（单测） | 已测；签名邀请跨主机验收待补 |
 | 9 | 浏览器与 companion | D-4；门户现有 companion 接入 | 门户 `src/protocol` 现有连接 | companion 路径可用；WebTransport 直连未做 |
@@ -247,7 +249,8 @@ python tools/wrp_zeroconf.py node --id bob --rendezvous <A的局域网IP>:9000 -
 | 14 | 撤销 | §6.1 `revoke` + 单调撤销阈值 + `revoke_sync` | 简化撤销实测（原型 + Rust 服务）；签名撤销由密钥认证（不要求同端点）；`serve --revocation-store` 持久化阈值、`--propagate-to` 向对端传播并多跳止环；单测 + 双服务端进程测试（传播 + 重启持久化） | 已测；enrollment 链/密钥轮换未实现；记录本身仍未持久化 |
 | 15 | Rust 初版客户端发现接入 | §16；单权威用 CLI `DISCOVERY.json`，副本组用配置 `discovery_file` | `wrp-node::discovery` 解析 rendezvous 记录或邀请、校验/排序候选、按序尝试 QUIC `connect`（保留证书 pin 与只发一次）；端到端测试覆盖真实 world host；`replica_group` 目标按发现展开（config 单测） | 已接入 world/social 单权威及副本组（含 asset/Alpine/account 共用路径）；公网验收未做 |
 | 17 | 副本组发现展开 | §16 `replica_group.discovery_file` / `alternates[].discovery_file` | `open_service_client` 为主目标与各副本目标解析独立 `DISCOVERY.json`，按该目标固定证书 pin 展开多个 `ClientTarget`，按 bind/alternate_bind 过滤地址族；不支持 family 的候选跳过，无可用候选则拒绝 | 已测（config 单测）；真实多副本发现联调未做 |
-| 16 | QUIC 数据报经中继（隧道） | §6.1 tunnel_* / §16 `tunnel` 配置 | `wrp-zeroconf serve` 分配双向中继端口；`tunnel-host` 监听/显式加入；`wrp-node::tunnel` 客户端本地转发；`zero_config_e2e` 与多机脚本实测真实 `wrp-world-client → wrp-world-host` Describe | 已通（明文 UDP 隧道原型；无 TURN/MASQUE 标准适配；无公网 N2 多运营者证据） |
+| 16 | QUIC 数据报经中继（隧道） | §6.1 tunnel_* / §16 `tunnel` 配置 | `wrp-zeroconf serve` 分配双向中继端口；`tunnel-host` 监听/显式加入；`wrp-node::tunnel` 客户端本地转发；`zero_config_e2e` 与多机脚本实测真实 `wrp-world-client → wrp-world-host` Describe | 已通（明文 UDP 隧道原型；无公网 N2 多运营者证据） |
+| 18 | 标准 TURN 适配（RFC 8656） | §7 TURN 适配实现、§16 `turn` 配置 | `wrp-node::turn_relay`（turn crate）本地转发 + `wrp-zeroconf turn-server` 内置服务；`DISCOVERY.json` 的 `turn` 回退；进程内 TURN、CLI TURN 与多机脚本 turn 模式端到端 | 已通（单边分配、长期凭证；双端 TURN-to-TURN、MASQUE、生产审计/治理未实现） |
 
 验证命令（2026-12-21 全部通过）：
 
@@ -259,11 +262,11 @@ python tools/verify_zero_config_net.py             # 8/8 subprocess paths (incl.
 cargo test -p wrp-node --locked --bin wrp-zeroconf # 9 tests (server + node + revocation propagation/persistence)
 cargo test -p wrp-node --locked --lib config::tests # 1 test (replica discovery expansion)
 cargo test -p wrp-node --locked --test zeroconf_cli # 3 tests (Rust serve/node processes + revocation propagation/restart)
-cargo test -p wrp-node --locked --test zero_config_e2e # 4 tests (real world host/client over discovery + relay tunnel)
-python tools/verify_zero_config_multihost.py local --bin-dir target/debug # direct + tunnel checks on LAN address
+cargo test -p wrp-node --locked --test zero_config_e2e # 6 tests (real world host/client: discovery, tunnel, TURN in-process + CLI)
+python tools/verify_zero_config_multihost.py local --bin-dir target/debug # rendezvous + tunnel + TURN checks on LAN address
 ```
 
-仍属实现缺口的项：生产级 rendezvous/relay（TURN/MASQUE 适配器与认证/配额治理）、完整 enrollment 链/密钥轮换、真实 NAT/公网双运营商验收（N2）、副本组发现的真实多机联调、Python 原型的签名发布/撤销传播。
+仍属实现缺口的项：TURN 双端分配与生产凭证/审计治理、MASQUE/CONNECT-UDP 适配、完整 enrollment 链/密钥轮换、真实 NAT/公网双运营商验收（N2）、副本组发现的真实多机联调、Python 原型的签名发布/撤销传播。
 
 ## 16. Rust 初版客户端发现接入（wrp-world-client / wrp-social-client）
 
@@ -286,6 +289,11 @@ python tools/verify_zero_config_multihost.py local --bin-dir target/debug # dire
   {"relay": "<relay>:9000", "node_id": "bob", "session": "auto", "peer": "alice-tunnel", "quota_bytes": 65536}
   ```
   `session: "auto"` 每次解析生成唯一会话 ID；主机侧 `wrp-zeroconf tunnel-host --id alice-tunnel --relay <relay>:9000 --target <host>:<port>` 以监听模式接受多个会话。
+- `turn`: 标准 TURN (RFC 8656) 适配，位于直连候选之后、`tunnel` 之前：
+  ```json
+  {"server":"turn.example:3478","username":"user","password":"pass","realm":"wrp","peer_address":"<host>:<port>","local_bind":"127.0.0.1:0"}
+  ```
+  `peer_address` 缺省取首个直连候选；客户端本地 UDP 端口经 TURN allocation 转发不透明数据报到该 peer（对端须能被 TURN 服务访问）。内置 TURN 服务：`wrp-zeroconf turn-server --listen 0.0.0.0:3478 --public-ip <公网IP> --realm R --user name=pass`。凭证只在内存中使用且不记录日志。
 
 行为：
 
@@ -307,7 +315,7 @@ wrp-world-client config.json discovery.json < request.json
 
 副本组发现（`world`/`social`/`asset`/`Alpine`/`account` 共用 `open_service_client`）：在客户端配置顶层用 `discovery_file` 指向主目标的 `DISCOVERY.json`，在任一 `replica_group.alternates[]` 上添加可选 `discovery_file` 指向该副本成员的 `DISCOVERY.json`（路径相对客户端配置）。解析结果按该目标固定的 `server_certificate` pin 展开为多个 `ClientTarget`；与 `bind`/`alternate_bind` 地址族不匹配的候选会被跳过，若没有可用候选则拒绝配置。`discovery_file` 必须与 `replica_group` 同时出现（单权威世界/社交客户端继续用命令行第二个参数）。
 
-当前范围：单权威 `wrp-world-client`/`wrp-social-client` 与副本组客户端（含资产/Alpine/账户）均已接入发现；QUIC 数据报经中继已通过 `tunnel` 回退实现（明文 UDP 隧道原型，TLS/QUIC 端到端保持不变；中继只看不透明数据报），但尚无 TURN/MASQUE 标准适配；`wrp_zeroconf.py` 为 §6.1 简化控制面原型，含隧道转发但不含签名发布与撤销传播。
+当前范围：单权威 `wrp-world-client`/`wrp-social-client` 与副本组客户端（含资产/Alpine/账户）均已接入发现；QUIC 数据报经中继已通过 `tunnel` 回退实现（明文 UDP 隧道原型，TLS/QUIC 端到端保持不变；中继只看不透明数据报），；标准 TURN (RFC 8656) 适配已接入（单边分配；MASQUE/CONNECT-UDP 未实现）；`wrp_zeroconf.py` 为 §6.1 简化控制面原型，含隧道转发但不含 TURN、签名发布与撤销传播。
 
 ## 17. 预发布多机互联验证（2026-12-21）
 
@@ -316,7 +324,8 @@ wrp-world-client config.json discovery.json < request.json
 | 路径 | 条件 | 机制 | 证据边界 |
 | --- | --- | --- | --- |
 | 直连发现 | 同一局域网/可达地址，或公网 IPv4/IPv6 | 记录/邀请发现 → 候选校验排序 → QUIC + TLS pin 直连 | 局域网/本机多进程已验证；公网 N2 仍未完成 |
-| 中继隧道 | 双方只需能出站访问一台可达 UDP 的 `serve`（VPS、办公室主机等） | `tunnel-host` 监听 → 客户端 `tunnel` 回退 → 中继双向端口转发不透明 QUIC 数据报 | 本机多进程 + 真实 world host/client 端到端已通过；未在真实跨网/对称 NAT 上实测，无 TURN/MASQUE 适配 |
+| 中继隧道 | 双方只需能出站访问一台可达 UDP 的 `serve`（VPS、办公室主机等） | `tunnel-host` 监听 → 客户端 `tunnel` 回退 → 中继双向端口转发不透明 QUIC 数据报 | 本机多进程 + 真实 world host/client 端到端已通过；未在真实跨网/对称 NAT 上实测 |
+| 标准 TURN | 有一台部署了标准 TURN 服务的可达主机，且对端可被该 TURN 服务访问 | `wrp-zeroconf turn-server`（或外部 TURN）→ 客户端 `turn` 回退（turn crate 分配/权限）→ 不透明 QUIC 数据报 | 本机进程内 TURN 与 CLI TURN 端到端已通过；多机 `turn` 模式已接入脚本；双端 TURN-to-TURN 未实现 |
 
 ### 17.1 在一台机器上先做预检与本地验收
 
@@ -327,7 +336,7 @@ python tools/verify_zero_config_multihost.py local --bin-dir target/debug `
     --output artifacts/zero-config-multihost-local-20261221/verification.json
 ```
 
-`local` 会启动 `wrp-zeroconf serve`、真实 `wrp-world-host`、记录发布节点、`tunnel-host`，再分别以 `rendezvous`（用本机局域网 IPv4 而非回环，验证非回环直连）与 `tunnel`（仅经中继隧道）两种模式运行 `wrp-world-client` 发 `Describe`，输出 `verification.json`（包含二进制 sha256、检查用时、命令输出与诚实边界）。当前本机结果：`passed: true`（`rendezvous` 约 0.14s、`tunnel` 约 1.2s）。
+`local` 会启动 `wrp-zeroconf serve`、`wrp-zeroconf turn-server`、真实 `wrp-world-host`、记录发布节点、`tunnel-host`，再分别以 `rendezvous`（本机局域网 IPv4 非回环直连）、`tunnel`（仅经中继隧道）与 `turn`（仅经标准 TURN allocation）三种模式运行 `wrp-world-client` 发 `Describe`，输出 `verification.json`（包含二进制 sha256、检查用时、命令输出与诚实边界）。当前本机结果：`passed: true`（`rendezvous`、`tunnel`、`turn` 均通过）。
 
 ### 17.2 两台真实机器（局域网直连 + 跨网隧道）
 
@@ -347,7 +356,8 @@ python tools/verify_zero_config_multihost.py local --bin-dir target/debug `
    ```
    - `direct`：离线邀请 + 局域网直连（跨网时预期失败，属正常）；
    - `tunnel`：只配置 `tunnel`，强制经中继隧道连接真实世界宿主；
-   - `auto`：rendezvous 查找 + 隧道回退；
+   - `turn`：只配置 `turn`，经标准 TURN 分配连接真实世界宿主（主机侧可用 `wrp-zeroconf turn-server` 或外部 TURN，并以 `--turn-server` 写入 info）；
+   - `auto`：rendezvous 查找 + 隧道/TURN 回退；
    - 输出 `client-result` JSON，`passed: true` 表示对应路径成功到达并收到 `Description`。
 
 ### 17.3 这轮达到的“预发布”范围与未完成项
@@ -357,7 +367,8 @@ python tools/verify_zero_config_multihost.py local --bin-dir target/debug `
 - 真实 WRP QUIC 世界服务可通过零配置发现直连（含签名记录、信任锚、序列刷新）；
 - 无公网 IP 的双方可经一台可达 `serve` 的中继隧道互通真实 WRP QUIC 流量（`wrp-world-client`/`wrp-world-host` 原样使用，证书 pin 与业务“只发一次”语义不变）；
 - 多客户端/重复会话可连续工作（`session: "auto"` + 隧道监听模式），断线重连不受旧 `attach` 阻塞（隧道客户端临时身份）；
-- 多机验证脚本与 `local`/`host`/`client` 角色命令可在真实第二台机器上直接执行；
+- 多机验证脚本与 `local`/`host`/`client`/`turn-serve` 角色命令可在真实第二台机器上直接执行；
+- 标准 TURN (RFC 8656) 适配：真实 WRP QUIC 客户端经 `turn` crate 的 TURN 服务（进程内与 `turn-server` CLI）连到真实世界宿主；
 - 副本组客户端（含 asset/Alpine/account）支持通过 `discovery_file` 展开发现候选；
 - 签名撤销可由任意端点发起（密钥认证），支持 `--revocation-store` 持久化与 `--propagate-to` 跨服务端传播。
 
@@ -365,6 +376,6 @@ python tools/verify_zero_config_multihost.py local --bin-dir target/debug `
 
 - **真实两台/三台物理机的验收记录**：本机只有单物理机（`local` 模式在局域网地址上以多进程模拟），尚需按 §17.2 在第二台机器上跑一次并归档 `verification.json`；
 - **公网原生 IPv6（N2）**：本机网络没有公网 IPv6 且无法从当前环境获取；多运营者证据缺失；
-- **TURN/MASQUE 标准适配**、中继认证/配额/滥用治理的生产化；
+- **MASQUE/CONNECT-UDP 适配**、TURN 双端分配（TURN-to-TURN 信令）与 TURN 生产凭证/审计/配额治理；
 - 真实 NAT 打洞、对称 NAT、CGNAT 实测；隧道目前是明文 UDP 转发（QUIC 载荷仍端到端加密，但缺少流量混淆、速率控制与持久化撤销）；
 - 完整 enrollment 链/密钥轮换、记录持久化（当前仅撤销阈值持久化）；Python 原型的签名发布与撤销传播。
