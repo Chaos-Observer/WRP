@@ -18,6 +18,7 @@ pub mod pelagos;
 pub mod quic;
 pub mod store;
 pub mod transfers;
+pub mod workshop;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

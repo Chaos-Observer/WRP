@@ -7,6 +7,7 @@ use wrp_core::{IdentityId, OperationId};
 
 pub mod alpine;
 pub mod pelagos;
+pub mod workshop;
 
 pub const PROFILE: &str = "helios-local/1";
 pub const TICK_MS: u64 = 100;

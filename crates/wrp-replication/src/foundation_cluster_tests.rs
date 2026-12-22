@@ -20,6 +20,12 @@ use wrp_protocol::NodeId;
 use wrp_transport_quic::{certificate_id, client_endpoint, server_endpoint};
 
 pub(crate) async fn exercise<A: Application>(requests: Vec<A::Request>) {
+    exercise_batches::<A>(requests.into_iter().map(|request| vec![request]).collect()).await;
+}
+
+pub(crate) async fn exercise_batches<A: Application>(
+    batches: Vec<Vec<A::Request>>,
+) -> Vec<A::Response> {
     timeout(Duration::from_secs(90), async {
         let dir = tempfile::TempDir::new().unwrap();
         let certs: Vec<_> = (0..3)
@@ -135,34 +141,49 @@ pub(crate) async fn exercise<A: Application>(requests: Vec<A::Request>) {
         .unwrap();
         let initial = stores.get_mut(&1).unwrap().build_snapshot().await.unwrap();
         let mut expected = A::State::default();
-        for request in requests {
-            let expected_reply = A::apply(&mut expected, request.clone());
-            // Leadership can change after the discovery check under a loaded
-            // workspace run. Retry only an explicit pre-admission redirect.
-            // A timeout or any other write error remains a test failure, since
-            // it can represent an unknown outcome.
-            let actual = timeout(Duration::from_secs(30), async {
-                loop {
-                    for node in nodes.values().filter(|node| node.is_leader()) {
-                        match node.client_write(request.clone()).await {
-                            Ok(reply) => return reply.data,
-                            Err(openraft::errors::RaftError::APIError(
-                                openraft::errors::ClientWriteError::ForwardToLeader(_),
-                            )) => {}
-                            Err(error) => {
-                                panic!("foundation write failed without redirect: {error}")
+        let mut results = Vec::new();
+        for batch in batches {
+            let writes = batch.into_iter().map(|request| {
+                let nodes = &nodes;
+                async move {
+                    // Leadership can change after the discovery check under a loaded
+                    // workspace run. Retry only an explicit pre-admission redirect.
+                    // A timeout or any other write error remains a test failure, since
+                    // it can represent an unknown outcome.
+                    let reply = timeout(Duration::from_secs(30), async {
+                        loop {
+                            for node in nodes.values().filter(|node| node.is_leader()) {
+                                match node.client_write(request.clone()).await {
+                                    Ok(reply) => return reply,
+                                    Err(openraft::errors::RaftError::APIError(
+                                        openraft::errors::ClientWriteError::ForwardToLeader(_),
+                                    )) => {}
+                                    Err(error) => {
+                                        panic!("foundation write failed without redirect: {error}")
+                                    }
+                                }
                             }
+                            sleep(Duration::from_millis(50)).await;
                         }
-                    }
-                    sleep(Duration::from_millis(50)).await;
+                    })
+                    .await
+                    .expect("foundation write admission deadline");
+                    (reply.log_id.index, request, reply.data)
                 }
-            })
-            .await
-            .expect("foundation write admission deadline");
-            assert_eq!(
-                serde_json::to_vec(&actual).unwrap(),
-                serde_json::to_vec(&expected_reply).unwrap()
-            );
+            });
+            // Futures in each batch are polled concurrently. Validate effects
+            // against the committed log order, independent of completion order.
+            let mut committed = futures_util::future::join_all(writes).await;
+            committed.sort_by_key(|(index, _, _)| *index);
+            assert!(committed.windows(2).all(|pair| pair[0].0 < pair[1].0));
+            for (_, request, actual) in committed {
+                let expected_reply = A::apply(&mut expected, request);
+                assert_eq!(
+                    serde_json::to_vec(&actual).unwrap(),
+                    serde_json::to_vec(&expected_reply).unwrap()
+                );
+                results.push(actual);
+            }
         }
         timeout(Duration::from_secs(15), async {
             loop {
@@ -223,9 +244,10 @@ pub(crate) async fn exercise<A: Application>(requests: Vec<A::Request>) {
                 ApplicationStore::<A>::open(dir.path().join(format!("node-{id}.db"))).unwrap();
             assert_eq!(store.local_state().await.unwrap(), expected);
         }
+        results
     })
     .await
-    .expect("foundation application cluster deadline");
+    .expect("foundation application cluster deadline")
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -1,0 +1,35 @@
+{
+  "scope": "Windows x64, one physical host, local IPv6 QUIC voters, separate SQLite files. No public admission, separate operators or live model.",
+  "application": "wrp-workshop-application/1",
+  "toolchain": "rustc 1.89.0 (29483883e 2025-08-04)",
+  "workspace_passed": 287,
+  "workshop_tests": [
+    "reject_wrong_profile_truncation_duplicate_and_rejected_entries",
+    "replay_restores_budget_refusals_rights_and_event_cursor",
+    "concurrent_writers_share_the_last_authorized_use",
+    "workshop_quic_replicas_converge_and_restore_actual_snapshot",
+    "bad_genesis_is_atomic_and_cannot_reset_a_workshop",
+    "competing_accounts_share_stock_and_not_keys",
+    "competing_agents_have_one_grant_even_with_distinct_keys_and_materials",
+    "wrong_domain_actor_epoch_and_expiry_never_install",
+    "revocation_fences_existing_grant_and_same_key_device_reenrollment",
+    "grant_revocation_and_craft_have_one_order",
+    "exhausted_history_preserves_all_revocations_and_replay"
+  ],
+  "input_sha256_lf": {
+    "Cargo.lock": "e56b83b4045fc3b5409e1b8491644e530d915a427506a3bb5de0c6a3ae8435d8",
+    "crates/wrp-world/src/workshop.rs": "74f8de2bca828b053b5283fc7726d46f157744ae1ff76eaeeaac0df5c88c4d24",
+    "crates/wrp-world/src/workshop/tests.rs": "8f62815598f3046551968d2e0847fb5251112999cb30368aec855e1b48d647e1",
+    "crates/wrp-replication/examples/workshop.rs": "9ac5f1ffad24f2e987f80cbd77641846d9d52ab2a2dc903e1b94c072cf304141",
+    "crates/wrp-replication/src/foundation_cluster_tests.rs": "d2b66426a4d6006fca659ebd6abbc3704d3d7bed881ecb988b9b5e687075de8c",
+    "crates/wrp-replication/src/workshop.rs": "5e39c865e453e8eb73be1f784427b90f1f3c40d0aa360fd2da7b87b1aed23aa8",
+    "crates/wrp-replication/src/workshop/tests.rs": "f4f8297a404f5a7b3c1fbc152eca3e63ce73734981473737d4a2a16307d6a1a1"
+  },
+  "commands": [
+    "cargo +1.89.0 fmt --all -- --check",
+    "cargo +1.89.0 clippy --locked --workspace --all-targets -- -D warnings",
+    "cargo +1.89.0 test --locked --workspace",
+    "cargo +1.89.0 run --locked -p wrp-replication --example workshop"
+  ],
+  "passed": true
+}
