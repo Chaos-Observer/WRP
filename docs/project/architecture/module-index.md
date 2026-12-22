@@ -1,0 +1,366 @@
+# WRP 模块、代码与验收索引
+
+从 [模块设计](modules.md) 进入。此页由 `python tools/verify_module_map.py --write` 生成。
+调整职责时先修改[模块清单](../../../specs/architecture/module-map-v1.json)，再重建本页。
+
+“仅设计”缺独立实现。“分散实现”有相关代码，尚无统一能力。“局部验证”限于已有局部测试。“部分三机”只对应下方列出的历史检查，不能当作整个模块、所有源码或独立运营者通过验收。
+
+R 编号和发布编号各选一个推进负责人，方便排查无人负责和重复记账。原 [v1.2 组件及接口](../../../specs/architecture/v1.2.json) 与[发布计划](../../../specs/release/v1-design-plan.json) 保留原定义。横向模块可以参与其他模块的验收。
+
+## 现有 Rust 工作区
+
+从各 Cargo.toml 读取无条件的本地运行依赖。Link 在独立工作区。
+
+| 包 | 直接依赖 |
+|---|---|
+| [wrp-core](../../../crates/wrp-core/Cargo.toml) | 无 |
+| [wrp-store](../../../crates/wrp-store/Cargo.toml) | wrp-core |
+| [wrp-social](../../../crates/wrp-social/Cargo.toml) | wrp-core |
+| [wrp-social-store](../../../crates/wrp-social-store/Cargo.toml) | wrp-core, wrp-social |
+| [wrp-protocol](../../../crates/wrp-protocol/Cargo.toml) | wrp-core |
+| [wrp-world](../../../crates/wrp-world/Cargo.toml) | wrp-core |
+| [wrp-world-store](../../../crates/wrp-world-store/Cargo.toml) | wrp-core, wrp-world |
+| [wrp-transport-quic](../../../crates/wrp-transport-quic/Cargo.toml) | wrp-protocol |
+| [wrp-node](../../../crates/wrp-node/Cargo.toml) | wrp-core, wrp-protocol, wrp-replication, wrp-social, wrp-social-store, wrp-transport-quic, wrp-world, wrp-world-store |
+| [wrp-replication](../../../crates/wrp-replication/Cargo.toml) | wrp-core, wrp-protocol, wrp-social, wrp-transport-quic, wrp-world |
+| [wrp-link](../../../experiments/wrp-link/Cargo.toml) | wrp-core, wrp-world |
+
+## 建议的责任分工
+
+依赖列表示需要理解的逻辑契约，不规定进程、数据库或网络调用。
+
+| 提议 | 推荐名称 | 证据范围 | 所需契约 | 关联组件及接口 | 牵头事项 |
+|---|---|---|---|---|---|
+| 补充 | [WRP-Protocol](#wrp-protocol) | 局部验证 | 无 | C01 C16 I01 I04 | R01 R02 WIRE-001 |
+| WRP-Security | [WRP-Security](#wrp-security) | 部分三机 | Protocol | C01 C03 C15 I01 I03 I15 | SEC-001 |
+| WRP-IO | [WRP-IO](#wrp-io) | 分散实现 | Protocol | C01 C06 C10 I04 I05 I12 | TWIN-001 |
+| WRP-Link/WRP-Connection | [WRP-Connection](#wrp-connection) | 部分三机 | Protocol, IO, Security | C06 C15 I01 I04 I15 | R04 R05 NET-001 NET-002 NET-003 |
+| WRP-ID | [WRP-Identity](#wrp-identity) | 局部验证 | Protocol, Security | C02 I02 I14 | R06 R07 AUTH-001 |
+| WRP-Domain | [WRP-Domain](#wrp-domain) | 部分三机 | Protocol, Security | C01 C04 C16 I01 I16 | R03 SYS-001 |
+| WRP-State | [WRP-State](#wrp-state) | 部分三机 | Protocol, Domain | C04 C05 I04 I06 | R10 WRITE-001 |
+| 补充 | [WRP-Authorization](#wrp-authorization) | 局部验证 | Identity, State | C02 C03 C04 I02 I03 I04 | R08 R09 AUTH-002 |
+| WRP-Event | [WRP-Event](#wrp-event) | 分散实现 | Protocol, State | C04 C05 C13 I04 I05 I06 | R11 |
+| WRP-Store | [WRP-Store](#wrp-store) | 部分三机 | Protocol, IO | C05 C15 I05 I06 I15 | R14 R15 STORE-001 |
+| 补充 | [WRP-Replication](#wrp-replication) | 部分三机 | Connection, Domain, State, Store | C01 C04 C05 C06 I04 I06 I16 | R12 R13 WRITE-002 |
+| WRP-Runtime | [WRP-Runtime](#wrp-runtime) | 部分三机 | Authorization, Event, Replication | C03 C04 C05 C15 I03 I04 I05 I06 I15 | 协作验收 |
+| 补充 | [WRP-Content](#wrp-content) | 局部验证 | Protocol, Store, Authorization, Connection | C07 C10 I07 I11 | R16 R24 CONTENT-001 |
+| WRP-Calc | [WRP-Compute](#wrp-compute) | 部分三机 | Authorization, Content, Event | C03 C07 C10 I03 I07 I12 | R27 |
+| WRP-Asset | [WRP-Asset](#wrp-asset) | 部分三机 | State, Authorization | C08 C04 I08 I09 | R19 R20 ASSET-001 TRANSFER-001 |
+| WRP-Things | [WRP-Things](#wrp-things) | 局部验证 | State | C08 C11 I08 I13 | R18 |
+| WRP-Interact | [WRP-Interaction](#wrp-interaction) | 部分三机 | Authorization, State, Event, Things | C03 C08 C11 I03 I04 I08 I13 | R29 |
+| WRP-Society | [WRP-Social](#wrp-social) | 部分三机 | Identity, Authorization, Event | C09 I03 I10 I14 | R21 SOCIAL-001 |
+| WRP-IM | [WRP-IM](#wrp-im) | 部分三机 | Social, Security, Event | C09 C02 I02 I05 I10 I14 | R22 R23 IM-001 |
+| WRP-Agent | [WRP-Agent](#wrp-agent) | 局部验证 | Authorization, Event | C03 C10 I03 I12 | R25 R26 AI-001 |
+| WRP-Arbitrament | [WRP-Arbitration](#wrp-arbitration) | 仅设计 | Domain, Authorization, Event | C03 C04 C16 I03 I04 I09 | 协作验收 |
+| WRP-World | [WRP-World](#wrp-world) | 部分三机 | State, Interaction, Content | C11 I11 I13 I15 | R28 R30 R31 WORLD-001 WORLD-002 |
+| 补充 | [WRP-Vault](#wrp-vault) | 分散实现 | Identity, Authorization, Asset, Content | C02 C08 C12 I07 I08 I14 | R17 ASSET-002 |
+| 补充 | [WRP-SDK](#wrp-sdk) | 局部验证 | Protocol, Connection, Identity | C13 C14 I01 I04 I05 I10 I13 I14 | R33 R34 R40 WORLD-003 |
+| 补充 | [WRP-Ops](#wrp-ops) | 局部验证 | IO, Event | C05 C15 C16 I14 I15 I16 | R37 R38 OPS-001 REL-001 |
+| 补充 | [WRP-Evolution](#wrp-evolution) | 分散实现 | Protocol, Domain, Store | C01 C16 I01 I06 I16 | R35 R36 R39 EVOL-001 |
+| WRP-Examples | [WRP-Examples](#wrp-examples) | 部分三机 | Runtime, SDK | C09 C10 C11 C13 C14 I08 I10 I12 I13 I14 | R32 |
+
+## 基础
+
+### WRP-Protocol
+
+定义版本、消息、必需能力、规范字节与错误。未知必需能力在写入前拒绝。
+
+**当前边界**　帧、签名发现记录与内容清单各有实现，覆盖范围随记录族变化。
+
+**下一项验收**　独立 Rust 与非 Rust 编解码器互验所有首发记录族，拒绝未知必要扩展和超限输入。
+
+[`crates/wrp-protocol/src/lib.rs`](../../../crates/wrp-protocol/src/lib.rs) · [`crates/wrp-protocol/src/content.rs`](../../../crates/wrp-protocol/src/content.rs)
+
+### WRP-Security
+
+执行密钥用途隔离、对端校验和资源限制。传输认证不授予业务权限。
+
+**当前边界**　三机互信组用双向 TLS 与固定证书绑定。仅覆盖既定信任起点。
+
+**下一项验收**　轮换和撤销成员凭据，旧会话不能继续写入。模拟信任根更换，其他域不越权。
+
+[`crates/wrp-transport-quic/src/lib.rs`](../../../crates/wrp-transport-quic/src/lib.rs) · [`crates/wrp-protocol/src/lib.rs`](../../../crates/wrp-protocol/src/lib.rs)
+
+对应三机记录　[`world/authenticated-description-1`](../../../docs/project/replica-physical-20261222.json) · [`social/checked-social-description-1`](../../../docs/project/replica-physical-20261222.json)
+
+### WRP-IO
+
+流、数据报、文件和设备适配器处理限额、背压、超时和取消。确定性规则不访问外部设备。
+
+**当前边界**　传输与伴随客户端各有限制，尚无统一外部执行回执适配器。
+
+**下一项验收**　虚拟设备收件后断连，保持履约未知，原键查询恢复。慢传输不能阻塞撤权。
+
+[`crates/wrp-transport-quic/src/lib.rs`](../../../crates/wrp-transport-quic/src/lib.rs) · [`crates/wrp-node/src/companion.rs`](../../../crates/wrp-node/src/companion.rs)
+
+### WRP-Connection
+
+发现候选端点，认证、选路、迁移与重连。Link 是使用接口的客户端。
+
+**当前边界**　Link 有三机自动与强制公共中继记录。固定成员 QUIC 服务另有独立选路实现。
+
+**下一项验收**　跨运营商及 UDP 受限网络中切换直连和独立中继，主体、权限和原操作键保持一致。
+
+[`crates/wrp-node/src/discovery.rs`](../../../crates/wrp-node/src/discovery.rs) · [`crates/wrp-node/src/turn_relay.rs`](../../../crates/wrp-node/src/turn_relay.rs) · [`experiments/wrp-link/src/transport.rs`](../../../experiments/wrp-link/src/transport.rs)
+
+对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`link/relay-only`](../../../experiments/wrp-link/three-host-alpha2.json) · [`world/ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route`](../../../docs/project/replica-physical-20261222.json)
+
+### WRP-Identity
+
+稳定账户、设备、控制代次、恢复与可选别名。公钥与业务账户分开。
+
+**当前边界**　账户区已在 Pelagos 验证设备登记、撤销和恢复。Link 仍用临时端点。
+
+**下一项验收**　同一账户换设备、换世界后保留授权范围。撤销、恢复和同键重登均隔离旧请求。
+
+[`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-node/src/account_region.rs`](../../../crates/wrp-node/src/account_region.rs)
+
+## 决定与恢复
+
+### WRP-Domain
+
+声明规则、成员、配置代次与故障模型。每个严格约束确定一个决定域。
+
+**当前边界**　四类服务实测各自固定成员和一致的授权策略。
+
+**下一项验收**　移除门户并切换域配置，拒绝过时成员和不同故障模型的证明混用。
+
+[`crates/wrp-node/src/config.rs`](../../../crates/wrp-node/src/config.rs) · [`crates/wrp-replication/src/quic.rs`](../../../crates/wrp-replication/src/quic.rs)
+
+对应三机记录　[`world/physical-voters-share-static-authorization-policy`](../../../docs/project/replica-physical-20261222.json) · [`social/physical-voters-share-static-authorization-policy`](../../../docs/project/replica-physical-20261222.json) · [`asset/physical-voters-share-static-authorization-policy`](../../../docs/project/replica-physical-20261222.json) · [`alpine/physical-voters-share-static-authorization-policy`](../../../docs/project/replica-physical-20261222.json)
+
+### WRP-State
+
+同序输入产生确定性结果，按版本和共享约束复核。预测值不可结算。
+
+**当前边界**　世界和资产在争用时仅有一名获胜者，已确认操作可按原键恢复。
+
+**下一项验收**　重复、乱序、过期和同键异参经过快照、切主后仍有唯一可解释的结果。
+
+[`crates/wrp-replication/src/application.rs`](../../../crates/wrp-replication/src/application.rs) · [`crates/wrp-world/src/lib.rs`](../../../crates/wrp-world/src/lib.rs)
+
+对应三机记录　[`world/concurrent-actors-have-one-replicated-scarce-resource-winner`](../../../docs/project/replica-physical-20261222.json) · [`asset/concurrent-transfer-single-winner`](../../../docs/project/replica-physical-20261222.json)
+
+### WRP-Authorization
+
+有序核验用途、域、设备代次、共享预算与撤销。预检查不消费额度。
+
+**当前边界**　账户区同序撤权、单域工坊共享次数各有回环验证。通用代理仍按任务保存额度。
+
+**下一项验收**　两个代理争最后一份额度，撤销与提交两种顺序均验证。重启不能补回已花额度。
+
+[`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-core/src/agent.rs`](../../../crates/wrp-core/src/agent.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs)
+
+### WRP-Event
+
+区分意图、观测、决定和履约。已提交事件可按游标重读，消费者按事件键去重。
+
+**当前边界**　已有应用历史、邮箱游标和工坊事件补读，缺统一持久收件、待发箱和跨服务消费位点。
+
+**下一项验收**　原子提交后通知前退出，重启后补投。重复通知只产生一次消费，撤权后不继续泄露内容。
+
+[`crates/wrp-social/src/checkpoint.rs`](../../../crates/wrp-social/src/checkpoint.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs)
+
+### WRP-Store
+
+持久化日志、投票、快照、去重与待发记录，保证恢复前缀连续。
+
+**当前边界**　三机各自数据库在进程重启后保留状态。长期归档与断电恢复未验收。
+
+**下一项验收**　磁盘满、旧快照回灌、损坏、冷恢复和断电分开测试，未决事务与去重键不丢失。
+
+[`crates/wrp-replication/src/store.rs`](../../../crates/wrp-replication/src/store.rs) · [`crates/wrp-store/src/lib.rs`](../../../crates/wrp-store/src/lib.rs) · [`crates/wrp-world-store/src/lib.rs`](../../../crates/wrp-world-store/src/lib.rs) · [`crates/wrp-social-store/src/lib.rs`](../../../crates/wrp-social-store/src/lib.rs)
+
+对应三机记录　[`world/all-physical-hosts-restart-retained-databases`](../../../docs/project/replica-physical-20261222.json) · [`asset/all-balances-retained-after-full-restart`](../../../docs/project/replica-physical-20261222.json)
+
+### WRP-Replication
+
+按故障模型选举、排序、复制、读屏障和成员切换。每个成员最多一票。
+
+**当前边界**　固定互信 OpenRaft 三副本已验证多数派接管、少数派拒绝和重启。
+
+**下一项验收**　新旧配置联合确认、退役成员回归和快照追赶。未经独立验收不可承诺拜占庭容错。
+
+[`crates/wrp-replication/src/quic.rs`](../../../crates/wrp-replication/src/quic.rs) · [`crates/wrp-replication/src/store.rs`](../../../crates/wrp-replication/src/store.rs)
+
+对应三机记录　[`world/majority-continues-with-second-actor`](../../../docs/project/replica-physical-20261222.json) · [`world/minority-read-refused`](../../../docs/project/replica-physical-20261222.json)
+
+### WRP-Runtime
+
+组合服务，管理启动、资源、隔离、提交与停止。插件仅获得已授权的接口。
+
+**当前边界**　已有应用适配器与多类独立节点进程，三机验证四个服务。统一监督器未完成。
+
+**下一项验收**　恢复未完成前拒绝写入，关闭前停止新任务，受控重启后原键可查，停掉门户仍可运行。
+
+[`crates/wrp-node/src/lib.rs`](../../../crates/wrp-node/src/lib.rs) · [`crates/wrp-node/src/replicated_world.rs`](../../../crates/wrp-node/src/replicated_world.rs) · [`crates/wrp-replication/src/application.rs`](../../../crates/wrp-replication/src/application.rs)
+
+对应三机记录　[`world/physical-quorum-write`](../../../docs/project/replica-physical-20261222.json) · [`asset/issuer-quorum-confirmed`](../../../docs/project/replica-physical-20261222.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`social/direct-accepted`](../../../docs/project/replica-physical-20261222.json)
+
+## 资源与计算
+
+### WRP-Content
+
+内容寻址、版本、依赖、许可和发布。持有字节不代表持有权利。
+
+**当前边界**　清单、文件摘要和路径预算有跨语言向量，尚无完整的发布者与持久保管链。
+
+**下一项验收**　检查发布者来源、同意和许可。节点离线后从获准副本恢复，缺失与篡改有不同结果。
+
+[`crates/wrp-protocol/src/content.rs`](../../../crates/wrp-protocol/src/content.rs) · [`specs/content/manifest-v1-vectors.json`](../../../specs/content/manifest-v1-vectors.json)
+
+### WRP-Compute
+
+对有预算的任务做选择、调度、验证、取消和计量。计算结果先作为候选。
+
+**当前边界**　两台 Worker 重复计算同一个固定任务，发起端验证并从第二台恢复，单份上限 16 KiB。
+
+**下一项验收**　分片任务可重派，验证错误结果，重复完成只结算一次。区分冗余校验、持久副本与并行加速。
+
+[`experiments/wrp-link/src/survey.rs`](../../../experiments/wrp-link/src/survey.rs) · [`crates/wrp-world/src/pelagos.rs`](../../../crates/wrp-world/src/pelagos.rs)
+
+对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`link/relay-only`](../../../experiments/wrp-link/three-host-alpha2.json)
+
+### WRP-Asset
+
+余额、所有权、预留、释放和跨域交接。跨域以源域唯一终局为准。
+
+**当前边界**　单域余额并发转账和预留经三机验证，跨域协调器仍未原子绑定真实库存。
+
+**下一项验收**　目标已准备而源失联时不重复花费、不单方面退款，恢复后能查唯一终局。
+
+[`crates/wrp-core/src/lib.rs`](../../../crates/wrp-core/src/lib.rs) · [`crates/wrp-core/src/transfer.rs`](../../../crates/wrp-core/src/transfer.rs) · [`crates/wrp-replication/src/assets.rs`](../../../crates/wrp-replication/src/assets.rs) · [`crates/wrp-protocol/src/transfer_proof.rs`](../../../crates/wrp-protocol/src/transfer_proof.rs)
+
+对应三机记录　[`asset/concurrent-transfer-single-winner`](../../../docs/project/replica-physical-20261222.json) · [`asset/supply-conserved-after-contention`](../../../docs/project/replica-physical-20261222.json) · [`asset/reservation-key-retained`](../../../docs/project/replica-physical-20261222.json)
+
+### WRP-Things
+
+物件实例、位置、容器、耐久、装备和材料。物体可以没有可交易权利。
+
+**当前边界**　唯一实例、嵌套容量、装备槽与墓碑已有实现，位置和控制权仍有耦合。
+
+**下一项验收**　借出、存入容器及世界放置不改变所有权。争同一空槽、同一原料或父容器容量时守恒。
+
+[`crates/wrp-core/src/asset_instance.rs`](../../../crates/wrp-core/src/asset_instance.rs) · [`crates/wrp-replication/src/instances.rs`](../../../crates/wrp-replication/src/instances.rs)
+
+## 应用
+
+### WRP-Interaction
+
+把输入编译为有前提的动作，在决定位置复核距离、容量、资源和权限。
+
+**当前边界**　采集和协作校准有三机试验。工坊单域制作只经本机回环验证，未接通用跨域事务。
+
+**下一项验收**　玩家与代理竞争最后一份材料，扣料、占用、产物、预算和事件要么一起提交，要么都不发生。
+
+[`crates/wrp-world/src/lib.rs`](../../../crates/wrp-world/src/lib.rs) · [`crates/wrp-replication/src/alpine.rs`](../../../crates/wrp-replication/src/alpine.rs) · [`crates/wrp-replication/src/workshop.rs`](../../../crates/wrp-replication/src/workshop.rs)
+
+对应三机记录　[`world/conserved-resource`](../../../docs/project/replica-physical-20261222.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json)
+
+### WRP-Social
+
+关系、同意、社区、成员、角色和屏蔽。成员资格决定投递许可。
+
+**当前边界**　邀请、成员撤销和屏蔽已验证切主与重启。跨域社群管理待实现。
+
+**下一项验收**　迁移托管者时不扩大可见性，退出成员不得接收随后发布的受限内容。
+
+[`crates/wrp-social/src/lib.rs`](../../../crates/wrp-social/src/lib.rs) · [`crates/wrp-node/src/replicated_social.rs`](../../../crates/wrp-node/src/replicated_social.rs)
+
+对应三机记录　[`social/retained-room-revocation`](../../../docs/project/replica-physical-20261222.json) · [`social/retained-blocked-mailbox`](../../../docs/project/replica-physical-20261222.json)
+
+### WRP-IM
+
+私信、群组密钥、离线投递和设备游标。投递、到达与已读分开。
+
+**当前边界**　三机验证的是合成信封、去重和邮箱权限。生产级端到端加密未实现。
+
+**下一项验收**　采用成熟 MLS 实现做跨客户端互操作，离线移除设备不得获新密钥，补投不重复。
+
+[`crates/wrp-social/src/lib.rs`](../../../crates/wrp-social/src/lib.rs) · [`crates/wrp-node/src/social_service.rs`](../../../crates/wrp-node/src/social_service.rs) · [`crates/wrp-social-store/src/lib.rs`](../../../crates/wrp-social-store/src/lib.rs)
+
+对应三机记录　[`social/one-direct-message`](../../../docs/project/replica-physical-20261222.json) · [`social/minority-mailbox-unavailable`](../../../docs/project/replica-physical-20261222.json)
+
+### WRP-Agent
+
+受托主体对目标域提出意图，记录调用序号、预算、结果和撤销。模型不直接写权威状态。
+
+**当前边界**　有任务生命周期与未知结果恢复。工坊单独验证双代理竞争共享次数，尚无通用工具沙箱和常驻执行器。
+
+**下一项验收**　父授权撤销阻断后续子任务，未知外部效果仅凭原回执解决，高风险动作绑定明确批准。
+
+[`crates/wrp-core/src/agent.rs`](../../../crates/wrp-core/src/agent.rs) · [`crates/wrp-replication/src/agent.rs`](../../../crates/wrp-replication/src/agent.rs) · [`crates/wrp-replication/src/workshop/tests.rs`](../../../crates/wrp-replication/src/workshop/tests.rs)
+
+### WRP-Arbitration
+
+仅处理规则无法自动决定的争议。按域授权受理证据、回避、申诉与补偿。
+
+**当前边界**　尚无独立案件服务。现有规则拒绝、Raft 排序及跨域终局不是争议裁决。
+
+**下一项验收**　允许争议的域显式声明裁决范围。重复裁决不重复赔付，越域裁决无效，保留原决定。
+
+### WRP-World
+
+时空、逻辑帧、区域归属、兴趣管理和程序化生成。呈现层可替换。
+
+**当前边界**　Helios、Alpine 有三机运行结果，Pelagos 有种子重放。连续行星、跨区迁移和容量上限未验收。
+
+**下一项验收**　两区边界同一实体仅一方能决定，跨区失联可恢复。热点人数按设备与确认延迟实测。
+
+[`crates/wrp-world/src/lib.rs`](../../../crates/wrp-world/src/lib.rs) · [`crates/wrp-world/src/alpine.rs`](../../../crates/wrp-world/src/alpine.rs) · [`crates/wrp-world/src/pelagos.rs`](../../../crates/wrp-world/src/pelagos.rs)
+
+对应三机记录　[`world/physical-quorum-write`](../../../docs/project/replica-physical-20261222.json) · [`alpine/survey-retained-after-full-restart`](../../../docs/project/replica-physical-20261222.json)
+
+### WRP-Vault
+
+个人资产库按许可聚合域签发的权利与来源，可导出与重建。索引不能直接批准消费。
+
+**当前边界**　仅有单域余额与对象等基础接口，尚无跨域个人资产索引。
+
+**下一项验收**　同一人换世界仍能重建索引，失效证明标过期，重复引用不叠加可花余额。
+
+[`crates/wrp-node/src/asset_service.rs`](../../../crates/wrp-node/src/asset_service.rs)
+
+## 接入与演进
+
+### WRP-SDK
+
+封装协商、原键持久化、查询、订阅和离线恢复。门户只依赖公开接口。
+
+**当前边界**　有原生客户端与 Web 伴随适配器，尚无统一稳定的第三方 SDK。
+
+**下一项验收**　门户停机后独立客户端继续查询、写入和导出，低带宽及无图形模式得到相同业务结果。
+
+[`crates/wrp-node/src/world_client.rs`](../../../crates/wrp-node/src/world_client.rs) · [`crates/wrp-node/src/account_client.rs`](../../../crates/wrp-node/src/account_client.rs) · [`crates/wrp-node/src/social_client.rs`](../../../crates/wrp-node/src/social_client.rs)
+
+### WRP-Ops
+
+健康、资源、隐私诊断、演练与供应链记录。观测不授予节点管理权。
+
+**当前边界**　有显式本机诊断和独立的三机验证工具，未形成全服务健康与签名发行链。
+
+**下一项验收**　区分监听就绪、能取得多数派、能安全写入。低磁盘时停写并恢复，发行物可复核。
+
+[`experiments/wrp-link/src/diagnostics.rs`](../../../experiments/wrp-link/src/diagnostics.rs) · [`tools/verify_rust_replica_multihost.py`](../../../tools/verify_rust_replica_multihost.py)
+
+### WRP-Evolution
+
+管理协议、规则、存储与体验版本，分阶段升级、停用和迁移。
+
+**当前边界**　有版本及应用检查点标识，缺完整的影子重放和滚动迁移机制。
+
+**下一项验收**　新旧版本对照重放，遇到未知必需能力停写，升级中断不能丢失撤权和已确认操作。
+
+[`crates/wrp-protocol/src/lib.rs`](../../../crates/wrp-protocol/src/lib.rs) · [`crates/wrp-replication/src/application.rs`](../../../crates/wrp-replication/src/application.rs)
+
+### WRP-Examples
+
+用独立客户端验证接口组合，暴露差异和失败。示例不定义全局协议。
+
+**当前边界**　三类代表世界各有局部验证。工坊提供可独立运行的离线 Rust 示例，尚缺虚拟设备端到端验收。
+
+**下一项验收**　验证跨客户端共同创作、协作工坊及虚拟设备孪生。门户断开、丢回执、撤权和重启后可逐项对账。
+
+[`experiments/wrp-link/src/main.rs`](../../../experiments/wrp-link/src/main.rs) · [`crates/wrp-node/src/bin/wrp-pelagos.rs`](../../../crates/wrp-node/src/bin/wrp-pelagos.rs) · [`crates/wrp-replication/examples/workshop.rs`](../../../crates/wrp-replication/examples/workshop.rs)
+
+对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`alpine/cooperative-upload`](../../../docs/project/replica-physical-20261222.json) · [`world/retained-original-key-replay`](../../../docs/project/replica-physical-20261222.json)

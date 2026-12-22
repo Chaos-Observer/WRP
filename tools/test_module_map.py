@@ -1,0 +1,59 @@
+"""Regression checks for the offline architecture review."""
+from copy import deepcopy
+from unittest import TestCase, main
+
+import verify_module_map as review
+
+
+class ModuleMap(TestCase):
+    def setUp(self):
+        self.data = review.load(review.MAP)
+        self.rows = {r['id']: r for r in self.data['components']}
+
+    def test_current_index_is_reproducible_and_validation_read_only(self):
+        original = deepcopy(self.data)
+        graph = review.validate(self.data)
+        self.assertEqual(review.render(self.data, graph), review.local_file(review.INDEX).read_text(encoding='utf8'))
+        self.assertEqual(self.data, original)
+
+    def test_unassigned_or_duplicate_work(self):
+        for field in ('architecture', 'release'):
+            for extra in (True, False):
+                invalid = deepcopy(self.data)
+                source = next(r for r in invalid['components'] if r[field])
+                if extra:
+                    other = next(r for r in invalid['components'] if not r[field])
+                    other[field].append(source[field][0])
+                else:
+                    source[field].pop()
+                with self.subTest(field=field, extra=extra), self.assertRaises(ValueError):
+                    review.validate(invalid)
+
+    def test_cycles_unknown_contracts_and_unmapped_proposals(self):
+        for field, value in [('requires', ['Runtime']), ('requires', ['Undeclared']),
+                             ('components', ['C99']), ('interfaces', ['I00']), ('proposal', 'WRP-Link')]:
+            invalid = deepcopy(self.data)
+            next(r for r in invalid['components'] if r['id'] == 'Protocol')[field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                review.validate(invalid)
+
+    def test_scope_cannot_be_promoted_by_status_or_by_inventing_a_check(self):
+        self.rows['Agent']['status'] = 'physical'
+        for refs in ([], ['world/not-a-real-test']):
+            self.rows['Agent']['physical'] = refs
+            with self.assertRaises(ValueError):
+                review.validate(self.data)
+
+    def test_missing_files_and_nonlocal_paths_fail(self):
+        for name in ('missing.rs', '../outside', '/absolute', 'C:/elsewhere', 'x\\y', './README.md'):
+            self.rows['Store']['code'] = [name]
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                review.validate(self.data)
+
+    def test_duplicate_json_fields_fail(self):
+        with self.assertRaises(ValueError):
+            review.unique_object([('id', 'A'), ('id', 'B')])
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,210 @@
+"""Check the module review against both design catalogs and the actual Cargo workspace.
+
+Offline structural checks only. A named historical trial is not acceptance of an
+entire module or of the current working tree. Python 3.11+ standard library.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from graphlib import TopologicalSorter, CycleError
+import json
+from pathlib import Path, PurePosixPath, PureWindowsPath
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+MAP = "specs/architecture/module-map-v1.json"
+INDEX = "docs/project/architecture/module-index.md"
+PLAN = "specs/architecture/v1.2.json"
+RELEASE = "specs/release/v1-design-plan.json"
+REPLICAS = "docs/project/replica-physical-20261222.json"
+LINK = "experiments/wrp-link/three-host-alpha2.json"
+LAYERS = ("基础", "决定与恢复", "资源与计算", "应用", "接入与演进")
+ORIGINAL = {
+    "Connection": "Link/WRP-Connection", "Identity": "ID", "Compute": "Calc",
+    "Social": "Society", "Interaction": "Interact", "Arbitration": "Arbitrament",
+    **{x: x for x in "Security IO Store IM Event State Asset Things Domain Agent World Runtime Examples".split()},
+}
+SUPPORT = "Protocol Authorization Replication Content Vault SDK Ops Evolution".split()
+STATUS = {"design": "仅设计", "fragment": "分散实现", "local": "局部验证", "physical": "部分三机"}
+LISTS = ("requires", "components", "interfaces", "architecture", "release", "code", "physical")
+
+
+def unique_object(items):
+    result = {}
+    for k, value in items:
+        if k in result:
+            raise ValueError(f"duplicate JSON key {k}")
+        result[k] = value
+    return result
+
+
+def load(rel):
+    return json.loads((ROOT / rel).read_text(encoding="utf8"), object_pairs_hook=unique_object)
+
+
+def require(test, message):
+    if not test:
+        raise ValueError(message)
+
+
+def local_file(rel):
+    p = PurePosixPath(rel)
+    require(rel == p.as_posix() and "\\" not in rel and not p.is_absolute()
+            and not PureWindowsPath(rel).drive and ".." not in p.parts, f"invalid repository path {rel}")
+    target = (ROOT / rel).resolve()
+    require(target.is_relative_to(ROOT) and target.is_file(), f"missing repository file {rel}")
+    return target
+
+
+def one_each(ids, expected, group):
+    actual = Counter(ids)
+    require(actual == Counter(list(expected)), f"{group} must be covered exactly once")
+
+
+def acyclic(graph, label):
+    for name, needs in graph.items():
+        require(set(needs) <= graph.keys(), f"{label}: {name} has unknown dependencies")
+    try:
+        TopologicalSorter(graph).prepare()
+    except CycleError as e:
+        raise ValueError(f"{label} cycle {e.args[-1]}") from None
+
+
+def cargo_graph():
+    """Production path dependencies only. Separate workspace for the Link client."""
+    members = tomllib.loads(local_file("Cargo.toml").read_text(encoding="utf8"))["workspace"]["members"]
+    graph = {}
+    for directory in [*members, "experiments/wrp-link"]:
+        path = local_file(directory + "/Cargo.toml")
+        doc = tomllib.loads(path.read_text(encoding="utf8"))
+        name = doc["package"]["name"]
+        require(name not in graph, f"duplicate crate {name}")
+        graph[name] = []
+        for dep, item in doc.get("dependencies", {}).items():
+            if isinstance(item, dict) and "path" in item:
+                dep_name = item.get("package", dep)
+                require((path.parent / item["path"]).resolve() == ROOT / "crates" / dep_name,
+                        f"{name} depends on an unexpected local path for {dep_name}")
+                graph[name].append(dep_name)
+    acyclic(graph, "Cargo")
+    return graph
+
+
+def historical_checks():
+    replicas, link = load(REPLICAS), load(LINK)
+    require(replicas["passed"] is True and link["passed"] is True, "missing successful historical trials")
+    checks = {f"{group}/{check}" for group, names in replicas["checks"].items() for check in names}
+    require(replicas["checks_passed"] == len(checks), "physical trial count mismatch")
+    for run in link["runs"]:
+        if run["fresh_process_replays"] == 3 and run["recovery_source"] == "second":
+            checks.add("link/" + run["mode"])
+    return checks
+
+
+def validate(data):
+    arch, release = load(PLAN), load(RELEASE)
+    require(data["schema"] == "wrp-module-map/1" and data["baseline"] == arch["design_version"]
+            and data["release_revision"] == release["revision"], "review both baseline revisions")
+    rows = data["components"]
+    require(isinstance(rows, list) and all(isinstance(r, dict) for r in rows), "bad module list")
+    one_each((r["id"] for r in rows), [*ORIGINAL, *SUPPORT], "module ids")
+    checks = historical_checks()
+    for row in rows:
+        name = row["id"]
+        expected = "WRP-" + ORIGINAL[name] if name in ORIGINAL else None
+        require(row["proposal"] == expected, f"{name} proposal mapping")
+        require(row["layer"] in LAYERS and row["status"] in STATUS, f"{name} invalid classification")
+        for key in ("contract", "current", "gate"):
+            require(isinstance(row[key], str) and row[key].strip(), f"{name} requires {key}")
+        for key in LISTS:
+            items = row[key]
+            require(isinstance(items, list) and all(isinstance(v, str) and v.strip() for v in items)
+                    and len(items) == len(set(items)), f"{name} invalid list {key}")
+        require(bool(row["code"]) == (row["status"] != "design"), f"{name} implementation scope")
+        for rel in row["code"]:
+            local_file(rel)
+        require(bool(row["physical"]) == (row["status"] == "physical")
+                and set(row["physical"]) <= checks, f"{name} needs specific three-host evidence")
+        for key in ("components", "interfaces"):
+            require(row[key] and set(row[key]) <= {x["id"] for x in arch[key]}, f"{name} bad {key}")
+    acyclic({r["id"]: r["requires"] for r in rows}, "module")
+    for key in ("components", "interfaces"):
+        require({x for row in rows for x in row[key]} == {x["id"] for x in arch[key]}, f"missing {key}")
+    for key, plan, cases, refs in [
+        ("architecture", arch, [x["id"] for x in arch["scenarios"]], "scenarios"),
+        ("release", release, release["acceptance_scenarios"], "acceptance_scenarios"),
+    ]:
+        one_each((v for row in rows for v in row[key]), (r["id"] for r in plan["requirements"]), key)
+        require(set(cases) == {x for r in plan["requirements"] for x in r[refs]}, f"unmapped {key} cases")
+    graph = cargo_graph()
+    represented = {p.split("/")[1] for r in rows for p in r["code"] if p.startswith(("crates/", "experiments/"))}
+    require(graph.keys() <= represented, "review new workspace members")
+    return graph
+
+def render(data, graph):
+    rows = data["components"]
+    lines = [
+        "# WRP 模块、代码与验收索引", "",
+        "从 [模块设计](modules.md) 进入。此页由 `python tools/verify_module_map.py --write` 生成。",
+        "调整职责时先修改[模块清单](../../../" + MAP + ")，再重建本页。", "",
+        "“仅设计”缺独立实现。“分散实现”有相关代码，尚无统一能力。“局部验证”限于已有局部测试。"
+        "“部分三机”只对应下方列出的历史检查，不能当作整个模块、所有源码或独立运营者通过验收。", "",
+        "R 编号和发布编号各选一个推进负责人，方便排查无人负责和重复记账。"
+        "原 [v1.2 组件及接口](../../../" + PLAN + ") 与[发布计划](../../../" + RELEASE + ") 保留原定义。"
+        "横向模块可以参与其他模块的验收。", "",
+        "## 现有 Rust 工作区", "",
+        "从各 Cargo.toml 读取无条件的本地运行依赖。Link 在独立工作区。", "",
+        "| 包 | 直接依赖 |", "|---|---|",
+    ]
+    for name, dependencies in graph.items():
+        rel = ("experiments/" if name == "wrp-link" else "crates/") + name
+        lines.append(f"| [{name}](../../../{rel}/Cargo.toml) | {', '.join(sorted(dependencies)) or '无'} |")
+    lines += ["", "## 建议的责任分工", "",
+              "依赖列表示需要理解的逻辑契约，不规定进程、数据库或网络调用。", "",
+              "| 提议 | 推荐名称 | 证据范围 | 所需契约 | 关联组件及接口 | 牵头事项 |", "|---|---|---|---|---|---|"]
+    for row in rows:
+        name = row["id"]
+        refs = " ".join(row["components"] + row["interfaces"])
+        leads = " ".join(row["architecture"] + row["release"]) or "协作验收"
+        lines.append(f"| {row['proposal'] or '补充'} | [WRP-{name}](#wrp-{name.lower()}) | "
+                     f"{STATUS[row['status']]} | {', '.join(row['requires']) or '无'} | {refs} | {leads} |")
+    for layer in LAYERS:
+        lines += ["", "## " + layer]
+        for row in rows:
+            if row["layer"] != layer:
+                continue
+            lines += ["", "### WRP-" + row["id"], "", row["contract"], "",
+                      "**当前边界**　" + row["current"], "",
+                      "**下一项验收**　" + row["gate"]]
+            if row["code"]:
+                lines += ["", " · ".join(f"[`{rel}`](../../../{rel})" for rel in row["code"])]
+            if row["physical"]:
+                refs = [f"[`{case}`](../../../{LINK if case.startswith('link/') else REPLICAS})"
+                        for case in row["physical"]]
+                lines += ["", "对应三机记录　" + " · ".join(refs)]
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--write", action="store_true", help="regenerate the module index only")
+    options = parser.parse_args()
+    try:
+        data = load(MAP)
+        graph = validate(data)
+        index = render(data, graph)
+        if options.write:
+            (ROOT / INDEX).write_text(index, encoding="utf8", newline="\n")
+        require(local_file(INDEX).read_text(encoding="utf8") == index, "stale module index, rerun with --write")
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        print(f"FAIL module map: {error}")
+        return 1
+    print(f"PASS structural traceability only: {len(data['components'])} logical modules, "
+          f"{len(graph) - 1} workspace members + Link, "
+          f"{len(load(PLAN)['requirements'])} architecture and {len(load(RELEASE)['requirements'])} release items")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
