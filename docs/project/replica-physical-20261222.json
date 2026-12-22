@@ -1,0 +1,181 @@
+{
+  "scope": "Three trusted physical voters across Windows, Linux ARM64 and Linux x86_64. Private IPv4 QUIC with mutual TLS and certificate pins. No public IPv6, independent operator, malicious voter, browser or release acceptance.",
+  "started_utc": "2026-12-22T03:08:22.340606+00:00",
+  "finished_utc": "2026-12-22T03:15:27.211291+00:00",
+  "passed": true,
+  "cleanup": [
+    {
+      "architecture": "aarch64",
+      "removed_temporary_directory": true
+    },
+    {
+      "architecture": "x86_64",
+      "removed_temporary_directory": true
+    },
+    {
+      "member": 1,
+      "removed_temporary_directory": true
+    }
+  ],
+  "workspace_tests_separate_runs": {
+    "rust-aarch64": {
+      "passed": 276,
+      "log_sha256": "545ebf8ba2e1f736d6cc66bb8262c524387f319c35e652cc46ddf4bd64f554f3"
+    },
+    "rust-x86_64": {
+      "passed": 276,
+      "log_sha256": "e968b3cfff552051c0e72d29db9e7a0a7ebcdd102aecd1f3c046b197e3e7e923"
+    },
+    "windows-tests": {
+      "passed": 276,
+      "log_sha256": "569b01731e88762a66b3e90d6077f8c7ccb34af361a2762811d4a6fb38b7f9e5"
+    }
+  },
+  "runtime_mode": "prebuilt-no-remote-tests",
+  "binaries_windows": {
+    "wrp-world-replica.exe": "c3ad1d91daf6443053cde18a87b975d84f6dc5937ff72aed5cbd0fc7a162a227",
+    "wrp-world-client.exe": "49d329dca50152aaa18296686c094f2908ca0697ce2d181b4b231d20c52de088",
+    "wrp-social-replica.exe": "cd287acbd897b0a4a0d6730b9137b85dce5ea80015d4b85bb189f69c11bbc3ba",
+    "wrp-social-client.exe": "ff3bfe168b0d6c9c92a17de844016897d0df0dd6e15066fe7452849e1e079649",
+    "wrp-alpine-replica.exe": "0b4121622d2cca1676827783626144e8bf12468b2fe6fb4f711d51701b03b489",
+    "wrp-alpine-client.exe": "aebcd91bce7057bd47298dbcf22a2219ba07971c0a54dde7568c21410d69fbfb",
+    "wrp-asset-replica.exe": "7d22194a3583bcfa73bc0ac8c1d1c562e24fe7029431079ab1b0b2d4d8004ae7",
+    "wrp-asset-client.exe": "027a6984937f700349a1be66f6fce24f9c28b21523c8499433e70ed75621ab8f"
+  },
+  "binaries_linux": [
+    {
+      "target": "aarch64-unknown-linux-musl",
+      "verified_sha256": {
+        "wrp-world-replica": "de4c4718fd413f65e8075a80c1b49dd48596170b6c62d143317561b5e8eb5720",
+        "wrp-social-replica": "f4af55fd2ba2dab226b746665daa2465fa09dce980ad604a41f7111f60faf70f",
+        "wrp-alpine-replica": "dfeb6f20057e4cc7d71a77a29e8fa7495212ce2023e325c3a2cf09bd417d521c",
+        "wrp-asset-replica": "f7931933f0037d294311183b676ae51831f048bc475b512ed054fc6b85454b7a"
+      },
+      "ssh_pin_matches_prior_evidence": true,
+      "trust_limit": "Original first-use SSH pins were not independently confirmed out of band."
+    },
+    {
+      "target": "x86_64-unknown-linux-musl",
+      "verified_sha256": {
+        "wrp-world-replica": "e61c814d48008db89b8c60a4f2dd6256f18a14cbc56113a9580b115a17222804",
+        "wrp-social-replica": "b87d82a7d2d628376a5c6d2379ddf6970dd960ce7450d573587a6ee1592b6fc2",
+        "wrp-alpine-replica": "76ca89f3632225ae3fd3a048fa165a876657fd18d846e7049b73a87a8cf975ee",
+        "wrp-asset-replica": "80f9ce6b20fee20199687628bc534f1c1c63b79f8a4d83f0ecaac2d82ed1103f"
+      },
+      "ssh_pin_matches_prior_evidence": true,
+      "trust_limit": "Original first-use SSH pins were not independently confirmed out of band."
+    }
+  ],
+  "alpine_resolved_by_lookup": [],
+  "checks_passed": 94,
+  "checks": {
+    "world": [
+      "physical-voters-share-static-authorization-policy",
+      "ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route",
+      "authenticated-description-1",
+      "authenticated-description-2",
+      "physical-quorum-write",
+      "enrolled-client-selects-quorum-readable-replica",
+      "follower-authoritative-read-refused",
+      "enrolled-client-recovers-key-after-physical-leader-loss-with-unchanged-config",
+      "enrolled-client-explicit-original-command-replays-after-physical-leader-loss",
+      "leader-process-loss-original-key-replay",
+      "majority-continues-with-second-actor",
+      "ordered-world-move-3",
+      "ordered-world-move-4",
+      "ordered-world-move-5",
+      "ordered-world-move-6",
+      "ordered-world-move-7",
+      "ordered-world-move-8",
+      "second-actor-move-3",
+      "second-actor-move-4",
+      "second-actor-move-5",
+      "second-actor-move-6",
+      "second-actor-move-7",
+      "second-actor-move-8",
+      "concurrent-actors-have-one-replicated-scarce-resource-winner",
+      "conserved-resource",
+      "minority-read-refused",
+      "minority-cannot-confirm-even-original-key",
+      "enrolled-client-refuses-physical-minority",
+      "all-physical-voters-retain-static-policy-after-restart",
+      "all-physical-hosts-restart-retained-databases",
+      "retained-original-key-lookup",
+      "enrolled-client-resolves-retained-original-key-after-path-refresh",
+      "retained-original-key-replay"
+    ],
+    "social": [
+      "physical-voters-share-static-authorization-policy",
+      "ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route",
+      "checked-social-description-1",
+      "checked-social-description-2",
+      "direct-before-consent-refused",
+      "consent-committed",
+      "plaintext-payload-rejected-before-replicated-admission",
+      "rejected-plaintext-has-no-accepted-operation",
+      "direct-accepted",
+      "room-created",
+      "pre-admission-post",
+      "room-invite",
+      "room-accepted",
+      "pre-admission-history-hidden",
+      "same-config-recovers-original-key",
+      "replay-confirmed",
+      "one-direct-message",
+      "new-leader-post",
+      "authorized-room-post",
+      "remove-member",
+      "room-revoked",
+      "block-committed",
+      "later-direct-refused",
+      "minority-mailbox-unavailable",
+      "minority-write-unavailable",
+      "minority-route-refused",
+      "retained-original-key",
+      "retained-room-revocation",
+      "retained-blocked-mailbox"
+    ],
+    "alpine": [
+      "physical-voters-share-static-authorization-policy",
+      "ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route",
+      "empty-survey",
+      "premature-upload-refused",
+      "calibrated-0",
+      "same-config-replay-after-leader-loss",
+      "calibrated-1",
+      "calibrated-2",
+      "field-upload-out-of-range",
+      "cooperative-upload",
+      "survey-minority-fenced",
+      "survey-retained-after-full-restart",
+      "survey-original-upload-recovered"
+    ],
+    "asset": [
+      "physical-voters-share-static-authorization-policy",
+      "ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route",
+      "empty-asset-balance",
+      "nonissuer-refused",
+      "issuer-quorum-confirmed",
+      "cross-actor-operation-hidden",
+      "concurrent-transfer-single-winner",
+      "supply-conserved-after-contention",
+      "reservation-confirmed",
+      "original-issuer-key-recovered-after-leader-loss",
+      "winning-transfer-key-recovered",
+      "reserved-balance-preserved",
+      "minority-balance-read-fenced",
+      "minority-original-write-fenced",
+      "minority-route-fenced",
+      "all-balances-retained-after-full-restart",
+      "reservation-key-retained",
+      "release-after-full-restart",
+      "final-supply-and-reservation"
+    ]
+  },
+  "limitations": [
+    "First ARM64 test attempt failed during initial election. Test now requires a quorum read before bootstrap.",
+    "After both remote test suites passed, a separate native ARM64 build exhausted disk. Runtime checks used locally cross-compiled musl replicas verified after transfer.",
+    "Previous prebuilt run stopped at 69 checks on an unclassified Alpine string reply. The rerun uses pinned current-voter routes for movement and the alternate-route client for controls, with original-key lookup on Unavailable.",
+    "Synthetic data. Process stops with retained databases, not host power loss. No independent operator or public network acceptance."
+  ]
+}
