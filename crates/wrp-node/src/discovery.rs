@@ -4,8 +4,8 @@
 //! invite. It does not alter TLS pinning, enrollment, `server_name` or
 //! application profile checks: callers still authenticate the peer with the
 //! configured pinned certificate before sending the business request once.
-//! Relay candidates are filtered out because QUIC datagram relay is not wired
-//! into the Rust clients in this revision.
+//! Only explicitly configured TURN and tunnel adapters can supply relay paths.
+//! One unavailable adapter must not suppress another independently pinned route.
 use crate::{tunnel::TunnelClient, Result};
 use serde::Deserialize;
 use std::{
@@ -500,31 +500,40 @@ pub fn resolve(path: &Path) -> Result<Resolved> {
             {
                 return Err("turn config requires server, username, password and realm".into());
             }
-            let peer = match &turn.peer_address {
-                Some(peer) if !peer.is_empty() => peer.clone(),
-                _ => addresses.first().map(ToString::to_string).ok_or(
-                    "turn config requires peer_address when no direct candidate is available",
-                )?,
-            };
-            let forwarder = crate::turn_relay::start_forwarder(
-                &turn.server,
-                &turn.username,
-                &turn.password,
-                &turn.realm,
-                turn.software.as_deref().unwrap_or(""),
-                &peer,
-                turn.local_bind.as_deref().unwrap_or("127.0.0.1:0"),
-            )?;
-            if !config.rendezvous.is_empty() {
-                if let (Some(host_id), Some(relayed)) = (turn.host_id.as_deref(), forwarder.relayed)
-                {
-                    if !host_id.is_empty() {
+            let peer = turn
+                .peer_address
+                .clone()
+                .filter(|peer| !peer.is_empty())
+                .or_else(|| addresses.first().map(ToString::to_string));
+            let attempt = peer
+                .ok_or_else(|| {
+                    crate::Error::from(
+                        "turn config requires peer_address when no direct candidate is available",
+                    )
+                })
+                .and_then(|peer| {
+                    crate::turn_relay::start_forwarder(
+                        &turn.server,
+                        &turn.username,
+                        &turn.password,
+                        &turn.realm,
+                        turn.software.as_deref().unwrap_or(""),
+                        &peer,
+                        turn.local_bind.as_deref().unwrap_or("127.0.0.1:0"),
+                    )
+                });
+            match attempt {
+                Ok(forwarder) => {
+                    let host = turn.host_id.as_deref().filter(|id| !id.is_empty());
+                    if let (Some(host_id), Some(relayed)) = (host, forwarder.relayed) {
                         notify_turn_permit(&config.rendezvous, host_id, relayed);
                     }
+                    addresses.push(forwarder.listen);
+                    Some(forwarder)
                 }
+                Err(_) if !addresses.is_empty() || allow_tunnel => None,
+                Err(error) => return Err(error),
             }
-            addresses.push(forwarder.listen);
-            Some(forwarder)
         }
         None => None,
     };
@@ -538,7 +547,7 @@ pub fn resolve(path: &Path) -> Result<Resolved> {
                 .as_deref()
                 .or(config.peer.as_deref())
                 .ok_or("tunnel config requires peer (or discovery peer)")?;
-            let client = crate::tunnel::start_client(
+            match crate::tunnel::start_client(
                 &tunnel.relay,
                 &tunnel.node_id,
                 &tunnel.session,
@@ -547,9 +556,14 @@ pub fn resolve(path: &Path) -> Result<Resolved> {
                     .quota_bytes
                     .unwrap_or(crate::tunnel::DEFAULT_QUOTA_BYTES),
                 tunnel.local_bind.as_deref().unwrap_or("127.0.0.1:0"),
-            )?;
-            addresses.push(client.listen);
-            Some(client)
+            ) {
+                Ok(client) => {
+                    addresses.push(client.listen);
+                    Some(client)
+                }
+                Err(_) if !addresses.is_empty() => None,
+                Err(error) => return Err(error),
+            }
         }
         None => None,
     };
@@ -612,7 +626,7 @@ mod tests {
     }
 
     #[test]
-    fn rendezvous_failure_falls_back_to_tunnel_listener() {
+    fn rendezvous_and_turn_failure_fall_back_to_tunnel_listener() {
         let relay = UdpSocket::bind("127.0.0.1:0").unwrap();
         relay
             .set_read_timeout(Some(Duration::from_secs(3)))
@@ -650,6 +664,8 @@ mod tests {
             "rendezvous": ["127.0.0.1:1"],
             "peer": "alice",
             "timeout_ms": 60,
+            // No discovered peer address: TURN cannot allocate a route.
+            "turn": {"server":"127.0.0.1:1","username":"test","password":"test","realm":"test"},
             "tunnel": {
                 "relay": relay_address.to_string(),
                 "node_id": "bob",
@@ -739,6 +755,22 @@ mod tests {
             resolved.addresses,
             vec!["192.168.1.21:19301".parse::<SocketAddr>().unwrap()]
         );
+        // Failure to resolve either optional adapter must not discard the
+        // validated direct route. Use invalid port numbers to avoid network I/O.
+        let broken = serde_json::json!({
+            "turn":{"server":"127.0.0.1:65536","username":"test","password":"test","realm":"test"},
+            "tunnel":{"relay":"127.0.0.1:65536","node_id":"bob","session":"auto","peer":"alice"}
+        });
+        let mut mixed = broken.clone();
+        mixed["invite_file"] = serde_json::json!("invite.json");
+        fs::write(&invite_config, mixed.to_string()).unwrap();
+        assert_eq!(
+            resolve(&invite_config).unwrap().addresses,
+            resolved.addresses
+        );
+        fs::write(&invite_config, broken.to_string()).unwrap();
+        assert!(resolve(&invite_config).is_err());
+
         let mismatch_config = dir.join("mismatch.json");
         fs::write(
             &mismatch_config,
