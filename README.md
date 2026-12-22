@@ -8,11 +8,13 @@ WRP 的目标是让世界、资产、创作、社交、消息和 AI 服务由参
 
 ## 免网络配置的双人和三机试用
 
-[下载 WRP Link 预发布包](https://github.com/Chaos-Observer/WRP/releases) · [三机验证数据](experiments/wrp-link/three-host-alpha2.json)
+[下载 WRP Link alpha.2](https://github.com/Chaos-Observer/WRP/releases/tag/wrp-link-v0.1.0-alpha.2) · [三机验证数据](experiments/wrp-link/three-host-alpha2.json) · [跨网试用步骤与反馈格式](docs/project/link-field-trial.md)
 
-alpha.2 允许两台设备分别计算和存储同一份 Pelagos 调查结果，第三台设备比较回执并从其中一台恢复。Windows 与两台 Linux 设备已通过自动选路和强制公共中继复测。当前试验范围是固定任务与有界检查点。
+alpha.2 允许两台设备分别计算和存储同一份 Pelagos 调查结果，第三台设备比较回执并从其中一台恢复。Windows 与两台 Linux 设备已通过自动选路和强制公共中继复测。当前试验范围是固定任务与有界检查点。可在 [WRP-Platform](https://github.com/Chaos-Observer/WRP-Platform/blob/main/README.md) 的沧海环礁页面离线核验并继续调查。
 
-[WRP Link](experiments/wrp-link/README.md) 支持通过一次性邀请加入临时 Helios 世界。房主按回车建房，访客粘贴邀请即可尝试加入。用户无需配置地址、端口或中继。Windows x64 和 Ubuntu ARM64 已完成双机直连与强制公共中继验证。这条实验路径依赖 n0 公共中继提供跨网回退，尚未接入正式账户或多副本运行时。详见[零配置互联设计](docs/project/zero-config-connectivity-v1.md)。
+[WRP Link](experiments/wrp-link/README.md) 支持通过一次性邀请加入临时 Helios 世界。房主按回车建房，访客粘贴邀请即可尝试加入。用户无需配置地址、端口或中继。Windows x64 与 Linux ARM64、Linux x64 均完成双人试验。这条实验路径依赖 n0 公共中继提供跨网回退，尚未接入正式账户或多副本运行时。详见[零配置互联设计](docs/project/zero-config-connectivity-v1.md)。
+
+开发分支增加发行方中继配置和本机诊断，详见[开发版说明](experiments/wrp-link/README.md)。alpha.2 预发布包未签名，仅供使用合成数据的受控试验。下载包不包含开发版新增功能或下述固定成员复制组。
 
 ## 项目状态
 
@@ -25,7 +27,7 @@ alpha.2 允许两台设备分别计算和存储同一份 Pelagos 调查结果，
 | 社交与消息 | 同意、屏蔽、房间成员、私有 mailbox、复制服务 | 单机进程、QUIC 和浏览器本地场景 | 生产 MLS 端到端加密 profile 仍未完成 |
 | AI | 有界 delegation 和任务状态机 | 状态机与恢复测试 | 生产工具沙箱、跨服务授权和 AI-NPC 执行链仍未完成 |
 | 内容与世界 | 有界内容 manifest、Helios/Alpine/Pelagos 代表场景 | Rust 与 Node.js 向量、本机浏览器场景 | 不是完整星球或宇宙城，不含生产内容分发和发布者认证 |
-| 门户 | `WRP-Platform` Web 应用和 companion 接入 | 当前已有本地 Web 通过证据 | 最近一次 Web 重跑的 Vitest 失败，需在可信源码副本恢复后复验 |
+| 门户 | `WRP-Platform` Web 应用和 companion 接入 | [b0145ec](https://github.com/Chaos-Observer/WRP-Platform/commit/b0145ec) 本机构建、94 项 Vitest 与 14 项浏览器测试通过 | 尚未验收生产部署和跨运营者接入 |
 
 完整复核见[项目全面复核](docs/project/project-review-20261221.md)。设计基线见[完整工程设计](docs/project/WRP-v1-complete-design.md)和[发布设计包](docs/project/release-design/README.md)。
 
