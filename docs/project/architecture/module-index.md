@@ -373,7 +373,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 **下一项验收**　同一人换世界仍能重建索引，失效证明标过期，重复引用不叠加可花余额。
 
-[`crates/wrp-node/src/services/asset_service.rs`](../../../crates/wrp-node/src/services/asset_service.rs) · [`crates/wrp-node/src/clients/workshop_client/journal.rs`](../../../crates/wrp-node/src/clients/workshop_client/journal.rs) · [`crates/wrp-replication/src/account_assets/views.rs`](../../../crates/wrp-replication/src/account_assets/views.rs) · [`crates/wrp-node/src/clients/account_assets/verify.rs`](../../../crates/wrp-node/src/clients/account_assets/verify.rs)
+[`crates/wrp-node/src/services/asset_service.rs`](../../../crates/wrp-node/src/services/asset_service.rs) · [`crates/wrp-node/src/clients/workshop_client/journal.rs`](../../../crates/wrp-node/src/clients/workshop_client/journal.rs) · [`crates/wrp-replication/src/account_assets/views.rs`](../../../crates/wrp-replication/src/account_assets/views.rs) · [`crates/wrp-node/src/clients/account_assets/verify.rs`](../../../crates/wrp-node/src/clients/account_assets/verify.rs) · [`crates/wrp-core/src/vault.rs`](../../../crates/wrp-core/src/vault.rs)
 
 对应三机记录　[`account-assets/ordered-inventory-first-page`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/ordered-inventory-last-page`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/only-local-holdings-visible`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/stale-page-fenced`](../../../docs/project/architecture/account-assets-comparison-20261222.json) · [`account-assets/minority-inventory-fenced`](../../../docs/project/architecture/account-assets-comparison-20261222.json)
 

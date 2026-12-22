@@ -9,6 +9,7 @@ pub mod account;
 pub mod agent;
 pub mod asset_instance;
 pub mod transfer;
+pub mod vault;
 
 pub const MAX_IDENTITIES: usize = 4_096;
 pub const MAX_ITEMS_PER_IDENTITY: usize = 16_384;

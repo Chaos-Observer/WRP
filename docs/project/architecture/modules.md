@@ -65,7 +65,7 @@ flowchart TB
 | Arbitration 与共识 | 自动规则判定、并发排序和争议仲裁分离。仲裁可选。只有相关域认可的裁决才能产生补偿意图，不能改写历史或充当全网根权威。 |
 | World、Examples 与门户 | 世界定义时空和区域规则。示例通过公开契约验证组合。门户只提供入口。数字孪生、社区和纯计算域可以完全不用 3D 引擎。 |
 
-8 项补充责任是 Protocol、Authorization、Replication、Content、Vault、SDK、Ops、Evolution。其中特别需要避免把个人资产库做成第二本可花总账。索引记录来源域、对象、权利类型、证明位置、有效期与新鲜度，写入仍由原决定域核验。
+8 项补充责任是 Protocol、Authorization、Replication、Content、Vault、SDK、Ops、Evolution。其中特别需要避免把个人资产库做成第二本可花总账。索引记录来源域、对象、权利类型、证明位置、有效期与新鲜度，写入仍由原决定域核验。[VaultIndex](../../../crates/wrp-core/src/vault.rs) 已提供库级的世代、高水位、撤销和有效期视图，但尚未接入网络服务。
 
 **部署选择。** 不新增 27 个仓库、容器或网络接口。保留 WRP 主仓库和独立的 WRP-Platform。只有出现独立版本、第三方实现需求、不同信任边界或明显不同资源隔离需求时，才考虑拆 crate、进程或仓库。接口稳定、独立合规用例和数据退出路径比目录名更重要。
 

@@ -2,7 +2,7 @@
 use crate::{
     asset_service::{decimal, ErrorView},
     clients::asset_client::decision_matches,
-    services::account_assets::{Command, Response},
+    services::account_assets::{Command, Response, PROFILE},
     Result,
 };
 use wrp_core::account::{AccountCommand as Control, AccountId, AccountOutcome as Outcome};
@@ -37,9 +37,20 @@ pub(super) fn check(
                 } => Some(&c.revision),
                 _ => None,
             };
-            at == Some(expected) && decimal(expected)? != decimal(actual)?
+            at == Some(expected)
+                && decimal(actual)? <= MAX_EVENTS as u64
+                && decimal(expected)? != decimal(actual)?
         }
         (_, Response::Rejected(_)) => true,
+        (
+            Command::Probe,
+            Response::Leader {
+                profile,
+                world: w,
+                account: id,
+                policy: p,
+            },
+        ) => profile == PROFILE && *w == world && *id == account && *p == policy,
         (Command::Access, Response::Access(a)) => {
             a.account == account
                 && (a.read || a.spend || a.issue)
@@ -50,11 +61,14 @@ pub(super) fn check(
         (Command::Control { intent, .. }, Response::Controlled(d)) => {
             let increment = u64::from(matches!(intent.command, Control::CommitRecovery { .. }));
             d.operation == intent.operation
+                && d.epoch <= MAX_EVENTS as u64
                 && d.outcome == outcome(&intent.command)
                 && intent.expected_epoch.checked_add(increment) == Some(d.epoch)
         }
         (Command::Submit(s) | Command::Lookup(s), Response::Confirmed { original, decision }) => {
             s == original.as_ref()
+                && s.can_be_confirmed()
+                && decimal(&decision.revision)? <= MAX_EVENTS as u64
                 && (!matches!(body, Command::Lookup(_)) || decision.replayed)
                 && decision_matches(decision, s.operation, &s.expected_revision, &s.action)?
         }

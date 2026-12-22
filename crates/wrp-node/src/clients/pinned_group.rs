@@ -31,6 +31,7 @@ impl Session {
 pub(crate) fn read_key() -> Result<OperationId> {
     let mut key = [0; 16];
     getrandom::getrandom(&mut key).map_err(|_| "request id generation failed")?;
+    if key == [0;16] {return Err("zero read identifier".into());}
     Ok(OperationId(key))
 }
 
@@ -102,11 +103,14 @@ pub(crate) async fn select<T>(
     probe: Vec<u8>,
     verify: impl Fn(Frame) -> Option<T>,
 ) -> Result<Option<(Session, T)>> {
-    let mut tasks = probes(client, operation, probe)?;
+    // Never fan out a business key as the identifier of an unrelated Probe.
+    // Install it only on the chosen session after checking its read response.
+    let mut tasks = probes(client, read_key()?, probe)?;
     let mut found = None;
     while let Some(result) = tasks.join_next().await {
-        if let Ok((_, Ok((session, frame)))) = result {
+        if let Ok((_, Ok((mut session, frame)))) = result {
             if let Some(reply) = verify(frame) {
+                session.header.request = operation;
                 found = Some((session, reply));
                 break;
             }

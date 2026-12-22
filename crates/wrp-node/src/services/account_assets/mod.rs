@@ -155,21 +155,16 @@ impl ReplicatedHost<AccountAssets> {
         if frame.header.kind != MessageKind::Intent
             || frame.header.world != self.world
             || frame.header.sender != peer
-            || frame.header.request.0 == [0; 16]
         {
             return Err("invalid account assets frame".into());
         }
         let input: Input = decode(&frame.payload, MAX_INPUT)?;
-        if input.profile != PROFILE
-            || input.enrollment_policy != self.enrollment_policy
-            || input
-                .command
-                .binding(self.world, account, self.enrollment_policy)?
-                .is_some_and(|op| op != frame.header.request)
-        {
-            return Err("account assets scope mismatch".into());
-        }
-        Ok(input.command)
+        input.into_command(
+            self.world,
+            account,
+            self.enrollment_policy,
+            frame.header.request,
+        )
     }
 
     async fn handle_assets(&self, peer: NodeId, frame: &Frame) -> Result<Response> {

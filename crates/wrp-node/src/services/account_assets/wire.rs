@@ -37,6 +37,30 @@ pub struct Input {
     pub command: Command,
 }
 
+impl Input {
+    /// The caller verifies the transport identity and frame header first.
+    /// No client-provided field can replace the authenticated account.
+    pub(crate) fn into_command(
+        self,
+        world: WorldId,
+        account: AccountId,
+        policy: [u8; 32],
+        request: OperationId,
+    ) -> Result<Command> {
+        if self.profile != PROFILE
+            || self.enrollment_policy != policy
+            || request.0 == [0; 16]
+            || self
+                .command
+                .binding(world, account, policy)?
+                .is_some_and(|op| op != request)
+        {
+            return Err("account assets scope mismatch".into());
+        }
+        Ok(self.command)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cursor {
@@ -58,6 +82,17 @@ pub struct Submission {
     pub action: Action,
 }
 impl Submission {
+    /// A valid request can still be refused by the ledger. A positive
+    /// receipt for a zero quantity or a nonexistent account is impossible.
+    pub(crate) fn can_be_confirmed(&self) -> bool {
+        match &self.action {
+            Action::Transfer { quantity, to, .. } | Action::Issue { quantity, to, .. } => {
+                quantity != "0" && to.0 != [0; 32]
+            }
+            Action::Reserve { quantity, .. } | Action::Release { quantity, .. } => quantity != "0",
+        }
+    }
+
     pub(crate) fn change(&self) -> Result<Change> {
         if self.world.0 == [0; 32]
             || self.account.0 == [0; 32]
@@ -100,6 +135,47 @@ pub enum Command {
     Lookup(Submission),
 }
 
+fn valid_control(intent: &AccountIntent) -> bool {
+    use std::collections::BTreeSet;
+    use wrp_core::account::MAX_RECOVERY_MEMBERS;
+    use wrp_replication::account_assets::{ISSUE, READ, SPEND};
+
+    if intent.operation.0 == [0; 16] || intent.expected_epoch > MAX_EVENTS as u64 {
+        return false;
+    }
+    match &intent.command {
+        AccountCommand::AddDevice {
+            device,
+            key,
+            capabilities,
+            expires_at_unix,
+        } => {
+            device.0 != [0; 32]
+                && *key != [0; 32]
+                && (1..=253_402_300_799).contains(expires_at_unix)
+                && (1..=3).contains(&capabilities.len())
+                && capabilities.iter().collect::<BTreeSet<_>>().len() == capabilities.len()
+                && capabilities
+                    .iter()
+                    .all(|cap| matches!(cap.as_str(), READ | SPEND | ISSUE))
+        }
+        AccountCommand::RevokeDevice { device } => device.0 != [0; 32],
+        AccountCommand::ProposeRecovery { proposal } => {
+            proposal.old_epoch == intent.expected_epoch
+                && proposal.proposal.0 != [0; 16]
+                && (1..=MAX_RECOVERY_MEMBERS).contains(&proposal.new_controllers.len())
+                && !proposal.new_controllers.contains(&IdentityId([0; 32]))
+                && proposal.new_recovery.validate().is_ok()
+                && proposal
+                    .new_controllers
+                    .is_disjoint(&proposal.new_recovery.members)
+        }
+        AccountCommand::ApproveRecovery { proposal }
+        | AccountCommand::CommitRecovery { proposal }
+        | AccountCommand::CancelRecovery { proposal } => proposal.0 != [0; 16],
+    }
+}
+
 impl Command {
     /// Only writes bind the frame to their operation. Reads use a new nonce.
     pub(crate) fn binding(
@@ -113,12 +189,7 @@ impl Command {
                 account: target,
                 intent,
             } => {
-                if *target != account
-                    || intent.operation.0 == [0; 16]
-                    || intent.expected_epoch > MAX_EVENTS as u64
-                    || matches!(&intent.command,AccountCommand::AddDevice{expires_at_unix,..} if *expires_at_unix>253_402_300_799)
-                    || matches!(&intent.command,AccountCommand::ProposeRecovery{proposal} if proposal.old_epoch!=intent.expected_epoch)
-                {
+                if *target != account || !valid_control(intent) {
                     return Err("invalid account control binding".into());
                 }
                 Ok(Some(intent.operation))

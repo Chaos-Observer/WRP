@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wrp:vault:rights-proof:1",
+  "title": "WRP personal vault rights proof",
+  "description": "A source-domain reference. It is evidence for a later admission check and never grants spending authority by itself.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "source_domain",
+    "instance",
+    "generation",
+    "beneficiary",
+    "receipt_digest",
+    "source_revision",
+    "valid_until_unix"
+  ],
+  "properties": {
+    "source_domain": {
+      "$ref": "#/$defs/id"
+    },
+    "instance": {
+      "$ref": "#/$defs/id"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "beneficiary": {
+      "$ref": "#/$defs/id"
+    },
+    "receipt_digest": {
+      "$ref": "#/$defs/id"
+    },
+    "source_revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "valid_until_unix": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 255
+      },
+      "minItems": 32,
+      "maxItems": 32,
+      "contains": {
+        "type": "integer",
+        "minimum": 1
+      }
+    }
+  }
+}

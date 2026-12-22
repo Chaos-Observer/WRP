@@ -103,6 +103,7 @@ alpha.2 允许两台设备分别计算和存储同一份 Pelagos 调查结果，
 - [分布式写入语义](docs/project/runtime/distributed-write-semantics-v1.md)
 - [账户区域和 companion](docs/project/domains/account-region-v1.md)
 - [物品、资源和世界交互规约](docs/project/domains/asset-object-world-interactions-v1.md)
+- [个人资产库索引规约](docs/project/domains/personal-vault-v1.md)
 - [AI 代理委托规约草案](docs/project/domains/ai-agent-delegation-v1.md)
 - [全球 P2P 网络设计](docs/project/global-p2p-network-v1.md)
 - [Release 需求和验收矩阵](specs/release/v1-design-plan.json)

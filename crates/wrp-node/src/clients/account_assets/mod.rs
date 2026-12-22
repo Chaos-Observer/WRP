@@ -13,6 +13,8 @@ use wrp_protocol::Frame;
 mod diagnostics;
 pub use diagnostics::{diagnose, Diagnostics};
 pub mod journal;
+#[cfg(test)]
+mod tests;
 mod verify;
 
 pub fn open_client(path: &Path) -> Result<Client> {
@@ -58,8 +60,8 @@ pub async fn execute(client: &Client, body: &Command) -> Result<Response> {
             payload(Command::Probe, group.policy)?,
             |frame| {
                 let reply = response(frame).ok()?;
-                matches!(&reply,Response::Leader{profile,world:w,account:id,policy}
-                if profile==PROFILE && *w==world && *id==account && *policy==group.policy)
+                (matches!(reply, Response::Leader { .. })
+                    && verify::check(&Command::Probe, &reply, account, world, group.policy).is_ok())
                 .then_some(reply)
             },
         )

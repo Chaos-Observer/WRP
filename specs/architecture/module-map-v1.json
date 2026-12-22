@@ -370,7 +370,7 @@
       "interfaces": ["I07", "I08", "I14"],
       "architecture": ["R17"],
       "release": ["ASSET-002"],
-      "code": ["crates/wrp-node/src/services/asset_service.rs", "crates/wrp-node/src/clients/workshop_client/journal.rs", "crates/wrp-replication/src/account_assets/views.rs", "crates/wrp-node/src/clients/account_assets/verify.rs"],
+      "code": ["crates/wrp-node/src/services/asset_service.rs", "crates/wrp-node/src/clients/workshop_client/journal.rs", "crates/wrp-replication/src/account_assets/views.rs", "crates/wrp-node/src/clients/account_assets/verify.rs", "crates/wrp-core/src/vault.rs"],
       "status": "physical",
       "contract": "个人资产库按许可聚合域签发的权利与来源，可导出与重建。索引不能直接批准消费。",
       "current": "部分三机证据限单域。原生客户端可按当前账户分页查看非空持仓，版本变化后重新读取。换设备后能复核原决定。未验证跨域索引、权利证明或跨域消费。",

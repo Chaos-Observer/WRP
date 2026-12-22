@@ -1,0 +1,504 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wrp:assets:account:1",
+  "title": "WRP account assets domain, public JSON messages",
+  "description": "UTF-8 with unique keys. Select input, response or recovery as appropriate. Integer tokens only. Requires separate context, semantic, ordered authority and budget checks.",
+  "oneOf": [{"$ref":"#/$defs/input"},{"$ref":"#/$defs/response"},{"$ref":"#/$defs/recovery"}],
+  "$defs": {
+    "bytes32": {"type":"array","items":{"type":"integer","minimum":0,"maximum":255},"minItems":32,"maxItems":32},
+    "id": {
+      "type": "array",
+      "items": {"type":"integer","minimum":0,"maximum":255},
+      "minItems": 32,
+      "maxItems": 32,
+      "contains": {"type":"integer","minimum":1}
+    },
+    "key": {
+      "type": "array",
+      "items": {"type":"integer","minimum":0,"maximum":255},
+      "minItems": 16,
+      "maxItems": 16,
+      "contains": {"type":"integer","minimum":1}
+    },
+    "decimal": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,19})$",
+      "maxLength": 20,
+      "description": "Canonical unsigned decimal u64. Also check the numeric upper bound."
+    },
+    "item": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 96,
+      "description": "1 to 96 UTF-8 bytes with no controls or surrounding Unicode whitespace."
+    },
+    "grant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device","epoch","enrollment"],
+      "properties": {
+        "device": {"$ref":"#/$defs/id"},
+        "epoch": {"type":"integer","minimum":0,"maximum":256},
+        "enrollment": {"$ref":"#/$defs/key"}
+      }
+    },
+    "cursor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["world","account","policy","revision","after"],
+      "properties": {
+        "world": {"$ref":"#/$defs/id"},
+        "account": {"$ref":"#/$defs/id"},
+        "policy": {"$ref":"#/$defs/bytes32"},
+        "revision": {"$ref":"#/$defs/decimal"},
+        "after": {"$ref":"#/$defs/item"}
+      }
+    },
+    "action": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Issue"],
+          "properties": {
+            "Issue": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["item","to","quantity"],
+              "properties": {"item":{"$ref":"#/$defs/item"},"to":{"$ref":"#/$defs/bytes32"},"quantity":{"$ref":"#/$defs/decimal"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Transfer"],
+          "properties": {
+            "Transfer": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["item","to","quantity"],
+              "properties": {"item":{"$ref":"#/$defs/item"},"to":{"$ref":"#/$defs/bytes32"},"quantity":{"$ref":"#/$defs/decimal"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Reserve"],
+          "properties": {
+            "Reserve": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["item","quantity"],
+              "properties": {"item":{"$ref":"#/$defs/item"},"quantity":{"$ref":"#/$defs/decimal"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Release"],
+          "properties": {
+            "Release": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["item","quantity"],
+              "properties": {"item":{"$ref":"#/$defs/item"},"quantity":{"$ref":"#/$defs/decimal"}}
+            }
+          }
+        }
+      ]
+    },
+    "submission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["world","account","grant","operation","expected_revision","action"],
+      "properties": {
+        "world": {"$ref":"#/$defs/id"},
+        "account": {"$ref":"#/$defs/id"},
+        "grant": {"$ref":"#/$defs/grant"},
+        "operation": {"$ref":"#/$defs/key"},
+        "expected_revision": {"$ref":"#/$defs/decimal"},
+        "action": {"$ref":"#/$defs/action"}
+      }
+    },
+    "recovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile","enrollment_policy","original"],
+      "properties": {
+        "profile": {"const":"wrp-account-asset-recovery/1"},
+        "enrollment_policy": {"$ref":"#/$defs/bytes32"},
+        "original": {"$ref":"#/$defs/submission"}
+      }
+    },
+    "recoveryPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threshold","members"],
+      "properties": {
+        "threshold": {"type":"integer","minimum":1,"maximum":64},
+        "members": {"type":"array","items":{"$ref":"#/$defs/id"},"minItems":1,"maxItems":64,"uniqueItems":true}
+      }
+    },
+    "proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proposal","old_epoch","new_controllers","new_recovery"],
+      "properties": {
+        "proposal": {"$ref":"#/$defs/key"},
+        "old_epoch": {"type":"integer","minimum":0,"maximum":256},
+        "new_controllers": {"type":"array","items":{"$ref":"#/$defs/id"},"minItems":1,"maxItems":64,"uniqueItems":true},
+        "new_recovery": {"$ref":"#/$defs/recoveryPolicy"}
+      }
+    },
+    "control": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["AddDevice"],
+          "properties": {
+            "AddDevice": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["device","key","capabilities","expires_at_unix"],
+              "properties": {
+                "device": {"$ref":"#/$defs/id"},
+                "key": {"$ref":"#/$defs/id"},
+                "capabilities": {
+                  "type": "array",
+                  "items": {"enum":["assets.read","assets.spend","assets.issue"]},
+                  "minItems": 1,
+                  "maxItems": 3,
+                  "uniqueItems": true
+                },
+                "expires_at_unix": {"type":"integer","minimum":1,"maximum":253402300799}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["RevokeDevice"],
+          "properties": {
+            "RevokeDevice": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["device"],
+              "properties": {"device":{"$ref":"#/$defs/id"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ProposeRecovery"],
+          "properties": {
+            "ProposeRecovery": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["proposal"],
+              "properties": {"proposal":{"$ref":"#/$defs/proposal"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ApproveRecovery"],
+          "properties": {
+            "ApproveRecovery": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["proposal"],
+              "properties": {"proposal":{"$ref":"#/$defs/key"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["CommitRecovery"],
+          "properties": {
+            "CommitRecovery": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["proposal"],
+              "properties": {"proposal":{"$ref":"#/$defs/key"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["CancelRecovery"],
+          "properties": {
+            "CancelRecovery": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["proposal"],
+              "properties": {"proposal":{"$ref":"#/$defs/key"}}
+            }
+          }
+        }
+      ]
+    },
+    "intent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operation","expected_epoch","command"],
+      "properties": {
+        "operation": {"$ref":"#/$defs/key"},
+        "expected_epoch": {"type":"integer","minimum":0,"maximum":256},
+        "command": {"$ref":"#/$defs/control"}
+      }
+    },
+    "command": {
+      "oneOf": [
+        {"enum":["Probe","Access"]},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Balance"],
+          "properties": {
+            "Balance": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["item"],
+              "properties": {"item":{"$ref":"#/$defs/item"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Inventory"],
+          "properties": {
+            "Inventory": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["limit","cursor"],
+              "properties": {
+                "limit": {"type":"integer","minimum":1,"maximum":16},
+                "cursor": {"oneOf":[{"$ref":"#/$defs/cursor"},{"type":"null"}]}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Control"],
+          "properties": {
+            "Control": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["account","intent"],
+              "properties": {"account":{"$ref":"#/$defs/id"},"intent":{"$ref":"#/$defs/intent"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Submit"],
+          "properties": {"Submit":{"$ref":"#/$defs/submission"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Lookup"],
+          "properties": {"Lookup":{"$ref":"#/$defs/submission"}}
+        }
+      ]
+    },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile","enrollment_policy","command"],
+      "properties": {
+        "profile": {"const":"account-assets-raft-host/1"},
+        "enrollment_policy": {"$ref":"#/$defs/bytes32"},
+        "command": {"$ref":"#/$defs/command"}
+      }
+    },
+    "holding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item","available","reserved"],
+      "properties": {"item":{"$ref":"#/$defs/item"},"available":{"$ref":"#/$defs/decimal"},"reserved":{"$ref":"#/$defs/decimal"}}
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operation","revision","outcome","replayed"],
+      "properties": {
+        "operation": {"$ref":"#/$defs/key"},
+        "revision": {"$ref":"#/$defs/decimal"},
+        "outcome": {"enum":["Issued","Transferred","Reserved","Released"]},
+        "replayed": {"type":"boolean"}
+      }
+    },
+    "controlled": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operation","epoch","outcome","replayed"],
+      "properties": {
+        "operation": {"$ref":"#/$defs/key"},
+        "epoch": {"type":"integer","minimum":0,"maximum":256},
+        "outcome": {
+          "enum": [
+            "DeviceAdded",
+            "DeviceRevoked",
+            "RecoveryProposed",
+            "RecoveryApproved",
+            "RecoveryCommitted",
+            "RecoveryCancelled"
+          ]
+        },
+        "replayed": {"type":"boolean"}
+      }
+    },
+    "error": {
+      "oneOf": [
+        {
+          "enum": [
+            "NotInitialized",
+            "AlreadyInitialized",
+            "InvalidIssuers",
+            "Forbidden",
+            "KeyConflict",
+            "ZeroQuantity",
+            "InvalidItemName",
+            "InsufficientAvailable",
+            "QuantityOverflow",
+            "Capacity",
+            "RevisionExhausted",
+            "InvariantViolation"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Stale"],
+          "properties": {
+            "Stale": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["expected","actual"],
+              "properties": {"expected":{"$ref":"#/$defs/decimal"},"actual":{"$ref":"#/$defs/decimal"}}
+            }
+          }
+        }
+      ]
+    },
+    "response": {
+      "oneOf": [
+        {"enum":["Invalid","Unavailable","Unconfirmed"]},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Leader"],
+          "properties": {
+            "Leader": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["profile","world","account","policy"],
+              "properties": {
+                "profile": {"const":"account-assets-raft-host/1"},
+                "world": {"$ref":"#/$defs/id"},
+                "account": {"$ref":"#/$defs/id"},
+                "policy": {"$ref":"#/$defs/bytes32"}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Access"],
+          "properties": {
+            "Access": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["account","grant","read","spend","issue"],
+              "properties": {
+                "account": {"$ref":"#/$defs/id"},
+                "grant": {"$ref":"#/$defs/grant"},
+                "read": {"type":"boolean"},
+                "spend": {"type":"boolean"},
+                "issue": {"type":"boolean"}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Balance"],
+          "properties": {
+            "Balance": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["actor","item","revision","available","reserved","may_issue"],
+              "properties": {
+                "actor": {"$ref":"#/$defs/id"},
+                "item": {"$ref":"#/$defs/item"},
+                "revision": {"$ref":"#/$defs/decimal"},
+                "available": {"$ref":"#/$defs/decimal"},
+                "reserved": {"$ref":"#/$defs/decimal"},
+                "may_issue": {"type":"boolean"}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Inventory"],
+          "properties": {
+            "Inventory": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["account","revision","items","next"],
+              "properties": {
+                "account": {"$ref":"#/$defs/id"},
+                "revision": {"$ref":"#/$defs/decimal"},
+                "items": {"type":"array","items":{"$ref":"#/$defs/holding"},"minItems":0,"maxItems":16},
+                "next": {"oneOf":[{"$ref":"#/$defs/cursor"},{"type":"null"}]}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Controlled"],
+          "properties": {"Controlled":{"$ref":"#/$defs/controlled"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Confirmed"],
+          "properties": {
+            "Confirmed": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["original","decision"],
+              "properties": {"original":{"$ref":"#/$defs/submission"},"decision":{"$ref":"#/$defs/decision"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["Rejected"],
+          "properties": {"Rejected":{"$ref":"#/$defs/error"}}
+        }
+      ]
+    }
+  }
+}

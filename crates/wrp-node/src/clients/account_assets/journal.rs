@@ -123,12 +123,23 @@ impl RecoveryFile {
         })
     }
 
-    /// Only a live authorized exact match may add a *confirmed* local row.
-    pub async fn recover(self, client: &Client, path: &Path) -> Result<Response> {
-        let (account, policy) = scope(client)?;
+    pub(super) fn check_scope(
+        &self,
+        world: wrp_protocol::WorldId,
+        account: AccountId,
+        policy: [u8; 32],
+    ) -> Result<()> {
         if self.profile != FILE_PROFILE || policy != self.enrollment_policy {
             return Err("account asset recovery policy mismatch".into());
         }
+        Command::Lookup(self.original.clone()).binding(world, account, policy)?;
+        Ok(())
+    }
+
+    /// Only a live authorized exact match may add a *confirmed* local row.
+    pub async fn recover(self, client: &Client, path: &Path) -> Result<Response> {
+        let (account, policy) = scope(client)?;
+        self.check_scope(client.config.world, account, policy)?;
         let key = self.original.operation;
         let bytes = canonical(client, &self.original, key)?;
         let mut db = recorded::open(client, path, PROFILE)?;
