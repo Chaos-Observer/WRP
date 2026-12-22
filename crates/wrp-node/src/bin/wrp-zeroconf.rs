@@ -262,13 +262,28 @@ fn persist_records(state: &State) {
             .unwrap_or(Value::Null);
         entries.insert(node.clone(), json!({"record": record, "source": source}));
     }
-    if let Ok(bytes) = serde_json::to_vec(&json!({"records": entries})) {
-        if let Err(error) = std::fs::write(path, bytes) {
-            eprintln!(
-                "{}",
-                json!({"error": format!("record store write: {error}")})
-            );
-        }
+    let Ok(bytes) = serde_json::to_vec(&json!({"records": entries})) else {
+        return;
+    };
+    let temp = path.with_file_name(format!(
+        "{}.tmp",
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("records.json")
+    ));
+    let write = || -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&temp)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temp, path)
+    };
+    if let Err(error) = write() {
+        let _ = std::fs::remove_file(&temp);
+        eprintln!(
+            "{}",
+            json!({"error": format!("record store write: {error}")})
+        );
     }
 }
 
@@ -2361,16 +2376,6 @@ fn run_serve(
         }
     };
     let local = socket.local_addr().expect("bound socket has local address");
-    println!(
-        "{}",
-        json!({
-            "profile": PROFILE,
-            "event": "listening",
-            "listen": local.to_string(),
-            "port": local.port(),
-        })
-    );
-    let _ = std::io::stdout().flush();
     let bind_ip = local.ip();
     let revocations = match revocation_store {
         Some(path) => match load_revocations(path) {
@@ -2404,6 +2409,16 @@ fn run_serve(
         record_sources,
         ..State::default()
     };
+    println!(
+        "{}",
+        json!({
+            "profile": PROFILE,
+            "event": "listening",
+            "listen": local.to_string(),
+            "port": local.port(),
+        })
+    );
+    let _ = std::io::stdout().flush();
     loop {
         match socket.recv_from(&mut buffer) {
             Ok((size, addr)) => {
@@ -3391,5 +3406,37 @@ mod tests {
         assert!(live.auth_handle("u", "r", address(41001)).is_ok());
         assert!(live.auth_handle("u", "r", address(41001)).is_ok());
         assert!(live.auth_handle("u", "r", address(41001)).is_err());
+    }
+
+    #[test]
+    fn persisted_records_are_atomic_and_drop_revoked_entries() {
+        let dir = std::env::temp_dir().join(format!("wrp-record-persist-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = dir.join("records.json");
+        let mut state = State {
+            record_store: Some(store.clone()),
+            ..State::default()
+        };
+        let node_addr = address(42000);
+        let register = register_message("alice", "1", candidates("7810"));
+        let replies = handle(&mut state, &register, node_addr);
+        assert_eq!(replies[0].0["type"], "registered");
+        assert!(store.is_file());
+        assert!(!dir.join("records.json.tmp").exists());
+        let (loaded, sources) = load_records(&store, &state.revocations, &[]).unwrap();
+        assert!(loaded.contains_key("alice"));
+        assert_eq!(sources.get("alice"), Some(&node_addr));
+        let revoked = handle(
+            &mut state,
+            &json!({"type": "revoke", "node_id": "alice", "seq": "1"}),
+            node_addr,
+        );
+        assert_eq!(revoked[0].0["type"], "revoked");
+        let (loaded, _) = load_records(&store, &state.revocations, &[]).unwrap();
+        assert!(loaded.is_empty());
+        std::fs::write(&store, b"{\"records\":{\"bad\":{}}}").unwrap();
+        assert!(load_records(&store, &BTreeMap::new(), &[]).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

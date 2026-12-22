@@ -420,12 +420,12 @@ python tools/wrp_zeroconf_deploy.py join --bundle join-bundle.zip --workdir clie
 
 本轮补齐 §17.3/§18 中列出的本机可验证缺口：
 
-- **引导记录持久化**：`wrp-zeroconf serve --records-store FILE` 启动时加载并校验记录仓库（节点 ID、seq、过期时间、候选校验、签名广告验签与信任锚过滤；损坏/超限拒绝启动），注册、撤销、过期清理与 `revoke_sync` 后写回。未过期且通过校验的记录在服务重启后仍可 `lookup`，不再依赖发布节点在重启后重新注册；已过期或低于撤销阈值的记录加载时丢弃。`wrp_zeroconf_deploy.py` 的 `host` 与 `relay` 均默认写入 `relay/records.json`。
+- **引导记录持久化**：`wrp-zeroconf serve --records-store FILE` 启动时加载并校验记录仓库（节点 ID、seq、过期时间、候选校验、签名广告验签与信任锚过滤；损坏/超限拒绝启动，且在存储校验成功前不打印 `listening`），注册、撤销、过期清理与 `revoke_sync` 后写回；写入使用同目录临时文件 + `sync_all` + 原子重命名，失败不破坏旧文件。未过期且通过校验的记录在服务重启后仍可 `lookup`，不再依赖发布节点在重启后重新注册；已过期或低于撤销阈值的记录加载时丢弃；撤销后持久化条目同步移除。`wrp_zeroconf_deploy.py` 的 `host` 与 `relay` 均默认写入 `relay/records.json`。
 - **主动 STUN 映射探测**：新增 `wrp-node::stun`（RFC 5389 Binding 请求/响应，XOR-MAPPED-ADDRESS IPv4/IPv6，事务 ID 校验）。`serve` 在同一 UDP 控制端口多路复用 Binding 请求（仍受来源令牌桶约束）；`wrp-zeroconf stun-probe --server HOST:PORT [--timeout-ms N]` 主动探测并输出 `{"event":"stun-mapping","address":"...","ip":"...","port":...}`。节点注册时仍同时使用 `registered.observed` 映射候选；STUN 接口用于独立探测与后续打洞信令。
 - **跨 TURN 权限自动协商**：§6.1 新增 `turn_listen` / `turn_permit`；发现层 `turn.host_id` 存在时，客户端在 TURN allocation 后把自身 relayed 地址经引导转发给目标主机 `turn-host`；`turn-host` 动态建立 permission（空/单字节探测到对方 relayed 端口，避免 ICMP 不可达误杀分配）。端到端测试 `cross_turn_allocations_negotiate_permission_via_rendezvous` 使用两个不同 `--public-ip`/`--relay-bind` 的 TURN 服务，无 `--allow-peer` 场景下经协商打通真实 world host/client。
 - **TURN 审计与准入治理（原型）**：`turn-server --audit-log FILE` 写 JSONL（认证成功/失败原因、用户名截断、来源、分配关闭的 relay/五元组）；`--credential-ttl SECONDS` 过期拒绝；`--auth-rate N` 按来源 IP 限速。单测覆盖 TTL/限速，CLI 测试覆盖审计文件写入。
-- **部署工具**：`host`/`relay` 启动 `turn-server` 时写 `logs/turn-audit.jsonl`，`turn-host` 接收 `--rendezvous`/`--id`，连接包 `turn.host_id` 自动生成。
+- **部署工具**：`host`/`relay` 启动 `turn-server` 时写 `logs/turn-audit.jsonl`，`turn-host` 接收 `--rendezvous`/`--id`，连接包 `turn.host_id` 自动生成；端点输出新增 `stun`（与中继同 UDP 端口），`JOIN.txt` 注明 STUN 探测地址。新增 `tools/verify_zero_config_deploy.py`：在临时目录与备用端口自动执行 `host` 启动与自检、`status --probe`、`stun-probe`、`join --mode all`、记录/审计产物检查与 `stop` 清理（当前 6 项检查全部通过，证据 `artifacts/zero-config-deploy-20261222/verification.json`）。
 
-验证（单台 Windows 主机）：`wrp-node` 全量测试通过（lib 30 含 STUN 3 项、bin 11、`zero_config_e2e` 8 含跨 TURN 协商、`zeroconf_cli` 5 含记录重启持久化与 STUN、审计），Clippy `-D warnings` 与 fmt 通过；部署工具重启后自检 `auto/direct/tunnel/turn` 仍 4/4 通过。
+验证（单台 Windows 主机）：`wrp-node` 全量测试通过（lib 30 含 STUN 3 项、bin 12 含记录原子持久化/撤销清理、`zero_config_e2e` 8 含跨 TURN 协商、`zeroconf_cli` 6 含记录重启持久化、损坏记录仓库拒绝启动、STUN 与审计），Clippy `-D warnings` 与 fmt 通过；`verify_zero_config_deploy.py` 6 项通过；部署工具重启后自检 `auto/direct/tunnel/turn` 仍 4/4 通过。
 
 尚未完成（诚实边界）：**真实 NAT 打洞状态机**（需要主机 QUIC 监听套接字参与主动出站打洞、双向同时探测与真实 NAT/CGNAT 验证；本轮只落地主动 STUN 映射探测，未宣称打洞完成）；MASQUE/CONNECT-UDP；TURN 生产凭证外部签发/持久化配额账本/多进程审计聚合；enrollment 链与密钥轮换；真实第二台物理机/公网 N2 证据。

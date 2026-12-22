@@ -401,3 +401,32 @@ fn turn_server_writes_auth_audit_log() {
     assert!(content.contains("\"username\":\"turn-user\""), "{content}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn corrupt_records_store_refuses_startup() {
+    let dir = std::env::temp_dir().join(format!("wrp-corrupt-records-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = dir.join("records.json");
+    std::fs::write(&store, b"{\"records\":{\"bad\":{}}}").unwrap();
+    let port = free_port();
+    let addr = format!("127.0.0.1:{port}");
+    let output = Command::new(bin())
+        .args([
+            "serve",
+            "--listen",
+            &addr,
+            "--records-store",
+            store.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("record store"),
+        "stderr={}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).trim().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
