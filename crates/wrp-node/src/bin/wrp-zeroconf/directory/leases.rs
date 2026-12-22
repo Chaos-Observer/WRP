@@ -112,9 +112,13 @@ impl State {
     }
 
     pub(super) fn listener(&self, node: &str) -> Option<SocketAddr> {
+        self.listener_lease(node).map(|(addr, _)| addr)
+    }
+
+    pub(super) fn listener_lease(&self, node: &str) -> Option<(SocketAddr, Instant)> {
         self.attached
             .get(node)
             .filter(|a| a.listening && a.expires > Instant::now())
-            .map(|a| a.address)
+            .map(|a| (a.address, a.expires))
     }
 }

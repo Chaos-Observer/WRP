@@ -63,7 +63,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 ## 发布依赖与验证范围
 
-按[发布清单](../../../specs/release/v1-design-plan.json)第 5 版的依赖去重计算。统一账户影响 14 项后续工作，严格写入影响 14 项。两者共有 10 项，合计影响 18 个不同事项。数量不含自身，也不代表必须串行开发或已通过验收。
+按[发布清单](../../../specs/release/v1-design-plan.json)第 6 版的依赖去重计算。统一账户影响 14 项后续工作，严格写入影响 14 项。两者共有 10 项，合计影响 18 个不同事项。数量不含自身，也不代表必须串行开发或已通过验收。
 
 每行列出直接前置项与所有直接、间接下游。试验状态沿用原清单。verified_scoped 表示已在限定范围内验证，candidate 表示仍待验证，blocked_external 表示缺少外部条件。REL-001 只跟踪发行工件，不包含所有产品验收。
 
@@ -133,11 +133,11 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 发现候选端点，认证、选路、迁移与重连。Link 是使用接口的客户端。
 
-**当前边界**　Link 有三机自动与强制公共中继记录。固定成员 QUIC 另有选路实现。目录重启与租约恢复只在本机验证。
+**当前边界**　Link 有三机自动和强制公共中继记录。固定成员 QUIC 另有选路实现。目录重启、发布端序号、撤销补发和短租约恢复只在本机验证。
 
 **下一项验收**　跨运营商及 UDP 受限网络中切换直连和独立中继，主体、权限和原操作键保持一致。
 
-[`crates/wrp-node/src/connection/discovery.rs`](../../../crates/wrp-node/src/connection/discovery.rs) · [`crates/wrp-node/src/connection/turn_relay.rs`](../../../crates/wrp-node/src/connection/turn_relay.rs) · [`crates/wrp-node/src/connection/tunnel/host.rs`](../../../crates/wrp-node/src/connection/tunnel/host.rs) · [`crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs`](../../../crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs) · [`experiments/wrp-link/src/transport.rs`](../../../experiments/wrp-link/src/transport.rs)
+[`crates/wrp-node/src/connection/discovery.rs`](../../../crates/wrp-node/src/connection/discovery.rs) · [`crates/wrp-node/src/connection/turn_relay.rs`](../../../crates/wrp-node/src/connection/turn_relay.rs) · [`crates/wrp-node/src/connection/tunnel/host.rs`](../../../crates/wrp-node/src/connection/tunnel/host.rs) · [`crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs`](../../../crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs) · [`experiments/wrp-link/src/transport.rs`](../../../experiments/wrp-link/src/transport.rs) · [`crates/wrp-node/src/bin/wrp-zeroconf/node/publisher.rs`](../../../crates/wrp-node/src/bin/wrp-zeroconf/node/publisher.rs) · [`crates/wrp-node/src/bin/wrp-zeroconf/directory/tunnels.rs`](../../../crates/wrp-node/src/bin/wrp-zeroconf/directory/tunnels.rs)
 
 对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`link/relay-only`](../../../experiments/wrp-link/three-host-alpha2.json) · [`world/ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route`](../../../docs/project/architecture/replica-comparison-20261222.json)
 
@@ -217,7 +217,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 **下一项验收**　磁盘满、旧快照回灌、损坏、冷恢复和断电分开测试，未决事务与去重键不丢失。
 
-[`crates/wrp-replication/src/store.rs`](../../../crates/wrp-replication/src/store.rs) · [`crates/wrp-store/src/lib.rs`](../../../crates/wrp-store/src/lib.rs) · [`crates/wrp-world-store/src/lib.rs`](../../../crates/wrp-world-store/src/lib.rs) · [`crates/wrp-social-store/src/lib.rs`](../../../crates/wrp-social-store/src/lib.rs) · [`crates/wrp-store/src/client.rs`](../../../crates/wrp-store/src/client.rs) · [`crates/wrp-store/src/client/tests.rs`](../../../crates/wrp-store/src/client/tests.rs)
+[`crates/wrp-replication/src/store.rs`](../../../crates/wrp-replication/src/store.rs) · [`crates/wrp-store/src/lib.rs`](../../../crates/wrp-store/src/lib.rs) · [`crates/wrp-world-store/src/lib.rs`](../../../crates/wrp-world-store/src/lib.rs) · [`crates/wrp-social-store/src/lib.rs`](../../../crates/wrp-social-store/src/lib.rs) · [`crates/wrp-store/src/client.rs`](../../../crates/wrp-store/src/client.rs) · [`crates/wrp-store/src/client/tests.rs`](../../../crates/wrp-store/src/client/tests.rs) · [`crates/wrp-store/src/publisher.rs`](../../../crates/wrp-store/src/publisher.rs)
 
 对应三机记录　[`world/all-physical-hosts-restart-retained-databases`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/all-balances-retained-after-full-restart`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/journal-prepared-while-quorum-unavailable`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`workshop/journal-key-only-after-restart`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`asset/journal-import-retained-after-restart`](../../../docs/project/architecture/replica-comparison-20261222.json) · [`account/replacement-retained-after-restart`](../../../docs/project/architecture/replica-comparison-20261222.json)
 

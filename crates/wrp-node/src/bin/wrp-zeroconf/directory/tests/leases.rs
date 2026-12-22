@@ -138,7 +138,8 @@ fn an_auto_session_waits_for_a_live_listener_before_allocating_ports() {
     state.attach_at("a", address(100), now).unwrap();
     state.attach_at("b", address(101), now).unwrap();
     let cmd = json!({"type":"tunnel_open","session":"auto-1","initiator":"a","peer":"b","require_listener":true});
-    let reply = open_tunnel(&mut state, &cmd, address(100), address(100).ip());
+    let control = std::sync::Arc::new(UdpSocket::bind(address(0)).unwrap());
+    let reply = open_tunnel(&mut state, &cmd, address(100), &control);
     assert_eq!(reply[0].0["reason"], "unattached");
     assert!(state.tunnels.is_empty());
 }

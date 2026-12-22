@@ -1,5 +1,6 @@
 //! Local demonstration node and candidate selection.
 mod client;
+mod publisher;
 use crate::advertisement::{load_signer, parse_advertise_entry, registration_message};
 use crate::args::NodeArgs;
 use crate::common::{
@@ -46,6 +47,21 @@ pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
     if !valid_id_str(&node_id) {
         return Err("invalid --id".into());
     }
+    // Commit a requested retirement even if resolution or bind later fails.
+    // No network action may leave an unsaved threshold on a signed publisher.
+    let mut journal = publisher::open(args, signer.as_ref())?;
+    let retirement = match &signer {
+        Some(signer) if args.revoke || args.retry_withdrawal => {
+            if args.rendezvous.is_none() && args.relay.is_none() {
+                return Err("need --rendezvous or --relay for withdrawal".into());
+            }
+            Some((
+                signer,
+                publisher::prepare_withdrawal(args, journal.as_mut())?,
+            ))
+        }
+        _ => None,
+    };
     let bind = resolve_socket(&args.listen)?;
     let socket = UdpSocket::bind(bind).map_err(|error| format!("bind failed: {error}"))?;
     let local = socket.local_addr().map_err(|error| error.to_string())?;
@@ -115,49 +131,13 @@ pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
         .or(args.rendezvous.as_deref())
         .unwrap_or(servers_text);
     let servers = resolve_list(servers_text)?;
-    let relays = resolve_list(relays_text)?;
     if servers.is_empty() {
         return Err("no server endpoint".into());
     }
-    if let (true, Some(signer)) = (args.revoke, &signer) {
-        let seq = args
-            .revoke_seq
-            .parse::<u64>()
-            .map_err(|_| "invalid --revoke-seq")?;
-        let proof = signer.withdrawal(seq)?;
-        let message = json!({"type":"withdraw","withdrawal":proof});
-        let mut confirmed = 0;
-        let mut reply = Value::Null;
-        // A withdrawal does not re-register the route. Send the same proof to
-        // every configured directory and record partial confirmation explicitly.
-        for server in &servers {
-            node.send(&message, *server);
-            if let Some((observed, _)) = node.wait_for(
-                |msg, source| {
-                    source == *server
-                        && ((msg["type"] == "revoked"
-                            && msg["node_id"] == node_id
-                            && msg["seq"] == proof.through)
-                            || msg["type"] == "error")
-                },
-                Duration::from_secs(1),
-            ) {
-                if observed["type"] == "revoked" {
-                    confirmed += 1;
-                }
-                reply = observed;
-            }
-        }
-        let ok = confirmed == servers.len();
-        println!(
-            "{}",
-            json!({"event":"revoke","node_id":node_id,"reply":reply,"confirmed":confirmed,"directories":servers.len(),"complete":ok})
-        );
-        return Ok(if ok { 0 } else { 1 });
+    if let Some((signer, through)) = retirement {
+        return publisher::withdraw(args, signer, through, &mut node, &servers);
     }
-    for relay in &relays {
-        let _ = node.attach(*relay);
-    }
+    let relays = resolve_list(relays_text)?;
 
     let mut candidates: Vec<Value> = Vec::new();
     if !args.no_direct {
@@ -200,10 +180,19 @@ pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
         }
     }
 
-    let mut sequence = args.sequence;
+    if journal.is_some() {
+        // An invalid local configuration must not retire a working responder.
+        crate::advertisement::signed_candidates(&candidates)?;
+    }
+    let mut publication = publisher::Session::start(journal, args.sequence)?;
+    let mut sequence = publication.sequence();
     let mut registered_once = false;
     let mut observed_reply: Option<Value> = None;
     let mut message = registration_message(signer.as_ref(), &node_id, sequence, &candidates)?;
+    for relay in &relays {
+        let _ = node.attach(*relay);
+    }
+    publication.check()?;
     for server in &servers {
         if let Some(reply) = node.send_registration(*server, &message) {
             registered_once = true;
@@ -212,6 +201,7 @@ pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
             }
         }
     }
+    publication.reconcile(signer.as_ref(), &node, &servers)?;
     if !registered_once {
         return Err("rendezvous register failed".into());
     }
@@ -232,8 +222,7 @@ pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
                         if let Some(scope) = candidate_scope(&text) {
                             if let Some(candidate) = make_candidate(scope, &text, port, 240, 1) {
                                 candidates.push(candidate);
-                                sequence =
-                                    sequence.checked_add(1).ok_or("route sequence exhausted")?;
+                                sequence = publication.advance()?;
                                 message = registration_message(
                                     signer.as_ref(),
                                     &node_id,
@@ -251,6 +240,7 @@ pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
         }
     }
 
+    publication.check()?;
     let now = epoch_seconds();
     let invite = if let Some(ad) = message.get("advertisement") {
         json!({"profile":PROFILE, "node_id":node_id, "advertisement":ad,
@@ -276,7 +266,7 @@ pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
     let _ = std::io::stdout().flush();
 
     if args.revoke {
-        let message = json!({"type":"revoke","node_id":node_id,"seq":args.revoke_seq});
+        let message = json!({"type":"revoke","node_id":node_id,"seq":args.revoke_seq.unwrap_or(1).to_string()});
         node.send(&message, servers[0]);
         let reply = node
             .wait_for(
@@ -298,19 +288,25 @@ pub(super) fn run_node(args: &NodeArgs) -> Result<i32, String> {
         let refresh = Duration::from_secs(args.refresh_seconds);
         let mut last_route = Instant::now();
         let mut last_attach = Instant::now();
+        let mut last_guard = Instant::now();
         loop {
             if let Some((msg, addr)) = node.recv(Duration::from_millis(200)) {
                 node.handle_local(&msg, addr);
+            }
+            if last_guard.elapsed() >= Duration::from_secs(1) {
+                publication.check()?;
+                last_guard = Instant::now();
             }
             // Attachment is a short transport lease independent of publication.
             if last_attach.elapsed() >= wrp_node::tunnel::RENEW_INTERVAL {
                 for relay in &relays {
                     node.send(&json!({"type":"attach","node_id":node_id}), *relay);
                 }
+                publication.reconcile(signer.as_ref(), &node, &servers)?;
                 last_attach = Instant::now();
             }
             if !refresh.is_zero() && last_route.elapsed() >= refresh {
-                sequence = sequence.checked_add(1).ok_or("route sequence exhausted")?;
+                sequence = publication.advance()?;
                 let message =
                     registration_message(signer.as_ref(), &node_id, sequence, &candidates)?;
                 for server in &servers {

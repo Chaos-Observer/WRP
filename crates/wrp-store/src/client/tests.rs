@@ -1,31 +1,12 @@
 use super::*;
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::testdir::TestDir;
 const A: AccountId = AccountId([1; 32]);
 const B: AccountId = AccountId([2; 32]);
 const KEY: OperationId = OperationId([3; 16]);
 const SCOPE: [u8; 32] = [4; 32];
-static NEXT: AtomicU64 = AtomicU64::new(0);
-struct TestDir(std::path::PathBuf);
 impl TestDir {
-    fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "wrp-client-log-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&dir).unwrap();
-        Self(dir)
-    }
-    fn path(&self) -> std::path::PathBuf {
-        self.0.join("client.sqlite")
-    }
     fn open(&self) -> ClientJournal {
         ClientJournal::open(self.path(), SCOPE).unwrap()
-    }
-}
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

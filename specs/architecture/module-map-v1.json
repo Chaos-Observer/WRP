@@ -1,7 +1,7 @@
 {
   "schema": "wrp-module-map/1",
   "baseline": "1.2-candidate",
-  "release_revision": 5,
+  "release_revision": 6,
   "components": [
     {
       "id": "Protocol",
@@ -60,10 +60,10 @@
       "interfaces": ["I01", "I04", "I15"],
       "architecture": ["R04", "R05"],
       "release": ["NET-001", "NET-002", "NET-003"],
-      "code": ["crates/wrp-node/src/connection/discovery.rs", "crates/wrp-node/src/connection/turn_relay.rs", "crates/wrp-node/src/connection/tunnel/host.rs", "crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs", "experiments/wrp-link/src/transport.rs"],
+      "code": ["crates/wrp-node/src/connection/discovery.rs", "crates/wrp-node/src/connection/turn_relay.rs", "crates/wrp-node/src/connection/tunnel/host.rs", "crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs", "experiments/wrp-link/src/transport.rs", "crates/wrp-node/src/bin/wrp-zeroconf/node/publisher.rs", "crates/wrp-node/src/bin/wrp-zeroconf/directory/tunnels.rs"],
       "status": "physical",
       "contract": "发现候选端点，认证、选路、迁移与重连。Link 是使用接口的客户端。",
-      "current": "Link 有三机自动与强制公共中继记录。固定成员 QUIC 另有选路实现。目录重启与租约恢复只在本机验证。",
+      "current": "Link 有三机自动和强制公共中继记录。固定成员 QUIC 另有选路实现。目录重启、发布端序号、撤销补发和短租约恢复只在本机验证。",
       "gate": "跨运营商及 UDP 受限网络中切换直连和独立中继，主体、权限和原操作键保持一致。",
       "physical": ["link/auto", "link/relay-only", "world/ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route"]
     },
@@ -159,7 +159,7 @@
       "interfaces": ["I05", "I06", "I15"],
       "architecture": ["R14", "R15"],
       "release": ["STORE-001"],
-      "code": ["crates/wrp-replication/src/store.rs", "crates/wrp-store/src/lib.rs", "crates/wrp-world-store/src/lib.rs", "crates/wrp-social-store/src/lib.rs", "crates/wrp-store/src/client.rs", "crates/wrp-store/src/client/tests.rs"],
+      "code": ["crates/wrp-replication/src/store.rs", "crates/wrp-store/src/lib.rs", "crates/wrp-world-store/src/lib.rs", "crates/wrp-social-store/src/lib.rs", "crates/wrp-store/src/client.rs", "crates/wrp-store/src/client/tests.rs", "crates/wrp-store/src/publisher.rs"],
       "status": "physical",
       "contract": "持久化日志、投票、快照、去重与待发记录，保证恢复前缀连续。",
       "current": "三机保留数据库重启，工坊收件游标和资产原操作均可恢复。只读导入一次保存原件和决定。本机事务中断已测，物理断电与长期归档未验收。",

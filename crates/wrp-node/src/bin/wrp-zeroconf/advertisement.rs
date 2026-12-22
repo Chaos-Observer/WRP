@@ -31,7 +31,7 @@ pub(super) fn parse_advertise_entry(
 
 pub(super) struct Signer {
     seed: [u8; 32],
-    public_bytes: [u8; 32],
+    pub(super) public_bytes: [u8; 32],
     pub(super) public: String,
     advertisement_id: String,
 }
@@ -61,7 +61,7 @@ pub(super) fn load_signer(seed_hex: &str) -> Result<Signer, String> {
     })
 }
 
-fn signed_candidates(candidates: &[Value]) -> Result<Vec<Candidate>, String> {
+pub(super) fn signed_candidates(candidates: &[Value]) -> Result<Vec<Candidate>, String> {
     let mut list: Vec<Candidate> = Vec::new();
     for value in candidates {
         let Ok(candidate) = serde_json::from_value::<Candidate>(value.clone()) else {
@@ -96,6 +96,9 @@ fn signed_candidates(candidates: &[Value]) -> Result<Vec<Candidate>, String> {
             "signed registration needs at least one public or private non-loopback candidate"
                 .into(),
         );
+    }
+    if list.len() > wrp_protocol::connectivity::MAX_CANDIDATES {
+        return Err("too many signed route candidates".into());
     }
     Ok(list)
 }

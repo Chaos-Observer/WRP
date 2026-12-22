@@ -1,6 +1,6 @@
 {
   "document": "wrp-release-design",
-  "revision": 5,
+  "revision": 6,
   "status": "design-candidate",
   "last_reviewed": "2026-12-22",
   "normative_status": "candidate-design; not a frozen public wire profile",
@@ -282,9 +282,12 @@
         "tools/verify_route_withdrawal_v1.mjs",
         "crates/wrp-protocol/src/connectivity.rs",
         "tools/verify_zero_config_v1.mjs",
-        "crates/wrp-node/src/connection/discovery.rs"
+        "crates/wrp-node/src/connection/discovery.rs",
+        "crates/wrp-store/src/publisher.rs",
+        "crates/wrp-node/src/bin/wrp-zeroconf/node/publisher.rs",
+        "crates/wrp-node/tests/zeroconf_cli/publisher.rs"
       ],
-      "blocking_reason": "Signed withdrawal, persistence, partial confirmation and relay recovery have local tests. Offline reconciliation, multi-operator propagation, Sybil resistance and transport-bound enrollment are not public-ready.",
+      "blocking_reason": "Persistent sequence allocation, signed withdrawal, partial confirmation and late directory reconciliation are covered by loopback tests. No acceptance for cross-device key reuse, operator independence or public deployment.",
       "acceptance_scenarios": [
         "AC-DISCOVERY-POISON",
         "AC-PRIVATE-INVITE-REVOKE",
@@ -310,7 +313,9 @@
         "tools/wrp_zeroconf.py",
         "experiments/wrp-link/README.md",
         "experiments/wrp-link/src/transport.rs",
-        "experiments/wrp-link/three-host-alpha2.json"
+        "experiments/wrp-link/three-host-alpha2.json",
+        "crates/wrp-node/src/bin/wrp-zeroconf/directory/tunnels.rs",
+        "crates/wrp-node/tests/zeroconf_cli/relay.rs"
       ],
       "blocking_reason": "Link has automatic and relay-only experimental runs using temporary endpoints. Neither independent relay failover, account-bound replicated operations, operator quotas nor cross-carrier coverage has been demonstrated.",
       "acceptance_scenarios": [

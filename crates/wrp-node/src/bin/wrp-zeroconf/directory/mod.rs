@@ -5,19 +5,21 @@ mod relay;
 mod store;
 #[cfg(test)]
 mod tests;
+mod tunnels;
 mod wire;
 use crate::common::{
     candidate_ok, decimal, epoch_seconds, error, resolve_socket, valid_id, valid_window,
     MAX_ATTACHED, MAX_CANDIDATES, MAX_CONTROL_BYTES, PROFILE,
 };
 use commit::{apply_revocation, registration};
-use relay::{allocate, data, join_tunnel, open_tunnel, turn_listen, turn_permit};
+use relay::{allocate, data, turn_listen, turn_permit};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+use tunnels::{join_tunnel, open_tunnel};
 use wrp_protocol::connectivity::{withdrawal::Withdrawal, Advertisement};
 
 use leases::{Attachment, RateLimiter};
@@ -305,7 +307,7 @@ pub(super) fn run_serve(
         }
     };
     let local = socket.local_addr().expect("bound socket has local address");
-    let bind_ip = local.ip();
+    let socket = std::sync::Arc::new(socket);
     let mut buffer = [0u8; MAX_CONTROL_BYTES + 1];
     let mut limiter = RateLimiter::default();
     let mut state = State {
@@ -347,7 +349,7 @@ pub(super) fn run_serve(
                     continue;
                 };
                 let replies = match msg.get("type").and_then(Value::as_str) {
-                    Some("tunnel_open") => open_tunnel(&mut state, &msg, addr, bind_ip),
+                    Some("tunnel_open") => open_tunnel(&mut state, &msg, addr, &socket),
                     Some("tunnel_join") => join_tunnel(&mut state, &msg, addr),
                     _ => handle(&mut state, &msg, addr),
                 };

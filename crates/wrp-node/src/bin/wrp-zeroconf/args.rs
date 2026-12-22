@@ -17,10 +17,12 @@ pub(super) struct NodeArgs {
     pub(super) secret: String,
     pub(super) no_direct: bool,
     pub(super) revoke: bool,
-    pub(super) revoke_seq: String,
+    pub(super) revoke_seq: Option<u64>,
+    pub(super) retry_withdrawal: bool,
+    pub(super) publisher_store: Option<PathBuf>,
     pub(super) signing_key: Option<String>,
     pub(super) refresh_seconds: u64,
-    pub(super) sequence: u64,
+    pub(super) sequence: Option<u64>,
 }
 
 pub(super) struct TunnelHostArgs {
@@ -87,10 +89,12 @@ fn parse_node_args(args: &[String]) -> Result<NodeArgs, String> {
         secret: std::env::var("WRP_ZEROCONF_SECRET").unwrap_or_else(|_| DEFAULT_SECRET.to_string()),
         no_direct: false,
         revoke: false,
-        revoke_seq: "1".into(),
+        revoke_seq: None,
+        retry_withdrawal: false,
+        publisher_store: None,
         signing_key: std::env::var("WRP_ZEROCONF_SIGNING_KEY").ok(),
         refresh_seconds: 300,
-        sequence: 1,
+        sequence: None,
     };
     let take = |index: &mut usize, name: &str| -> Result<String, String> {
         *index += 1;
@@ -110,14 +114,28 @@ fn parse_node_args(args: &[String]) -> Result<NodeArgs, String> {
             "--advertise" => parsed.advertise = Some(take(&mut index, "--advertise")?),
             "--peer-invite" => parsed.peer_invite = Some(take(&mut index, "--peer-invite")?),
             "--secret" => parsed.secret = take(&mut index, "--secret")?,
-            "--revoke-seq" => parsed.revoke_seq = take(&mut index, "--revoke-seq")?,
+            "--revoke-seq" => {
+                parsed.revoke_seq = Some(
+                    take(&mut index, "--revoke-seq")?
+                        .parse::<u64>()
+                        .ok()
+                        .filter(|n| *n > 0)
+                        .ok_or("invalid --revoke-seq")?,
+                );
+            }
+            "--retry-withdrawal" => parsed.retry_withdrawal = true,
+            "--publisher-store" => {
+                parsed.publisher_store = Some(PathBuf::from(take(&mut index, "--publisher-store")?))
+            }
             "--signing-key" => parsed.signing_key = Some(take(&mut index, "--signing-key")?),
             "--sequence" => {
-                parsed.sequence = take(&mut index, "--sequence")?
-                    .parse::<u64>()
-                    .ok()
-                    .filter(|n| *n > 0)
-                    .ok_or("invalid --sequence")?;
+                parsed.sequence = Some(
+                    take(&mut index, "--sequence")?
+                        .parse::<u64>()
+                        .ok()
+                        .filter(|n| *n > 0)
+                        .ok_or("invalid --sequence")?,
+                );
             }
             "--refresh-seconds" => {
                 let value = take(&mut index, "--refresh-seconds")?;
@@ -133,6 +151,30 @@ fn parse_node_args(args: &[String]) -> Result<NodeArgs, String> {
     }
     if parsed.id.is_empty() && parsed.signing_key.is_none() {
         return Err("node requires --id (or --signing-key)".into());
+    }
+    if parsed.publisher_store.is_some()
+        && (parsed.signing_key.is_none() || parsed.peer_invite.is_some())
+    {
+        return Err("--publisher-store requires a signed directory node".into());
+    }
+    if parsed.retry_withdrawal
+        && (parsed.publisher_store.is_none()
+            || parsed.revoke
+            || parsed.revoke_seq.is_some()
+            || parsed.sequence.is_some())
+    {
+        return Err("--retry-withdrawal only reads an existing --publisher-store".into());
+    }
+    if parsed.revoke_seq.is_some() && !parsed.revoke {
+        return Err("--revoke-seq requires --revoke".into());
+    }
+    if (parsed.revoke || parsed.retry_withdrawal)
+        && (parsed.peer_invite.is_some() || parsed.peer.is_some())
+    {
+        return Err("withdrawal cannot be combined with a peer request".into());
+    }
+    if parsed.revoke && parsed.publisher_store.is_some() && parsed.sequence.is_some() {
+        return Err("use --revoke-seq for a withdrawal".into());
     }
     Ok(parsed)
 }
