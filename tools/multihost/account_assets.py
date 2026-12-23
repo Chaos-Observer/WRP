@@ -95,7 +95,14 @@ def journal(trial, command, actor=1, *options, error=None, discard=False):
         raise ValueError("unexpected journal options")
     result = trial.native.invoke(actor, command, journal=True, option=options[0] if options else None)
     if error:
-        return result.returncode == 1 and error in json.loads(result.stderr)["error"]
+        if result.returncode != 1 or result.stdout:
+            return False
+        if error == NO_QUORUM:
+            failure = ClientFailure("journal", result, NO_QUORUM)
+            if failure.reason != "quorum-read-unavailable":
+                raise failure
+            return json.loads(result.stderr).get("outcome") == "unknown_if_sent"
+        return error in json.loads(result.stderr)["error"]
     if result.returncode:
         raise ClientFailure("journal", result, "no enrolled account assets replica provided a matching quorum read")
     return None if discard else json.loads(result.stdout)

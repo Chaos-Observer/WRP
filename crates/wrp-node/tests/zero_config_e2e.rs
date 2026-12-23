@@ -428,6 +428,64 @@ fn world_client_uses_tunnel_listener_with_auto_session_without_rendezvous() {
     assert!(reply.get("Description").is_some(), "{reply}");
 }
 
+#[test]
+fn unchanged_discovery_survives_either_relay_loss_and_fails_closed_when_both_stop() {
+    fn relay(host: &str, peer: &str) -> ((Process, Process), String) {
+        let (server, ready) = spawn_reader(
+            env!("CARGO_BIN_EXE_wrp-zeroconf"),
+            &["serve", "--listen", "127.0.0.1:0"],
+        );
+        assert_eq!(ready["event"], "listening");
+        let address = format!("127.0.0.1:{}", ready["port"].as_u64().unwrap());
+        let (listener, ready) = spawn_reader(
+            env!("CARGO_BIN_EXE_wrp-zeroconf"),
+            &[
+                "tunnel-host",
+                "--id",
+                peer,
+                "--relay",
+                &address,
+                "--target",
+                host,
+            ],
+        );
+        assert_eq!(ready["event"], "tunnel-host-ready");
+        ((server, listener), address)
+    }
+
+    let directory = Directory::new();
+    let base = &directory.0;
+    credentials(base, "host");
+    credentials(base, "client");
+    let (_host, host) = start_host(base);
+    write_client_config(base, &host);
+    for stop_primary in [true, false] {
+        let (a, first) = relay(&host, "coast-a");
+        let (b, second) = relay(&host, "coast-b");
+        let path = base.join("discovery-pair.json");
+        let config = json!({
+            "tunnel": { "relay": first, "node_id": "observer", "session": "auto", "peer": "coast-a" },
+            "standby_tunnel": { "relay": second, "node_id": "observer", "session": "auto", "peer": "coast-b" }
+        }).to_string();
+        std::fs::write(&path, &config).unwrap();
+        let resolved = discovery::resolve(&path).unwrap();
+        assert_eq!(resolved.addresses.len(), 2);
+        assert_ne!(resolved.addresses[0], resolved.addresses[1]);
+        drop(resolved);
+        let (lost, survivor) = if stop_primary { (a, b) } else { (b, a) };
+        drop(lost);
+        let reply = run_world_client(base, Some(path.to_str().unwrap()));
+        assert!(reply.get("Description").is_some(), "{reply}");
+        drop(survivor);
+        let error = discovery::resolve(&path).err().expect("two absent relays");
+        assert_eq!(
+            error.to_string(),
+            "no configured tunnel could be established"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), config);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn world_client_reaches_host_through_standard_turn_allocation() {
     use std::collections::HashMap;

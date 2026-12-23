@@ -63,6 +63,6 @@ if __name__=='__main__':
             target=Path(tmp)/'wrp_runtime'
             target.mkdir()
             for name in ['__init__','mesh','mesh_agent','mesh_sdk','custody']:
-                shutil.copyfile(ROOT/'wrp_runtime'/(name+'.py'),target/(name+'.py'))
+                shutil.copyfile(ROOT/'conformance'/'python'/'wrp_runtime'/(name+'.py'),target/(name+'.py'))
             shutil.copyfile(__file__,Path(tmp)/'run.py')
             subprocess.run([sys.executable,'-I','-B','run.py','worker'],cwd=tmp,check=True)

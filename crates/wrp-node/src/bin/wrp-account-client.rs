@@ -37,7 +37,7 @@ async fn run() -> Result<()> {
     };
     let client = open_client(Path::new(&args[0]))?;
     let result = execute(&client, &input).await;
-    client.close().await;
+    client.finish_command().await;
     let reply = result?;
     if export {
         let Response::Snapshot(v) = reply else {

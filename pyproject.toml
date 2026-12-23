@@ -3,9 +3,9 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "wrp-workshop"
+name = "wrp-conformance"
 version = "0.1.0a1"
-description = "WRP workshop and distributed MESH reference runtimes"
+description = "Protocol conformance checks and model-based validation for the WRP Rust runtime"
 requires-python = ">=3.10"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
@@ -13,12 +13,12 @@ readme = "README.md"
 dependencies = []
 
 [project.optional-dependencies]
-mesh = ["cryptography>=50.0.2,<51"]
-test = ["cbor2>=5.6,<6", "cryptography>=50.0.2,<51", "jsonschema>=4.23,<5"]
-
-[project.scripts]
-wrp = "wrp.cli:main"
-wrp-mesh = "wrp_runtime.mesh_cli:main"
+test = ["cbor2>=5.6,<6", "cryptography>=50.0.2,<51", "jsonschema>=4.23,<5", "pytest>=8.3,<10"]
 
 [tool.setuptools]
-packages = ["wrp", "wrp_runtime"]
+packages = []
+py-modules = []
+
+[tool.pytest.ini_options]
+testpaths = ["conformance", "tools"]
+norecursedirs = ["target", "target-*", "artifacts", "build", "dist", ".venv", ".pytest_cache"]

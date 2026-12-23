@@ -1,6 +1,7 @@
 """Independent world scenario for the authenticated multi-host runner."""
 
 from concurrent.futures import ThreadPoolExecutor
+import time
 from . import Trial
 
 
@@ -38,9 +39,27 @@ def run(trial: Trial):
         "enrolled-client-recovers-key-after-physical-leader-loss-with-unchanged-config",
         trial.routed_request(original_lookup).get("Found", {}).get("revision") == "1",
     )
+    def replay_original_after_leader_loss():
+        # This is an explicit retry of the same operation and intent after an
+        # Unavailable response. The client itself never resubmits a write.
+        # Bound the retry window so leadership convergence is observable.
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            result = trial.routed_request(original)
+            if isinstance(result, dict):
+                applied = result.get("Applied")
+                if isinstance(applied, dict):
+                    return applied.get("replayed") is True
+                if "Unavailable" not in result:
+                    return False
+            elif result != "Unavailable":
+                return False
+            time.sleep(0.1)
+        return False
+
     trial.check(
         "enrolled-client-explicit-original-command-replays-after-physical-leader-loss",
-        trial.routed_request(original).get("Applied", {}).get("replayed") is True,
+        replay_original_after_leader_loss(),
     )
     replay = trial.request(replacement, original).get("Applied", {})
     trial.check(
@@ -51,16 +70,28 @@ def run(trial: Trial):
         "majority-continues-with-second-actor",
         trial.request(replacement, admit(2, "Join"), actor=2).get("Applied", {}).get("revision") == "2",
     )
+    last_move_tick = {}
+
+    def move(actor, key, check_name):
+        previous_tick = last_move_tick.get(actor)
+        if previous_tick is not None:
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                current = trial.snapshot(replacement).get("Snapshot")
+                if isinstance(current, dict) and int(current["tick"]) > previous_tick:
+                    break
+                time.sleep(0.02)
+            else:
+                raise RuntimeError("world logical tick did not advance before the next movement")
+        result = trial.request(replacement, admit(key, {"Move": {"x": 1, "z": 0}}), actor=actor)
+        applied = result.get("Applied", {})
+        trial.check(check_name, bool(applied))
+        last_move_tick[actor] = int(applied["tick"])
+
     for key in range(3, 9):
-        trial.check(
-            f"ordered-world-move-{key}",
-            "Applied" in trial.request(replacement, admit(key, {"Move": {"x": 1, "z": 0}})),
-        )
+        move(1, key, f"ordered-world-move-{key}")
     for key in range(3, 9):
-        trial.check(
-            f"second-actor-move-{key}",
-            "Applied" in trial.request(replacement, admit(key, {"Move": {"x": 1, "z": 0}}), actor=2),
-        )
+        move(2, key, f"second-actor-move-{key}")
     gather = admit(20, {"Gather": {"resource": 0}})
     with ThreadPoolExecutor(max_workers=2) as pool:
         a = pool.submit(trial.request, replacement, gather, 1)

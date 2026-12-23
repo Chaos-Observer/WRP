@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 体验和反馈 | [试用指南](../tools/release/preview-readme.md) · [报告格式](../specs/validation/trial-report-v1.json) | [原生启动器](../crates/wrp-node/src/bin/wrp-trial/) · [离线汇总](../tools/evidence/trial.py) |
 | 运行一个节点或三个副本 | [运行手册](current/operations/node-guide.md) | [Rust 节点](../crates/wrp-node/) |
-| 扩展一个模块 | [工程边界](current/architecture/modules.md) · [系统责任](current/architecture/system.md) | [模块到代码](current/architecture/module-index.md) |
+| 扩展一个模块 | [工程边界](current/architecture/modules.md) · [系统责任](current/architecture/system.md) · [实现组合与实例剖面](current/architecture/implementation-composition.md) | [模块到代码](current/architecture/module-index.md) |
 | 实现兼容客户端 | [协议与状态](current/architecture/protocol.md) · [原操作恢复](current/runtime/client-recovery.md) | [机器规约](../specs/) · [一致性检查](../conformance/) |
 | 接入个人服务 | [身份与资产库](current/architecture/personal.md) · [社交与消息](current/domains/social.md) | [账户](../crates/wrp-core/src/account.rs) · [社交](../crates/wrp-social/) |
 | 处理物品和交易 | [资产交互](current/domains/assets.md) · [跨域终局](current/architecture/state.md) | [交接协调器](../crates/wrp-core/src/transfer.rs) |
@@ -17,3 +17,5 @@
 | 准备可分发版本 | [验收](current/acceptance.md) · [发布策略](current/release-design/README.md) · [打包](current/release-design/artifact-procedure.md) | [工具](../tools/) · [依赖矩阵](../specs/release/v1-design-plan.json) |
 
 [可核对的架构清单](current/architecture/traceability.md)包含 16 个组件、16 个接口、40 项需求与 24 个验收场景。接口描述的是逻辑边界，线上互操作必须使用已选剖面的确切编码、版本和测试向量。
+
+Python 源码只属于[验证层](../conformance/python/README.md)，供模型、向量和实验夹具使用。生产节点和世界服务属于 Rust 工作区。

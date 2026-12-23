@@ -1,8 +1,8 @@
 {
   "document": "wrp-release-design",
-  "revision": 8,
+  "revision": 9,
   "status": "design-candidate",
-  "last_reviewed": "2026-12-22",
+  "last_reviewed": "2026-12-23",
   "normative_status": "candidate-design; not a frozen public wire profile",
   "baseline": [
     "docs/current/first-distributed-design.md",
@@ -48,7 +48,8 @@
         "docs/current/architecture/modules.md",
         "specs/validation/runs/replica-physical-20261222.json",
         "specs/validation/runs/workshop-journal-physical-20261222.json",
-        "specs/validation/runs/replica-comparison-alpha11.json"
+        "specs/validation/runs/replica-comparison-20261222.json",
+        "specs/validation/runs/replication-physical-seven-20261223.json"
       ],
       "blocking_reason": "Current services use static trusted CFT groups and do not constitute a public independent-operator mesh.",
       "acceptance_scenarios": [
@@ -106,10 +107,10 @@
         "crates/wrp-node/src/bin/wrp-account-companion.rs",
         "tools/fixtures/verify_account_region.py",
         "specs/validation/summaries/account-region-20261221.json",
-        "specs/validation/runs/replica-comparison-alpha11.json",
+        "specs/validation/runs/replica-comparison-20261222.json",
         "tools/multihost/account.py",
         "docs/current/domains/assets.md",
-        "specs/validation/runs/account-assets-comparison-alpha11.json",
+        "specs/validation/runs/account-assets-comparison-20261222-v4.json",
         "crates/wrp-replication/src/account_assets/admission.rs",
         "crates/wrp-node/src/services/account_assets/mod.rs",
         "tools/multihost/account_assets.py"
@@ -166,11 +167,12 @@
         "crates/wrp-node/src/clients/workshop_client/journal.rs",
         "specs/validation/runs/workshop-journal-physical-20261222.json",
         "specs/validation/runs/replica-physical-20261222.json",
-        "specs/validation/runs/replica-comparison-alpha11.json",
+        "specs/validation/runs/replica-comparison-20261222.json",
         "specs/assets/recovery.schema.json",
         "specs/assets/recovery-vectors.json",
         "docs/current/domains/assets.md",
-        "specs/validation/runs/account-assets-comparison-alpha11.json"
+        "specs/validation/runs/account-assets-comparison-20261222-v4.json",
+        "specs/validation/runs/replication-physical-seven-20261223.json"
       ],
       "blocking_reason": "Workshop and asset journals recover retained requests across leader loss. The two runs used six separate groups, with all clients on Windows. The portal handoff is a separate loopback test. No proof of cross-device recovery or public relay change.",
       "acceptance_scenarios": [
@@ -195,7 +197,7 @@
       "evidence": [
         "docs/current/runtime/membership-transition-v1.md",
         "docs/current/domains/assets.md",
-        "specs/validation/runs/account-assets-comparison-alpha11.json"
+        "specs/validation/runs/account-assets-comparison-20261222-v4.json"
       ],
       "blocking_reason": "Dynamic membership and operator lifecycle are not implemented for public operation.",
       "acceptance_scenarios": [
@@ -220,9 +222,9 @@
         "docs/current/acceptance.md",
         "docs/current/runtime/client-recovery.md",
         "specs/validation/runs/workshop-journal-physical-20261222.json",
-        "specs/validation/runs/replica-comparison-alpha11.json",
+        "specs/validation/runs/replica-comparison-20261222.json",
         "docs/current/domains/assets.md",
-        "specs/validation/runs/account-assets-comparison-alpha11.json"
+        "specs/validation/runs/account-assets-comparison-20261222-v4.json"
       ],
       "blocking_reason": "Archive lifecycle, full backup/restore and disk-exhaustion runbooks need a common candidate evidence set.",
       "acceptance_scenarios": [
@@ -253,14 +255,14 @@
         "experiments/wrp-link/three-host-alpha2.json",
         "specs/validation/runs/workshop-journal-physical-20261222.json"
       ],
-      "blocking_reason": "The three-host private run simulated an unavailable IPv6 route. Separate Link relay experiments do not establish direct public IPv6, carrier diversity or unrestricted reachability.",
+      "blocking_reason": "当前发布包只通过 IPv6 与 IPv4 回环及授权私网 IPv4。没有免用户配置的公网 IPv6、跨运营商 QUIC 或全球接力服务。",
       "acceptance_scenarios": [
         "AC-GLOBAL-IPV6",
         "AC-IPV4-FALLBACK",
         "AC-UDP-BLOCK",
         "AC-PATH-CHANGE"
       ],
-      "next_action": "Run the N2 procedure across independent networks with a verified global IPv6 return route. In parallel check users without global IPv6 and with restricted UDP, without requiring router configuration."
+      "next_action": "在两个独立接入网检验公网 IPv6，并覆盖无公网 IPv6 和受限 UDP 的设备。部署已登记的 IPv6/IPv4 中继和有界 HTTPS 目录，避免依赖单一门户。测量最坏延迟、可用性、转发费与元数据披露。"
     },
     {
       "id": "NET-002",
@@ -272,8 +274,8 @@
       ],
       "owner_component": "wrp-node; directory adapter",
       "design_status": "specified",
-      "implementation_status": "implemented_unverified",
-      "test_status": "candidate",
+      "implementation_status": "verified_scoped",
+      "test_status": "verified_scoped",
       "evidence": [
         "docs/current/architecture/network.md",
         "specs/p2p/",
@@ -291,15 +293,18 @@
         "crates/wrp-node/tests/zeroconf_cli/publisher.rs",
         "crates/wrp-node/src/clients/account_assets/diagnostics.rs",
         "tools/multihost/relay.py",
-        "specs/validation/runs/account-assets-comparison-alpha11.json"
+        "specs/validation/runs/account-assets-comparison-20261222-v4.json",
+        "tools/network/verify_private_routes.py",
+        "tools/evidence/distributed.py",
+        "tools/evidence/recovery.py"
       ],
-      "blocking_reason": "Persistent sequence allocation, signed withdrawal, partial confirmation and late directory reconciliation are covered by loopback tests. No acceptance for cross-device key reuse, operator independence or public deployment.",
+      "blocking_reason": "签名发布、撤回和重启接续只在固定私网成员与单一控制者下验证。未验证跨运营者信任、公开目录和全球路由。",
       "acceptance_scenarios": [
         "AC-DISCOVERY-POISON",
         "AC-PRIVATE-INVITE-REVOKE",
         "AC-BOOTSTRAP-OFFLINE"
       ],
-      "next_action": "Exercise signed publication, withdrawal and late-joining directory reconciliation across independent operators, then verify private invite expiry and rotation."
+      "next_action": "在不同所有者控制的目录上核验公钥轮换、过期邀请拒绝、撤销收敛、脱机恢复及迟到记录对账。"
     },
     {
       "id": "NET-003",
@@ -310,8 +315,8 @@
       ],
       "owner_component": "transport adapter",
       "design_status": "specified",
-      "implementation_status": "candidate",
-      "test_status": "candidate",
+      "implementation_status": "verified_scoped",
+      "test_status": "implemented_unverified",
       "evidence": [
         "docs/current/architecture/network.md",
         "tools/network/zero_config_lab.py",
@@ -320,15 +325,16 @@
         "experiments/wrp-link/src/transport.rs",
         "experiments/wrp-link/three-host-alpha2.json",
         "crates/wrp-node/src/bin/wrp-zeroconf/directory/tunnels.rs",
-        "crates/wrp-node/tests/zeroconf_cli/relay.rs"
+        "crates/wrp-node/tests/zeroconf_cli/relay.rs",
+        "tools/evidence/distributed.py"
       ],
-      "blocking_reason": "Link has automatic and relay-only experimental runs using temporary endpoints. Neither independent relay failover, account-bound replicated operations, operator quotas nor cross-carrier coverage has been demonstrated.",
+      "blocking_reason": "Fixed-membership relay sessions and route cutover have scoped private-network trials. The current alpha.12 matched account-assets comparison record has not yet been assembled. Public or multi-operator relay behavior remains untested.",
       "acceptance_scenarios": [
         "AC-RELAY-FAILOVER",
         "AC-RELAY-ABUSE",
         "AC-RELAY-UNKNOWN-OP"
       ],
-      "next_action": "Run a replicated operation across a route change and relay withdrawal. Verify stable account, original-key recovery and relay limits with independently operated infrastructure."
+      "next_action": "Run and bind the 74-case account-assets comparison against the final alpha.12 source and exact Windows and Linux binaries, then keep the public-network and operator-independence limits explicit."
     },
     {
       "id": "ASSET-001",
@@ -348,14 +354,15 @@
         "specs/validation/runs/replica-physical-20261222.json",
         "docs/current/domains/agents.md",
         "specs/validation/runs/workshop-journal-physical-20261222.json",
-        "specs/validation/runs/replica-comparison-alpha11.json",
+        "specs/validation/runs/replica-comparison-20261222.json",
         "specs/assets/recovery.schema.json",
         "specs/assets/recovery-vectors.json",
         "docs/current/runtime/client-recovery.md",
-        "specs/validation/runs/account-assets-comparison-alpha11.json",
+        "specs/validation/runs/account-assets-comparison-20261222-v4.json",
         "crates/wrp-replication/src/account_assets/admission.rs",
         "crates/wrp-node/src/services/account_assets/mod.rs",
-        "tools/multihost/account_assets.py"
+        "tools/multihost/account_assets.py",
+        "specs/validation/runs/replication-physical-seven-20261223.json"
       ],
       "blocking_reason": "Ownership-independent location, authenticated account binding and all-service composition remain incomplete.",
       "acceptance_scenarios": [
@@ -381,7 +388,7 @@
       "evidence": [
         "docs/current/architecture/worlds.md",
         "docs/current/domains/assets.md",
-        "specs/validation/runs/account-assets-comparison-alpha11.json",
+        "specs/validation/runs/account-assets-comparison-20261222-v4.json",
         "crates/wrp-replication/src/account_assets/views.rs",
         "crates/wrp-node/src/clients/account_assets/journal.rs"
       ],
@@ -438,7 +445,7 @@
       "evidence": [
         "docs/current/domains/social.md",
         "specs/validation/runs/replica-physical-20261222.json",
-        "specs/validation/runs/replica-comparison-alpha11.json"
+        "specs/validation/runs/replica-comparison-20261222.json"
       ],
       "blocking_reason": "Current replicated service and synthetic-message tests are not a public account-integrated social network. Account admission and independent-operator federation remain incomplete.",
       "acceptance_scenarios": [
@@ -542,7 +549,7 @@
       "evidence": [
         "docs/current/architecture/worlds.md",
         "specs/validation/runs/replica-physical-20261222.json",
-        "specs/validation/runs/replica-comparison-alpha11.json"
+        "specs/validation/runs/replica-comparison-20261222.json"
       ],
       "blocking_reason": "Existing Helios and Alpine are constrained procedural scenarios, not full planet/city, region handoff and public world runtime.",
       "acceptance_scenarios": [
@@ -645,12 +652,12 @@
         "docs/current/operations/real-machine-validation-and-observability-v1.md",
         "specs/validation/real-machine-run-v1.json",
         "tools/evidence/collect_real_machine_preflight.ps1",
-        "specs/validation/runs/replica-comparison-alpha11.json",
+        "specs/validation/runs/replica-comparison-20261222.json",
         "tools/multihost/README.md",
         "tools/evidence/replica.py",
         "crates/wrp-node/src/clients/account_assets/diagnostics.rs",
         "tools/multihost/relay.py",
-        "specs/validation/runs/account-assets-comparison-alpha11.json"
+        "specs/validation/runs/account-assets-comparison-20261222-v4.json"
       ],
       "blocking_reason": "Unified fault-drill and long-soak report does not cover all capacity, archive, disk and rollback paths.",
       "acceptance_scenarios": [
@@ -700,7 +707,7 @@
       "evidence": [
         "docs/current/release-design/README.md",
         "docs/current/architecture/network.md",
-        "specs/validation/runs/account-assets-comparison-alpha11.json"
+        "specs/validation/runs/account-assets-comparison-20261222-v4.json"
       ],
       "blocking_reason": "No independent full-stack security review or finished compromised-root/malicious-member procedure.",
       "acceptance_scenarios": [
@@ -731,14 +738,14 @@
         "specs/validation/real-machine-run-v1.json",
         "tools/evidence/collect_real_machine_preflight.ps1"
       ],
-      "blocking_reason": "No final release source freeze, public cross-implementation gate, global network report, signed reproducible package or whole-workspace completion.",
+      "blocking_reason": "alpha.12 含三个架构目标的未签名原生包、依赖清单、门户与源码绑定，以及受控发布 provenance 流程。GitHub 构建和应用签名尚未实际验收。",
       "acceptance_scenarios": [
         "AC-REPRO-BUILD",
         "AC-SIGNATURE-VERIFY",
         "AC-UPGRADE-RECOVERY",
         "AC-PORTAL-OFFLINE"
       ],
-      "next_action": "Assemble signed release pipeline only after applicable protocol, distributed, dependency and real-machine evidence gates have current evidence."
+      "next_action": "完成预发布后，从 GitHub 独立下载构建，验证 provenance、源码目标和每个包的实际 SHA-256，再按对应架构和三机路径复跑。"
     }
   ],
   "acceptance_scenarios": [

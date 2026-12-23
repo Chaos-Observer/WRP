@@ -31,7 +31,7 @@ async fn run() -> Result<()> {
     let input: Input = serde_json::from_slice(&bytes)?;
     let client = open_client(Path::new(&args[0]))?;
     let result = wrp_node::alpine::execute(&client, input.operation, &input.request).await;
-    client.close().await;
+    client.finish_command().await;
     println!("{}", serde_json::to_string(&result?)?);
     Ok(())
 }

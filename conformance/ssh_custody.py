@@ -18,7 +18,8 @@ def main():
     buffer=BytesIO()
     with ZipFile(buffer,'w',ZIP_DEFLATED) as z:
         for name in ['wrp_runtime/__init__.py','wrp_runtime/custody.py','conformance/custody_worker.py']:
-            z.writestr(name,(ROOT/name).read_bytes())
+            source = ROOT/'conformance'/'python'/name if name.startswith('wrp_runtime/') else ROOT/name
+            z.writestr(name,source.read_bytes())
     with ExitStack() as stack:
         tmp=Path(stack.enter_context(TemporaryDirectory()))
         peers={k:deploy(stack,connect(stack,*sys.argv[i:i+2]),buffer.getvalue(),standby=True)

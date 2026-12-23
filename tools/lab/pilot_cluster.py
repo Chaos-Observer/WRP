@@ -4,7 +4,7 @@ from threading import Lock, Barrier
 from time import perf_counter
 from pathlib import Path
 import json,sys,math
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"conformance"/"python"))
 from wrp_runtime.cluster_live import (Remote,Room,CORE,cbor,decode,public,verify_room,
                                      connect,deploy,ZipFile,ZIP_DEFLATED,BytesIO,ExitStack)
 from wrp_runtime.live_room import Refused

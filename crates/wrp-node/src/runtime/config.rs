@@ -274,6 +274,7 @@ pub(crate) fn open_service_client(path: &Path, profile: &str) -> Result<Client> 
             {
                 return Err("invalid or duplicate replica client target".into());
             }
+            roots.add(cert)?;
             let mut effective = vec![address];
             if let Some(relative) = discovery_file {
                 let path = Path::new(relative);
@@ -282,7 +283,9 @@ pub(crate) fn open_service_client(path: &Path, profile: &str) -> Result<Client> 
                 } else {
                     base.join(path)
                 };
-                let resolved = crate::discovery::resolve(&full)?;
+                let Some(resolved) = crate::discovery::for_replica(&full)? else {
+                    return Ok(());
+                };
                 let bind_v4 = !config.bind.is_ipv6();
                 let can_v4 = bind_v4 || config.alternate_bind.is_some_and(|bind| !bind.is_ipv6());
                 let can_v6 = !bind_v4 || config.alternate_bind.is_some_and(|bind| bind.is_ipv6());
@@ -302,7 +305,6 @@ pub(crate) fn open_service_client(path: &Path, profile: &str) -> Result<Client> 
                 }
                 discovered.push(resolved);
             }
-            roots.add(cert)?;
             let pins = PeerPins::new([id])?;
             for effective_address in effective {
                 if !addresses.insert(effective_address) {
@@ -329,6 +331,9 @@ pub(crate) fn open_service_client(path: &Path, profile: &str) -> Result<Client> 
                 certificate(base, &alternate.server_certificate)?,
                 alternate.discovery_file.as_deref(),
             )?;
+        }
+        if targets.is_empty() {
+            return Err("no reachable relay paths for enrolled voters".into());
         }
         Some(ReplicaGroup {
             policy: group.enrollment_policy,
@@ -367,10 +372,30 @@ pub(crate) fn open_service_client(path: &Path, profile: &str) -> Result<Client> 
 }
 
 impl Client {
-    pub async fn close(&self) {
+    fn begin_shutdown(&self) {
         self.endpoint.close(0_u32.into(), b"client shutdown");
         if let Some(endpoint) = &self.alternate_endpoint {
             endpoint.close(0_u32.into(), b"client shutdown");
+        }
+    }
+
+    /// The one-shot CLI has already obtained its result or recorded an unknown
+    /// outcome. A canceled read probe to an offline peer can spend several
+    /// seconds draining QUIC. Bound only this final wait, never the request,
+    /// journal commit, quorum read, or discovery resource cleanup.
+    pub async fn finish_command(&self) {
+        self.begin_shutdown();
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(250), self.idle()).await;
+    }
+
+    /// Long-running clients can still wait for full transport shutdown.
+    pub async fn close(&self) {
+        self.begin_shutdown();
+        self.idle().await;
+    }
+
+    async fn idle(&self) {
+        if let Some(endpoint) = &self.alternate_endpoint {
             tokio::join!(self.endpoint.wait_idle(), endpoint.wait_idle());
         } else {
             self.endpoint.wait_idle().await;
@@ -446,6 +471,116 @@ mod tests {
             "candidates": candidates,
         })
         .to_string()
+    }
+
+    #[tokio::test]
+    async fn one_shot_shutdown_is_bounded_even_with_unanswered_quic_probes() {
+        use std::time::Duration;
+        use tokio::time::timeout;
+
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        for name in ["client", "server"] {
+            write_credentials(base, name);
+        }
+        let v4 = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let v6 = tokio::net::UdpSocket::bind("[::1]:0").await.unwrap();
+        let path = base.join("client.json");
+        let value = serde_json::json!({
+            "bind":"[::1]:0", "alternate_bind":"127.0.0.1:0",
+            "server_address":v6.local_addr().unwrap(), "server_name":"localhost",
+            "world":vec![5;32], "actor":vec![1;32],
+            "certificate":"client.cert.der", "private_key":"client.key.der",
+            "server_certificate":"server.cert.der"
+        });
+        std::fs::write(&path, value.to_string()).unwrap();
+        let client = open_client(&path).unwrap();
+        let mut probes = Vec::new();
+        for sink in [&v4, &v6] {
+            let addr = sink.local_addr().unwrap();
+            let endpoint = client.endpoint_for(addr).unwrap();
+            probes.push(endpoint.connect(addr, "localhost").unwrap());
+            let mut datagram = [0; 2048];
+            timeout(Duration::from_secs(2), sink.recv_from(&mut datagram))
+                .await
+                .unwrap()
+                .unwrap();
+        }
+        // Model canceled read-only probes after a different voter responded.
+        drop(probes);
+        let start = tokio::time::Instant::now();
+        client.finish_command().await;
+        eprintln!("one-shot drain: {:?}", start.elapsed());
+        assert!(start.elapsed() < Duration::from_secs(2));
+        for sink in [&v4, &v6] {
+            let addr = sink.local_addr().unwrap();
+            let endpoint = client.endpoint_for(addr).unwrap();
+            assert!(endpoint.connect(addr, "localhost").is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn paired_relay_outage_keeps_only_independent_pinned_alternates() {
+        use std::net::UdpSocket;
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        for name in ["client", "host", "alternate"] {
+            write_credentials(base, name);
+        }
+        // Hold both ports without an answering service to avoid depending
+        // on other processes or on platform-specific ICMP behavior.
+        let first = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let second = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut discovery = serde_json::json!({
+            "peer":"host",
+            "tunnel":{"relay":first.local_addr().unwrap(),"node_id":"alice","session":"auto"},
+            "standby_tunnel":{"relay":second.local_addr().unwrap(),"node_id":"alice","session":"auto"}
+        });
+        let mut config = serde_json::json!({
+            "actor": vec![1; 32],
+            "bind":"127.0.0.1:0",
+            "server_address":"127.0.0.1:1111",
+            "server_name":"localhost",
+            "world":vec![5; 32],
+            "certificate":"client.cert.der",
+            "private_key":"client.key.der",
+            "server_certificate":"host.cert.der",
+            "discovery_file":"relay.json",
+            "replica_group":{
+                "host_profile":"helios-raft-host/2",
+                "enrollment_policy":vec![7; 32],
+                "alternates":[{
+                    "server_address":"127.0.0.1:2222",
+                    "server_name":"localhost",
+                    "server_certificate":"alternate.cert.der"
+                }]
+            }
+        });
+        let path = base.join("client.json");
+        std::fs::write(&path, config.to_string()).unwrap();
+        std::fs::write(base.join("relay.json"), discovery.to_string()).unwrap();
+        let client = open_client(&path).unwrap();
+        let targets = &client.replicas.as_ref().unwrap().targets;
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].address.to_string(), "127.0.0.1:2222");
+        client.close().await;
+
+        let original = config.clone();
+        config["replica_group"]["alternates"] = serde_json::json!([]);
+        std::fs::write(&path, config.to_string()).unwrap();
+        assert_eq!(
+            open_client(&path).err().unwrap().to_string(),
+            "no reachable relay paths for enrolled voters"
+        );
+
+        discovery["standby_tunnel"]["session"] = serde_json::json!("fixed");
+        std::fs::write(&path, original.to_string()).unwrap();
+        std::fs::write(base.join("relay.json"), discovery.to_string()).unwrap();
+        assert!(open_client(&path)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("automatic sessions"));
     }
 
     #[tokio::test]

@@ -1,4 +1,4 @@
-"""Create a deterministic SPDX 2.3 source SBOM for the WRP workshop.
+"""Create a deterministic SPDX 2.3 source SBOM for WRP conformance tooling.
 
 The result describes repository files and dependencies declared by pyproject.toml.
 It does not resolve, download, or claim a lockfile for third-party dependencies.
@@ -20,7 +20,7 @@ def sha256(path):
 
 def source_files(root=ROOT):
     paths = []
-    for folder in ("wrp", "wrp_runtime", "wrp_lab", "conformance", "tools", "specs", "docs"):
+    for folder in ("conformance", "tools", "specs", "docs", "crates", "experiments"):
         base = root / folder
         if not base.is_dir():
             continue
@@ -51,7 +51,7 @@ def build(root=ROOT):
     files = source_files(root)
     file_entries = []
     relationships = []
-    root_ref = "SPDXRef-Package-wrp-workshop"
+    root_ref = "SPDXRef-Package-wrp-conformance"
     verification_hashes = []
     for index, path in enumerate(files, 1):
         ref = f"SPDXRef-File-{index:05d}"
@@ -84,10 +84,10 @@ def build(root=ROOT):
         f"{path.relative_to(root).as_posix()}:{sha256(path)}" for path in files
     ).encode("utf-8")).hexdigest()
     return {"spdxVersion": SPDX, "dataLicense": "CC0-1.0", "SPDXID": "SPDXRef-DOCUMENT",
-            "name": "wrp-workshop-source", "documentNamespace":
-            "urn:uuid:" + str(uuid5(NAMESPACE_URL, "wrp-workshop-source:" + inventory_digest)),
+            "name": "wrp-conformance-source", "documentNamespace":
+            "urn:uuid:" + str(uuid5(NAMESPACE_URL, "wrp-conformance-source:" + inventory_digest)),
             "creationInfo": {"created": "1970-01-01T00:00:00Z", "creators": ["Organization: WRP contributors"]},
-            "packages": [{"SPDXID": root_ref, "name": "wrp-workshop", "versionInfo": "0.1.0a1",
+            "packages": [{"SPDXID": root_ref, "name": "wrp-conformance", "versionInfo": "0.1.0a1",
                           "downloadLocation": "NOASSERTION", "licenseConcluded": "Apache-2.0",
                           "licenseDeclared": "Apache-2.0", "filesAnalyzed": True,
                           "licenseInfoFromFiles": ["NOASSERTION"], "copyrightText": "NOASSERTION",

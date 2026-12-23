@@ -18,6 +18,9 @@ class LocalProcess:
         )
         self.stdout = self.child.stdout
 
+    def running(self):
+        return self.child.poll() is None
+
     def stop(self):
         if self.child.poll() is None:
             self.child.kill()
@@ -37,6 +40,10 @@ class RemoteProgram:
             "timeout -k 5 600 sh -c " + shlex.quote(script), timeout=20
         )
         self.stopped = False
+
+    def running(self):
+        channel = self.stdout.channel
+        return not self.stopped and not channel.closed and not channel.exit_status_ready()
 
     def stop(self):
         if self.stopped or self.stdout.channel.exit_status_ready():
@@ -95,12 +102,16 @@ def binary_hashes(binaries):
     return {path.name: digest(path.read_bytes()) for pair in binaries.values() for path in pair}
 
 
-def install_replicas(remote, root, binaries, *, account_client=False, relay=False):
+def install_replicas(
+    remote, root, binaries, *, account_client=False, relay=False, target_abi="musl"
+):
     """Install only selected Linux trial binaries in the existing per-run private directory."""
     arch = remote.record["architecture"]
     if arch not in ("aarch64", "x86_64"):
         raise RuntimeError("unsupported remote architecture")
-    target = arch + "-unknown-linux-musl"
+    if target_abi not in ("gnu", "musl"):
+        raise ValueError("unsupported Linux target ABI")
+    target = arch + "-unknown-linux-" + target_abi
     # A release archive extracts into bin/. Never mix that input with a live Cargo tree.
     folders = [root / target / part for part in ("bin", "debug") if (root / target / part).is_dir()]
     if len(folders) != 1:
@@ -117,7 +128,7 @@ def install_replicas(remote, root, binaries, *, account_client=False, relay=Fals
             raise ValueError("client placement requires one isolated account assets group")
         names.append("wrp-account-assets-client")
     if relay:
-        if not account_client or arch != "x86_64":
+        if not account_client:
             raise ValueError("account relay must run on its assigned Linux host")
         names.append("wrp-zeroconf")
     for name in names:

@@ -47,8 +47,7 @@ async fn run() -> Result<()> {
         }
         let result =
             wrp_node::world_client::execute(&client, input.operation, &input.request).await;
-        client.endpoint.close(0_u32.into(), b"request complete");
-        client.endpoint.wait_idle().await;
+        client.finish_command().await;
         println!("{}", serde_json::to_string(&result?)?);
         return Ok(());
     }
@@ -96,6 +95,6 @@ async fn run() -> Result<()> {
     let response = request(&connection, &client.pins, &frame).await?;
     let reply: WorldReply = serde_json::from_slice(&response.payload)?;
     println!("{}", serde_json::to_string(&reply)?);
-    client.close().await;
+    client.finish_command().await;
     Ok(())
 }

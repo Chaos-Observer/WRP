@@ -1,0 +1,1031 @@
+{
+  "archive_sha256": "e597228fb870ae2eaee89709e07488e06ee362e78f006c6de19cd8f7e8085b05",
+  "attestation": "Unsigned controller observation. Hashes identify inputs and logs, without proving build origin or independent review.",
+  "changed_input_count": 0,
+  "checks_expected": 254,
+  "checks_passed": 254,
+  "cleanup_confirmed": true,
+  "completed_checks_sha256": "97ce7b9890d83b01823f4f7f3b694c6991374e432ca4890ff43eec51eb8ee15a",
+  "execution_mode": "remote-workspace",
+  "finished_utc": "2026-12-23T10:04:27.742809+00:00",
+  "groups": [
+    {
+      "checks_expected": 39,
+      "checks_passed": 39,
+      "journal_observations": [],
+      "leaders": [
+        1,
+        2,
+        2
+      ],
+      "quorum_observations": [
+        {
+          "after_check": "physical-voters-share-static-authorization-policy",
+          "budget_ms": 90000,
+          "elapsed_ms": 1016,
+          "member": 1,
+          "members": [
+            {
+              "last_duration_ms": 250,
+              "member": 1,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 438,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 328,
+              "member": 3,
+              "probes": 1,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        },
+        {
+          "after_check": "authenticated-description-2",
+          "budget_ms": 90000,
+          "elapsed_ms": 1047,
+          "member": 1,
+          "members": [
+            {
+              "last_duration_ms": 250,
+              "member": 1,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 437,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 360,
+              "member": 3,
+              "probes": 1,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        },
+        {
+          "after_check": "follower-authoritative-read-refused",
+          "budget_ms": 90000,
+          "elapsed_ms": 4937,
+          "member": 2,
+          "members": [
+            {
+              "last_duration_ms": 625,
+              "member": 2,
+              "probes": 6,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 281,
+              "member": 3,
+              "probes": 5,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 11
+        },
+        {
+          "after_check": "all-physical-voters-retain-static-policy-after-restart",
+          "budget_ms": 90000,
+          "elapsed_ms": 828,
+          "member": 2,
+          "members": [
+            {
+              "last_duration_ms": 218,
+              "member": 1,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 610,
+              "member": 2,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 0,
+              "member": 3,
+              "probes": 0,
+              "state": "unobserved"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 2
+        }
+      ],
+      "replica_profile": "wrp-raft-quic-alpha/2",
+      "service": "world"
+    },
+    {
+      "checks_expected": 29,
+      "checks_passed": 29,
+      "journal_observations": [],
+      "leaders": [
+        1,
+        2,
+        2
+      ],
+      "quorum_observations": [
+        {
+          "after_check": "physical-voters-share-static-authorization-policy",
+          "budget_ms": 90000,
+          "elapsed_ms": 1046,
+          "member": 1,
+          "members": [
+            {
+              "last_duration_ms": 265,
+              "member": 1,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 468,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 313,
+              "member": 3,
+              "probes": 1,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        },
+        {
+          "after_check": "ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route",
+          "budget_ms": 90000,
+          "elapsed_ms": 1609,
+          "member": 1,
+          "members": [
+            {
+              "last_duration_ms": 859,
+              "member": 1,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 421,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 329,
+              "member": 3,
+              "probes": 1,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        },
+        {
+          "after_check": "pre-admission-history-hidden",
+          "budget_ms": 90000,
+          "elapsed_ms": 5375,
+          "member": 2,
+          "members": [
+            {
+              "last_duration_ms": 469,
+              "member": 2,
+              "probes": 6,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 453,
+              "member": 3,
+              "probes": 5,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 11
+        },
+        {
+          "after_check": "minority-route-refused",
+          "budget_ms": 90000,
+          "elapsed_ms": 672,
+          "member": 2,
+          "members": [
+            {
+              "last_duration_ms": 219,
+              "member": 1,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 453,
+              "member": 2,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 0,
+              "member": 3,
+              "probes": 0,
+              "state": "unobserved"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 2
+        }
+      ],
+      "replica_profile": "wrp-social-raft-quic-alpha/1",
+      "service": "social"
+    },
+    {
+      "checks_expected": 13,
+      "checks_passed": 13,
+      "journal_observations": [],
+      "leaders": [
+        1,
+        3,
+        3
+      ],
+      "quorum_observations": [
+        {
+          "after_check": "physical-voters-share-static-authorization-policy",
+          "budget_ms": 90000,
+          "elapsed_ms": 2109,
+          "member": 1,
+          "members": [
+            {
+              "last_duration_ms": 297,
+              "member": 1,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 469,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 1343,
+              "member": 3,
+              "probes": 1,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        },
+        {
+          "after_check": "ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route",
+          "budget_ms": 90000,
+          "elapsed_ms": 1109,
+          "member": 1,
+          "members": [
+            {
+              "last_duration_ms": 266,
+              "member": 1,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 421,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 422,
+              "member": 3,
+              "probes": 1,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        },
+        {
+          "after_check": "calibrated-0",
+          "budget_ms": 90000,
+          "elapsed_ms": 5281,
+          "member": 3,
+          "members": [
+            {
+              "last_duration_ms": 454,
+              "member": 2,
+              "probes": 6,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 406,
+              "member": 3,
+              "probes": 6,
+              "state": "quorum-readable"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 12
+        },
+        {
+          "after_check": "survey-minority-fenced",
+          "budget_ms": 90000,
+          "elapsed_ms": 1234,
+          "member": 3,
+          "members": [
+            {
+              "last_duration_ms": 250,
+              "member": 1,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 484,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 500,
+              "member": 3,
+              "probes": 1,
+              "state": "quorum-readable"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        }
+      ],
+      "replica_profile": "wrp-alpine-raft-quic-alpha/1",
+      "service": "alpine"
+    },
+    {
+      "checks_expected": 32,
+      "checks_passed": 32,
+      "journal_observations": [
+        {
+          "attempts": 1,
+          "command": "Submit",
+          "outcome": "success",
+          "read_only": false
+        },
+        {
+          "attempts": 1,
+          "command": "Submit",
+          "outcome": "success",
+          "read_only": true
+        },
+        {
+          "attempts": 1,
+          "command": "Submit",
+          "outcome": "expected-rejection",
+          "read_only": false
+        },
+        {
+          "attempts": 1,
+          "command": "Recover",
+          "outcome": "success",
+          "read_only": true
+        },
+        {
+          "attempts": 1,
+          "command": "RecoverFile",
+          "outcome": "success",
+          "read_only": true
+        },
+        {
+          "attempts": 1,
+          "command": "Resend",
+          "outcome": "success",
+          "read_only": false
+        },
+        {
+          "attempts": 1,
+          "command": "Recover",
+          "outcome": "expected-unavailable",
+          "read_only": true
+        },
+        {
+          "attempts": 1,
+          "command": "Submit",
+          "outcome": "expected-unavailable",
+          "read_only": false
+        },
+        {
+          "attempts": 1,
+          "command": "Recover",
+          "outcome": "success",
+          "read_only": true
+        },
+        {
+          "attempts": 1,
+          "command": "Recover",
+          "outcome": "success",
+          "read_only": true
+        },
+        {
+          "attempts": 1,
+          "command": "Submit",
+          "outcome": "success",
+          "read_only": true
+        },
+        {
+          "attempts": 1,
+          "command": "Resend",
+          "outcome": "success",
+          "read_only": false
+        },
+        {
+          "attempts": 1,
+          "command": "Resend",
+          "outcome": "success",
+          "read_only": false
+        }
+      ],
+      "leaders": [
+        1,
+        3,
+        3
+      ],
+      "quorum_observations": [
+        {
+          "after_check": "physical-voters-share-static-authorization-policy",
+          "budget_ms": 90000,
+          "elapsed_ms": 1312,
+          "member": 1,
+          "members": [
+            {
+              "last_duration_ms": 296,
+              "member": 1,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 719,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 297,
+              "member": 3,
+              "probes": 1,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        },
+        {
+          "after_check": "ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route",
+          "budget_ms": 90000,
+          "elapsed_ms": 1000,
+          "member": 1,
+          "members": [
+            {
+              "last_duration_ms": 281,
+              "member": 1,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 422,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 297,
+              "member": 3,
+              "probes": 1,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        },
+        {
+          "after_check": "reservation-confirmed",
+          "budget_ms": 90000,
+          "elapsed_ms": 5516,
+          "member": 3,
+          "members": [
+            {
+              "last_duration_ms": 406,
+              "member": 2,
+              "probes": 6,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 391,
+              "member": 3,
+              "probes": 6,
+              "state": "quorum-readable"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 12
+        },
+        {
+          "after_check": "journal-minority-prepares-without-effect",
+          "budget_ms": 90000,
+          "elapsed_ms": 1062,
+          "member": 3,
+          "members": [
+            {
+              "last_duration_ms": 219,
+              "member": 1,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 437,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 406,
+              "member": 3,
+              "probes": 1,
+              "state": "quorum-readable"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        }
+      ],
+      "replica_profile": "wrp-assets-raft-quic-alpha/1",
+      "service": "asset"
+    },
+    {
+      "checks_expected": 27,
+      "checks_passed": 27,
+      "journal_observations": [],
+      "leaders": [
+        1,
+        3,
+        3
+      ],
+      "quorum_observations": [
+        {
+          "after_check": "physical-voters-share-static-authorization-policy",
+          "budget_ms": 90000,
+          "elapsed_ms": 1047,
+          "member": 1,
+          "members": [
+            {
+              "last_duration_ms": 297,
+              "member": 1,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 422,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 328,
+              "member": 3,
+              "probes": 1,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        },
+        {
+          "after_check": "ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route",
+          "budget_ms": 90000,
+          "elapsed_ms": 906,
+          "member": 1,
+          "members": [
+            {
+              "last_duration_ms": 218,
+              "member": 1,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 422,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 266,
+              "member": 3,
+              "probes": 1,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        },
+        {
+          "after_check": "same-revision-single-winner",
+          "budget_ms": 90000,
+          "elapsed_ms": 4734,
+          "member": 3,
+          "members": [
+            {
+              "last_duration_ms": 438,
+              "member": 2,
+              "probes": 5,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 406,
+              "member": 3,
+              "probes": 5,
+              "state": "quorum-readable"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 10
+        },
+        {
+          "after_check": "minority-replay-fenced",
+          "budget_ms": 90000,
+          "elapsed_ms": 1203,
+          "member": 3,
+          "members": [
+            {
+              "last_duration_ms": 203,
+              "member": 1,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 469,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 531,
+              "member": 3,
+              "probes": 1,
+              "state": "quorum-readable"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        }
+      ],
+      "replica_profile": "wrp-account-pelagos-raft-quic-alpha/1",
+      "service": "account"
+    },
+    {
+      "checks_expected": 44,
+      "checks_passed": 44,
+      "journal_observations": [],
+      "leaders": [
+        1,
+        3,
+        3
+      ],
+      "quorum_observations": [
+        {
+          "after_check": "physical-voters-share-static-authorization-policy",
+          "budget_ms": 90000,
+          "elapsed_ms": 984,
+          "member": 1,
+          "members": [
+            {
+              "last_duration_ms": 266,
+              "member": 1,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 421,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 297,
+              "member": 3,
+              "probes": 1,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        },
+        {
+          "after_check": "ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route",
+          "budget_ms": 90000,
+          "elapsed_ms": 968,
+          "member": 1,
+          "members": [
+            {
+              "last_duration_ms": 250,
+              "member": 1,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 406,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 312,
+              "member": 3,
+              "probes": 1,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        },
+        {
+          "after_check": "no-misattributed-receipt",
+          "budget_ms": 90000,
+          "elapsed_ms": 4953,
+          "member": 3,
+          "members": [
+            {
+              "last_duration_ms": 422,
+              "member": 2,
+              "probes": 6,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 359,
+              "member": 3,
+              "probes": 6,
+              "state": "quorum-readable"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 12
+        },
+        {
+          "after_check": "journal-prepared-while-quorum-unavailable",
+          "budget_ms": 90000,
+          "elapsed_ms": 907,
+          "member": 3,
+          "members": [
+            {
+              "last_duration_ms": 203,
+              "member": 1,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 391,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 313,
+              "member": 3,
+              "probes": 1,
+              "state": "quorum-readable"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        }
+      ],
+      "replica_profile": "wrp-workshop-raft-quic-alpha/1",
+      "service": "workshop"
+    },
+    {
+      "checks_expected": 70,
+      "checks_passed": 70,
+      "journal_observations": [],
+      "leaders": [
+        1,
+        2,
+        2
+      ],
+      "quorum_observations": [
+        {
+          "after_check": "physical-voters-share-static-authorization-policy",
+          "budget_ms": 90000,
+          "elapsed_ms": 1344,
+          "member": 1,
+          "members": [
+            {
+              "last_duration_ms": 516,
+              "member": 1,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 484,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 344,
+              "member": 3,
+              "probes": 1,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        },
+        {
+          "after_check": "ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route",
+          "budget_ms": 90000,
+          "elapsed_ms": 1016,
+          "member": 1,
+          "members": [
+            {
+              "last_duration_ms": 266,
+              "member": 1,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 391,
+              "member": 2,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 359,
+              "member": 3,
+              "probes": 1,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 3
+        },
+        {
+          "after_check": "only-local-holdings-visible",
+          "budget_ms": 90000,
+          "elapsed_ms": 5172,
+          "member": 2,
+          "members": [
+            {
+              "last_duration_ms": 531,
+              "member": 2,
+              "probes": 6,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 484,
+              "member": 3,
+              "probes": 5,
+              "state": "no-quorum"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 11
+        },
+        {
+          "after_check": "offline-export-exact",
+          "budget_ms": 90000,
+          "elapsed_ms": 984,
+          "member": 2,
+          "members": [
+            {
+              "last_duration_ms": 203,
+              "member": 1,
+              "probes": 1,
+              "state": "no-quorum"
+            },
+            {
+              "last_duration_ms": 781,
+              "member": 2,
+              "probes": 1,
+              "state": "quorum-readable"
+            },
+            {
+              "last_duration_ms": 0,
+              "member": 3,
+              "probes": 0,
+              "state": "unobserved"
+            }
+          ],
+          "outcome": "quorum-readable",
+          "probes": 2
+        }
+      ],
+      "replica_profile": "wrp-account-assets-raft-quic-alpha/1",
+      "service": "account-assets"
+    }
+  ],
+  "hash_representation": "exact file bytes; input inventories use sorted compact JSON encoded as ASCII",
+  "input_after": {
+    "files": 291,
+    "sha256": "cfd6f53a8b88153325d095b49d3cd239df94fa9e0f3b55f9d3268dff1750ae32"
+  },
+  "input_before": {
+    "files": 291,
+    "sha256": "cfd6f53a8b88153325d095b49d3cd239df94fa9e0f3b55f9d3268dff1750ae32"
+  },
+  "last_completed": [
+    "account-assets",
+    "supply-conserved-after-full-restart"
+  ],
+  "local_programs": {
+    "wrp-account-assets-client.exe": "6b3350c7fc985252b36bb9c103cf5f9bb9ecb78c9970b45322267b91cb41c3bc",
+    "wrp-account-assets-replica.exe": "07ac49088bb508e12e676a10bc627c83fac33072a03746c755111c604ddb987f",
+    "wrp-account-client.exe": "a3aa73977c4b02d5139d0ef2e391992421db55b1c443761202668376285c623f",
+    "wrp-account-replica.exe": "7c8912f8bad360b5d1d63655d8c8de1c2e8b614b880a337c9ddc57d6e68249a4",
+    "wrp-alpine-client.exe": "f95098f5ef8efeda39e33d198ea18e7ec25e45a7cafd52dade245fecefedc147",
+    "wrp-alpine-replica.exe": "ea9bb6c42427e950a74110ae95bb71df8db365ec62ca7150fd2c9c899789ee93",
+    "wrp-asset-client.exe": "d35d70f986cb6a78fa0b0a647b015d87d794764d6ce16db5f346aa23496fa041",
+    "wrp-asset-replica.exe": "1bce99ed82c15a4c5de6b9e05917af35da27b7efa84b23b875eeaae3abfbfcd5",
+    "wrp-social-client.exe": "68086cac5a2235e90ca78d12ad55f28c091287d927db317a1192f7785ae3d6c8",
+    "wrp-social-replica.exe": "74df1c912f6fd4554e0a8ec239486ffc7be6865774448b8a226a82c503d58da1",
+    "wrp-workshop-client.exe": "12c31031f33d4303b0a47944a8a8d2ee6f1a031a3dde3494cbd13980e5543365",
+    "wrp-workshop-replica.exe": "447d72dc516eb748f1896d0e8a65b5d997eb4c3fa14c11a4434bc366ba242019",
+    "wrp-world-client.exe": "09f2747c5562f7bd89ef473df38aab560750c972658d7ff9b049459bce70b558",
+    "wrp-world-replica.exe": "2fc8b4ccd7169b0596b8be2c6291054b6386d3bb4cdf63452dd770a61e383dbb"
+  },
+  "next_uncompleted": null,
+  "passed": true,
+  "raw_report_sha256": "e57551c5e4a137021e3b180682f35ef4d89cc1c427b0fb657697bc00c38cc1dd",
+  "remote_builds": [
+    {
+      "architecture": "aarch64",
+      "exit_code": 0,
+      "log_sha256": "7d69d759642be8fbb4b5b32cc0145ecc26da25b39d6bfeece43889939568bf03",
+      "phase": "workspace"
+    },
+    {
+      "architecture": "x86_64",
+      "exit_code": 0,
+      "log_sha256": "b87107ede2fc6fdacf6fc4964a5a5f939a457a5655459bde7a7c1385e18fd02c",
+      "phase": "workspace"
+    },
+    {
+      "architecture": "aarch64",
+      "exit_code": 0,
+      "log_sha256": "e210e2fe66d128412b2ca99d8179b64f1900d280ad62b328036b586d7e501aad",
+      "phase": "binaries",
+      "programs": {
+        "wrp-account-assets-replica": "c9665391676c5680e183d6e7ca3f39ea96985b1f710079650c3dd5eb7b450e4d",
+        "wrp-account-replica": "75b26b3991215aa013bed231a7ad2d3b150f6286a438aa9f2d8ca077f7efe18f",
+        "wrp-alpine-replica": "d43a3024feddff03f042ec8597c554163cf2ca42896833a169390813ea682626",
+        "wrp-asset-replica": "6f07be3b7dec63774890b08950a691936af301fdda82cf9d33f838ed483a784c",
+        "wrp-social-replica": "60c78597956f6bb3a111bfa2412d184db4a33ae0e62d6aacc3076f16d3688b8c",
+        "wrp-workshop-replica": "7da85ef70a4a3438f8a7d0376b94cb929a95abbf52edb6043b3462a1a5c2672e",
+        "wrp-world-replica": "556a4ced1c3f8bfcbae7aa207452fb28e9801e0f4c1a59336ed12bdaead5e531"
+      }
+    },
+    {
+      "architecture": "x86_64",
+      "exit_code": 0,
+      "log_sha256": "c81fa20e27e9fc74bffd7da8e3479227b3d9ec308cae8efb01a7edea995a2f35",
+      "phase": "binaries",
+      "programs": {
+        "wrp-account-assets-replica": "7b8cef577925c85f6afc01acf75f42f73a2cc3a45fa96dc2833737c2db98e977",
+        "wrp-account-replica": "2cfa836500593b9c47533f08d89b9f14448418341969f8988a05608b9f98a058",
+        "wrp-alpine-replica": "d843400a7e95621a908ace67d0a35ffb5d16e9ebbdd3bb2e3bf5c123d477829b",
+        "wrp-asset-replica": "7bb579383a2f0a0ac4f8ebcdb9f8f3f0d62c7802ed1ed62c895ea9280ca4320f",
+        "wrp-social-replica": "5ff31424fc5245a1a38739dcb5a2587d86938b74e154bf196a6cd1d4a709ab34",
+        "wrp-workshop-replica": "a6fc1c2900834c118dd687b19837c99801e799d10b6e8f7536e3dbb8fedd0d22",
+        "wrp-world-replica": "d66e62e2b48a09dd972900f433a1b680b72f967079c8bc42394622f610d622b4"
+      }
+    }
+  ],
+  "scenario_contract_sha256": "13554fc781423659d7816ab4eb700665d82be60bb14c9d4867196d0b5b0407d4",
+  "schema": "wrp-replication-run/1",
+  "scope": {
+    "clients": "native Windows controller",
+    "groups": "sequential independent fixed-member CFT groups",
+    "independent_operators": false,
+    "malicious_voters": false,
+    "mutual_tls_and_pins": true,
+    "network": "private IPv4 QUIC",
+    "physical_hosts": 3,
+    "power_loss": false,
+    "public_network": false,
+    "release_acceptance": false,
+    "single_controller": true,
+    "ssh_first_use_independently_verified": false,
+    "voter_hosts": [
+      1,
+      2,
+      3
+    ]
+  },
+  "started_utc": "2026-12-23T09:43:19.624981+00:00",
+  "temporary_directories_removed": 3
+}

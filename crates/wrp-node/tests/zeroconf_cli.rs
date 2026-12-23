@@ -81,6 +81,8 @@ const EXAMPLE_NODE: &str = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af02
 
 #[path = "zeroconf_cli/directory.rs"]
 mod directory;
+#[path = "zeroconf_cli/private_input.rs"]
+mod private_input;
 #[path = "zeroconf_cli/publisher.rs"]
 mod publisher;
 #[path = "zeroconf_cli/relay.rs"]

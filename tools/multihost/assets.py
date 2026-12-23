@@ -1,9 +1,103 @@
 """Independent assets scenario for the authenticated multi-host runner."""
 
 from concurrent.futures import ThreadPoolExecutor
-import subprocess
 import json
+import subprocess
+import time
 from . import Trial
+from .clients import ClientFailure
+
+
+class AssetJournal:
+    """A lab client that retries only observed, previously prepared reads.
+
+    A successful or explicitly quorum-unavailable Submit has passed the Rust
+    client's durable-prepare step. Remember its exact original intent locally.
+    A different intent, a first Submit and every Resend get one invocation.
+    The registry is a test precondition, never an authority or runtime journal.
+    """
+
+    QUORUM_ERROR = "no enrolled asset replica provided a matching quorum read"
+    TRANSIENT = frozenset({
+        "quorum-read-unavailable", "request-deadline", "client-deadline", "relay-unavailable",
+    })
+
+    def __init__(self, trial):
+        self.trial = trial
+        self.prepared = {}
+
+    @staticmethod
+    def submit_identity(command, actor):
+        if not isinstance(command, dict) or set(command) != {"Submit"}:
+            return None
+        intent = command["Submit"]
+        operation = intent.get("operation") if isinstance(intent, dict) else None
+        if (not isinstance(operation, list) or len(operation) != 16
+                or any(type(b) is not int or not 0 <= b <= 255 for b in operation)):
+            return None
+        return (actor, tuple(operation)), json.dumps(intent, sort_keys=True, separators=(",", ":")).encode()
+
+    def __call__(self, command, actor=1, *, offline=False, recover_file=False,
+                 expected_error=None, retry_known_read=False):
+        identity = None if recover_file else self.submit_identity(command, actor)
+        duplicate = identity is not None and self.prepared.get(identity[0]) == identity[1]
+        recover = isinstance(command, dict) and set(command) == {"Recover"} and not recover_file
+        read_only = duplicate or recover or recover_file
+        if retry_known_read and (not read_only or offline or expected_error):
+            raise ValueError("read-only retry requires a previously prepared intent or recovery lookup")
+        trial = self.trial
+        args = [str(trial.client_binary.resolve()), str(trial.local / f"routed-{actor}.json"),
+                "--journal", str(trial.local / f"journal-{actor}.sqlite")]
+        if recover_file:
+            args.append("--recover-file")
+        data = json.dumps(command).encode()
+        observation = {"command": "RecoverFile" if recover_file else (
+            next(iter(command)) if isinstance(command, dict) and len(command) == 1
+            and next(iter(command)) in {"Submit", "Recover", "Resend"} else "Invalid"
+        ), "read_only": read_only, "attempts": 0, "outcome": "failed"}
+        trial.evidence.setdefault("journal_observations", []).append(observation)
+        attempts = 3 if retry_known_read else 1
+        for attempt in range(attempts):
+            observation["attempts"] = attempt + 1
+            try:
+                result = subprocess.run(args, input=data, capture_output=True, timeout=20)
+            except subprocess.TimeoutExpired:
+                result = subprocess.CompletedProcess(args, 124, b"", b"")
+            if result.returncode:
+                failure = ClientFailure("journal", result, self.QUORUM_ERROR)
+                try:
+                    detail = json.loads(result.stderr)
+                except (ValueError, TypeError, RecursionError):
+                    detail = {}
+                error = detail.get("error", "") if isinstance(detail, dict) else ""
+                if offline:
+                    matched = result.returncode == 1 and error == self.QUORUM_ERROR
+                    if matched:
+                        observation["outcome"] = "expected-unavailable"
+                        if identity is not None:
+                            self.prepared.setdefault(*identity)
+                    return matched
+                if expected_error:
+                    matched = result.returncode == 1 and isinstance(error, str) and expected_error in error
+                    if matched:
+                        observation["outcome"] = "expected-rejection"
+                    return matched
+                if retry_known_read and failure.reason in self.TRANSIENT and attempt + 1 < attempts:
+                    time.sleep(0.15 * (2**attempt))
+                    continue
+                observation["reason"] = failure.reason
+                raise failure
+            try:
+                value = json.loads(result.stdout)
+            except (ValueError, TypeError, RecursionError):
+                failure = ClientFailure("journal", result, self.QUORUM_ERROR)
+                observation["reason"] = failure.reason
+                raise failure from None
+            if identity is not None:
+                self.prepared.setdefault(*identity)
+            observation["outcome"] = "success"
+            return value
+        raise AssertionError("unreachable journal retry state")
 
 
 def run(trial: Trial):
@@ -25,29 +119,7 @@ def run(trial: Trial):
             },
         }
 
-    def recorded(command, actor=1, *, offline=False, recover_file=False, expected_error=None):
-        args = [
-            str(trial.client_binary.resolve()),
-            str(trial.local / f"routed-{actor}.json"),
-            "--journal",
-            str(trial.local / f"journal-{actor}.sqlite"),
-        ]
-        if recover_file:
-            args.append("--recover-file")
-        result = subprocess.run(
-            args, input=json.dumps(command).encode(), capture_output=True, timeout=20
-        )
-        if offline:
-            return (
-                result.returncode == 1
-                and json.loads(result.stderr).get("error")
-                == "no enrolled asset replica provided a matching quorum read"
-            )
-        if expected_error:
-            return result.returncode == 1 and expected_error in json.loads(result.stderr)["error"]
-        if result.returncode:
-            raise RuntimeError("asset journal client failed: " + json.loads(result.stderr)["error"])
-        return json.loads(result.stdout)
+    recorded = AssetJournal(trial)
 
     def by_key(command, key):
         return {command: {"operation": [key] * 16}}
@@ -166,7 +238,9 @@ def run(trial: Trial):
     )
     trial.check(
         "journal-duplicate-unconfirmed-does-not-send",
-        recorded(release["request"], 2) == {"Found": None},
+        # The identical Submit was durably prepared before the restart. The journal
+        # client can only issue an exact-intent lookup for this duplicate.
+        recorded(release["request"], 2, retry_known_read=True) == {"Found": None},
     )
     trial.check(
         "release-after-full-restart", recorded(by_key("Resend", 5), 2)["Applied"]["revision"] == "4"

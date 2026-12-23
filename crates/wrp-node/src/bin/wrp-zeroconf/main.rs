@@ -10,6 +10,7 @@ mod args;
 mod common;
 mod directory;
 mod node;
+mod private_input;
 mod turn_service;
 
 use args::{parse_command, Command};
@@ -55,7 +56,9 @@ fn main() {
     match command {
         Command::Help => {
             println!("wrp-zeroconf serve --listen HOST:PORT [--trust-key HEX] [--revocation-store FILE] [--records-store FILE] [--propagate-to HOST:PORT[,..]] | stun-probe --server HOST:PORT [--timeout-ms N] | node --id ID [--listen HOST:PORT] --rendezvous HOST:PORT[,..] [--relay HOST:PORT[,..]] [--peer ID] [--text TEXT] [--advertise ADDR[:PORT],..] [--peer-invite JSON|@FILE] [--secret S] [--signing-key HEX64] [--publisher-store PRIVATE.sqlite] [--sequence N] [--refresh-seconds N] [--no-direct] [--revoke [--revoke-seq N] | --retry-withdrawal] | tunnel-host --id ID --relay HOST:PORT [--session ID] --target HOST:PORT [--listen HOST:PORT] | turn-server --listen HOST:PORT --public-ip IP --user NAME=PASSWORD [--realm R] [--relay-bind ADDR] [--audit-log FILE] [--credential-ttl SECONDS] [--auth-rate N] | turn-host --server HOST:PORT --username U --password P --realm R --target HOST:PORT [--allow-peer IP] [--rendezvous HOST:PORT --id NODE_ID [--max-peers N]]
-Rendezvous + relay, node, QUIC tunnel forwarder and standard TURN server/host CLI for wrp-zero-config/1. TURN uses long-term credentials (RFC 8656 via the turn crate).");
+Rendezvous + relay, node, QUIC tunnel forwarder and standard TURN server/host CLI for wrp-zero-config/1. TURN uses long-term credentials (RFC 8656 via the turn crate).
+Prefer --private-stdin immediately after node, turn-host or turn-server. Supply one UTF-8 JSON object via a private pipe, then EOF (16 KiB limit).
+node: signing_key and optional secret. turn-host: password. turn-server: users array with username and password. Never mix with credential flags.");
         }
         Command::Serve {
             listen,

@@ -43,8 +43,8 @@ def plan(quick, node):
         if not (SUITE / peer).is_file() or "conformance/" + driver not in jobs:
             raise ValueError(f"missing paired check {peer} or {driver}")
     for script in ("verify_module_map.py", "test_module_map.py", "verify_release_design.py",
-                   "models/test_simulate_region_capacity.py", "test_prebuilt_replicas.py",
-                   "evidence/test_trial.py", "release/test_preview.py"):
+                   "models/test_simulate_region_capacity.py", "test_prebuilt_replicas.py", "test_replica_diagnostics.py",
+                   "evidence/test_trial.py", "evidence/test_replication_run.py", "release/test_preview.py"):
         add(ROOT / "tools" / script)
     add(ROOT / "tools/verify_asset_contract.py", "--check-only")
     add(SUITE / "peer_recovery.py")
@@ -71,7 +71,13 @@ def main():
         if missing:
             parser.error("full suite dependencies are missing: " + ", ".join(missing) +
                          '. Install them with `python -m pip install ".[test]"`')
-    env = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
+    oracle_root = ROOT / "conformance" / "python"
+    inherited_pythonpath = os.environ.get("PYTHONPATH")
+    pythonpath = str(oracle_root)
+    if inherited_pythonpath:
+        pythonpath += os.pathsep + inherited_pythonpath
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1",
+               PYTHONPATH=pythonpath)
     env.pop("PYTHONOPTIMIZE", None)
 
     def execute(item):

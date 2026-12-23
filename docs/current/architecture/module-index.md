@@ -3,11 +3,9 @@
 从 [模块设计](modules.md) 进入。此页由 `python tools/verify_module_map.py --write` 生成。
 调整职责时先修改[模块清单](../../../specs/architecture/module-map-v1.json)，再重建本页。
 
-“仅设计”缺独立实现。“分散实现”有相关代码，尚无统一能力。“局部验证”限于已有局部测试。“部分两机”与“部分三机”限于下方列出的历史检查，不能当作整个模块、所有源码或独立运营者通过验收。工坊两机试验有三个进程，其中两个在同一台 Linux 主机。
+“仅设计”缺独立实现。“分散实现”有相关代码，尚无统一能力。“局部验证”限于已有局部测试。“部分两机”与“部分三机”限于下方列出的当前检查，不能当作整个模块、所有源码或独立运营者通过验收。工坊两机试验有三个进程，其中两个在同一台 Linux 主机。
 
-[六组对照记录](../../../specs/validation/runs/replica-comparison-alpha11.json)分别列出本机回环和三机私网的实际席位、程序摘要、各组主节点变化和逐项检查。服务依次运行。另一次[账户与资产联合试验](../../../specs/validation/runs/account-assets-comparison-alpha11.json)将原生客户端也分布到三台物理机，以单独的 74 项检查对照本机回环。两轮采用不同提交，均由一个试验控制器管理。另保留[较早的四组记录](../../../specs/validation/runs/replica-physical-20261222.json)和[工坊记录](../../../specs/validation/runs/workshop-journal-physical-20261222.json)。
-
-R 编号和发布编号各选一个推进负责人，方便排查无人负责和重复记账。原 [v1.2 组件及接口](../../../specs/architecture/v1.2.json) 与[发布计划](../../../specs/release/v1-design-plan.json) 保留原定义。横向模块可以参与其他模块的验收。
+[六组基线对照](../../../specs/validation/runs/replica-comparison-20261222.json)记录本机回环和三机私网的席位、程序摘要、主节点变化和逐项检查。[账户与资产联合试验](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json)另行记录三台物理机上的客户端。最新复验和完成边界集中在[验收说明](../acceptance.md)。各轮结论限于各自的源码、程序、成员、网络和故障模型。当前职责以[机器架构清单](../../../specs/architecture/v1.2.json)、[模块映射](../../../specs/architecture/module-map-v1.json)及[发布计划](../../../specs/release/v1-design-plan.json)为准。横向模块可以参与其他模块的验收。
 
 ## 现有 Rust 工作区
 
@@ -63,7 +61,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 ## 发布依赖与验证范围
 
-按[发布清单](../../../specs/release/v1-design-plan.json)第 8 版的依赖去重计算。统一账户影响 14 项后续工作，严格写入影响 14 项。两者共有 10 项，合计影响 18 个不同事项。数量不含自身，也不代表必须串行开发或已通过验收。
+按[发布清单](../../../specs/release/v1-design-plan.json)第 9 版的依赖去重计算。统一账户影响 14 项后续工作，严格写入影响 14 项。两者共有 10 项，合计影响 18 个不同事项。数量不含自身，也不代表必须串行开发或已通过验收。
 
 每行列出直接前置项与所有直接、间接下游。试验状态沿用原清单。verified_scoped 表示已在限定范围内验证，candidate 表示仍待验证，blocked_external 表示缺少外部条件。REL-001 只跟踪发行工件，不包含所有产品验收。
 
@@ -77,8 +75,8 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 | WRITE-002 | [Replication](#wrp-replication) | candidate | WRITE-001 | 0 | 无 |
 | STORE-001 | [Store](#wrp-store) | verified_scoped | WRITE-001 | 3 | EVOL-001, OPS-001, REL-001 |
 | NET-001 | [Connection](#wrp-connection) | blocked_external | WIRE-001 | 4 | NET-002, NET-003, REL-001, SEC-001 |
-| NET-002 | [Connection](#wrp-connection) | candidate | NET-001, AUTH-001 | 0 | 无 |
-| NET-003 | [Connection](#wrp-connection) | candidate | NET-001 | 0 | 无 |
+| NET-002 | [Connection](#wrp-connection) | verified_scoped | NET-001, AUTH-001 | 0 | 无 |
+| NET-003 | [Connection](#wrp-connection) | implemented_unverified | NET-001 | 0 | 无 |
 | ASSET-001 | [Asset](#wrp-asset) | verified_scoped | AUTH-001, WRITE-001 | 6 | AI-001, ASSET-002, TRANSFER-001, WORLD-001, WORLD-002, WORLD-003 |
 | ASSET-002 | [Vault](#wrp-vault) | candidate | ASSET-001, AUTH-001 | 0 | 无 |
 | TRANSFER-001 | [Asset](#wrp-asset) | verified_scoped | ASSET-001, WRITE-001 | 0 | 无 |
@@ -117,7 +115,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-transport-quic/src/lib.rs`](../../../crates/wrp-transport-quic/src/lib.rs) · [`crates/wrp-protocol/src/lib.rs`](../../../crates/wrp-protocol/src/lib.rs) · [`crates/wrp-protocol/src/connectivity/withdrawal.rs`](../../../crates/wrp-protocol/src/connectivity/withdrawal.rs)
 
-对应三机记录　[`world/authenticated-description-1`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`social/checked-social-description-1`](../../../specs/validation/runs/replica-comparison-alpha11.json)
+对应三机记录　[`world/authenticated-description-1`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`social/checked-social-description-1`](../../../specs/validation/runs/replica-comparison-20261222.json)
 
 ### WRP-IO
 
@@ -139,7 +137,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-node/src/connection/discovery.rs`](../../../crates/wrp-node/src/connection/discovery.rs) · [`crates/wrp-node/src/connection/turn_relay.rs`](../../../crates/wrp-node/src/connection/turn_relay.rs) · [`crates/wrp-node/src/connection/tunnel/host.rs`](../../../crates/wrp-node/src/connection/tunnel/host.rs) · [`crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs`](../../../crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs) · [`experiments/wrp-link/src/transport.rs`](../../../experiments/wrp-link/src/transport.rs) · [`crates/wrp-node/src/bin/wrp-zeroconf/node/publisher.rs`](../../../crates/wrp-node/src/bin/wrp-zeroconf/node/publisher.rs) · [`crates/wrp-node/src/bin/wrp-zeroconf/directory/tunnels.rs`](../../../crates/wrp-node/src/bin/wrp-zeroconf/directory/tunnels.rs) · [`crates/wrp-node/src/clients/account_assets/diagnostics.rs`](../../../crates/wrp-node/src/clients/account_assets/diagnostics.rs) · [`tools/multihost/relay.py`](../../../tools/multihost/relay.py)
 
-对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`link/relay-only`](../../../experiments/wrp-link/three-host-alpha2.json) · [`world/ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account-assets/device-7-pinned-relay-quorum-read`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/device-8-pinned-relay-quorum-read`](../../../specs/validation/runs/account-assets-comparison-alpha11.json)
+对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`link/relay-only`](../../../experiments/wrp-link/three-host-alpha2.json) · [`world/ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account-assets/device-7-pinned-relay-quorum-read`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/device-8-pinned-relay-quorum-read`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json)
 
 ### WRP-Identity
 
@@ -151,7 +149,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-node/src/services/account_region.rs`](../../../crates/wrp-node/src/services/account_region.rs) · [`crates/wrp-node/src/services/workshop.rs`](../../../crates/wrp-node/src/services/workshop.rs) · [`crates/wrp-node/src/clients/account_client.rs`](../../../crates/wrp-node/src/clients/account_client.rs) · [`tools/multihost/account.py`](../../../tools/multihost/account.py) · [`crates/wrp-replication/src/account_assets/admission.rs`](../../../crates/wrp-replication/src/account_assets/admission.rs) · [`crates/wrp-replication/src/registry.rs`](../../../crates/wrp-replication/src/registry.rs)
 
-对应三机记录　[`workshop/controller-enrolled-device`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/device-revoked`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/same-device-new-enrollment`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/old-grant-stays-revoked`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account/guardian-CommitRecovery`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account/replacement-device-continues`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account/old-device-still-denied-after-restart`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account/old-controller-still-denied-after-restart`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account-assets/account-identity-is-shared-between-distinct-keys`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/one-of-two-guardians-insufficient`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/guardian-recovery-committed`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/new-device-retains-account`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/old-device-still-fenced-after-restart`](../../../specs/validation/runs/account-assets-comparison-alpha11.json)
+对应三机记录　[`workshop/controller-enrolled-device`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/device-revoked`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/same-device-new-enrollment`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/old-grant-stays-revoked`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account/guardian-CommitRecovery`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account/replacement-device-continues`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account/old-device-still-denied-after-restart`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account/old-controller-still-denied-after-restart`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account-assets/account-identity-is-shared-between-distinct-keys`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/one-of-two-guardians-insufficient`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/guardian-recovery-committed`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/new-device-retains-account`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/old-device-still-fenced-after-restart`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json)
 
 对应工坊两机记录　[`controller-enrolled-device`](../../../specs/validation/runs/workshop-pair-20261222.json) · [`device-revoked`](../../../specs/validation/runs/workshop-pair-20261222.json) · [`same-device-new-enrollment`](../../../specs/validation/runs/workshop-pair-20261222.json) · [`old-grant-stays-revoked`](../../../specs/validation/runs/workshop-pair-20261222.json)
 
@@ -167,7 +165,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-node/src/runtime/config.rs`](../../../crates/wrp-node/src/runtime/config.rs) · [`crates/wrp-replication/src/quic.rs`](../../../crates/wrp-replication/src/quic.rs)
 
-对应三机记录　[`world/physical-voters-share-static-authorization-policy`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`social/physical-voters-share-static-authorization-policy`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`asset/physical-voters-share-static-authorization-policy`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`alpine/physical-voters-share-static-authorization-policy`](../../../specs/validation/runs/replica-comparison-alpha11.json)
+对应三机记录　[`world/physical-voters-share-static-authorization-policy`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`social/physical-voters-share-static-authorization-policy`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`asset/physical-voters-share-static-authorization-policy`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`alpine/physical-voters-share-static-authorization-policy`](../../../specs/validation/runs/replica-comparison-20261222.json)
 
 ### WRP-State
 
@@ -179,7 +177,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-replication/src/application.rs`](../../../crates/wrp-replication/src/application.rs) · [`crates/wrp-world/src/lib.rs`](../../../crates/wrp-world/src/lib.rs)
 
-对应三机记录　[`world/concurrent-actors-have-one-replicated-scarce-resource-winner`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`asset/concurrent-transfer-single-winner`](../../../specs/validation/runs/replica-comparison-alpha11.json)
+对应三机记录　[`world/concurrent-actors-have-one-replicated-scarce-resource-winner`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`asset/concurrent-transfer-single-winner`](../../../specs/validation/runs/replica-comparison-20261222.json)
 
 ### WRP-Authorization
 
@@ -191,7 +189,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-core/src/agent.rs`](../../../crates/wrp-core/src/agent.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs) · [`crates/wrp-node/tests/workshop_cli.rs`](../../../crates/wrp-node/tests/workshop_cli.rs) · [`crates/wrp-core/src/agent/shared.rs`](../../../crates/wrp-core/src/agent/shared.rs) · [`crates/wrp-replication/src/account_assets/admission.rs`](../../../crates/wrp-replication/src/account_assets/admission.rs) · [`crates/wrp-node/src/services/account_assets/mod.rs`](../../../crates/wrp-node/src/services/account_assets/mod.rs)
 
-对应三机记录　[`workshop/concurrent-agents-one-winner`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/revoked-agent-cannot-replay`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/retained-shared-grant-exhaustion`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account-assets/issuer-list-and-grant-are-both-required`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/reader-cannot-spend`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/same-epoch-stale-grant-fenced`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/old-journal-no-authority`](../../../specs/validation/runs/account-assets-comparison-alpha11.json)
+对应三机记录　[`workshop/concurrent-agents-one-winner`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/revoked-agent-cannot-replay`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/retained-shared-grant-exhaustion`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account-assets/issuer-list-and-grant-are-both-required`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/reader-cannot-spend`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/same-epoch-stale-grant-fenced`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/old-journal-no-authority`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json)
 
 对应工坊两机记录　[`one-shared-grant`](../../../specs/validation/runs/workshop-pair-20261222.json) · [`concurrent-agents-one-winner`](../../../specs/validation/runs/workshop-pair-20261222.json) · [`revoked-agent-cannot-replay`](../../../specs/validation/runs/workshop-pair-20261222.json) · [`retained-shared-grant-exhaustion`](../../../specs/validation/runs/workshop-pair-20261222.json)
 
@@ -205,7 +203,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-social/src/checkpoint.rs`](../../../crates/wrp-social/src/checkpoint.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs) · [`crates/wrp-node/src/services/workshop.rs`](../../../crates/wrp-node/src/services/workshop.rs) · [`crates/wrp-store/src/client.rs`](../../../crates/wrp-store/src/client.rs)
 
-对应三机记录　[`workshop/event-page-private`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/journal-cursor-and-items-after-restart`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/journal-repeated-sync-does-not-duplicate`](../../../specs/validation/runs/replica-comparison-alpha11.json)
+对应三机记录　[`workshop/event-page-private`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/journal-cursor-and-items-after-restart`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/journal-repeated-sync-does-not-duplicate`](../../../specs/validation/runs/replica-comparison-20261222.json)
 
 对应工坊两机记录　[`event-page-private`](../../../specs/validation/runs/workshop-pair-20261222.json) · [`event-cursor-recovery`](../../../specs/validation/runs/workshop-pair-20261222.json)
 
@@ -219,7 +217,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-replication/src/store.rs`](../../../crates/wrp-replication/src/store.rs) · [`crates/wrp-store/src/lib.rs`](../../../crates/wrp-store/src/lib.rs) · [`crates/wrp-world-store/src/lib.rs`](../../../crates/wrp-world-store/src/lib.rs) · [`crates/wrp-social-store/src/lib.rs`](../../../crates/wrp-social-store/src/lib.rs) · [`crates/wrp-store/src/client.rs`](../../../crates/wrp-store/src/client.rs) · [`crates/wrp-store/src/client/tests.rs`](../../../crates/wrp-store/src/client/tests.rs) · [`crates/wrp-store/src/publisher.rs`](../../../crates/wrp-store/src/publisher.rs) · [`crates/wrp-node/src/clients/account_assets/journal.rs`](../../../crates/wrp-node/src/clients/account_assets/journal.rs)
 
-对应三机记录　[`world/all-physical-hosts-restart-retained-databases`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`asset/all-balances-retained-after-full-restart`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/journal-prepared-while-quorum-unavailable`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/journal-key-only-after-restart`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`asset/journal-import-retained-after-restart`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account/replacement-retained-after-restart`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account-assets/cross-device-receipt-confirmed`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/retained-receipt-reverified`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/minority-intent-not-committed`](../../../specs/validation/runs/account-assets-comparison-alpha11.json)
+对应三机记录　[`world/all-physical-hosts-restart-retained-databases`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`asset/all-balances-retained-after-full-restart`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/journal-prepared-while-quorum-unavailable`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/journal-key-only-after-restart`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`asset/journal-import-retained-after-restart`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account/replacement-retained-after-restart`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account-assets/cross-device-receipt-confirmed`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/retained-receipt-reverified`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/minority-intent-not-committed`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json)
 
 ### WRP-Replication
 
@@ -231,7 +229,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-replication/src/quic.rs`](../../../crates/wrp-replication/src/quic.rs) · [`crates/wrp-replication/src/store.rs`](../../../crates/wrp-replication/src/store.rs) · [`crates/wrp-replication/src/account_assets/mod.rs`](../../../crates/wrp-replication/src/account_assets/mod.rs)
 
-对应三机记录　[`world/majority-continues-with-second-actor`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`world/minority-read-refused`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account/minority-read-fenced`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account/minority-replay-fenced`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account-assets/replacement-quorum`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/minority-balance-fenced`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/minority-recovery-fenced`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/controller-and-device-retained-after-restart`](../../../specs/validation/runs/account-assets-comparison-alpha11.json)
+对应三机记录　[`world/majority-continues-with-second-actor`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`world/minority-read-refused`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account/minority-read-fenced`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account/minority-replay-fenced`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account-assets/replacement-quorum`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/minority-balance-fenced`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/minority-recovery-fenced`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/controller-and-device-retained-after-restart`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json)
 
 ### WRP-Runtime
 
@@ -243,7 +241,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-node/src/lib.rs`](../../../crates/wrp-node/src/lib.rs) · [`crates/wrp-node/src/services/replicated_world.rs`](../../../crates/wrp-node/src/services/replicated_world.rs) · [`crates/wrp-replication/src/application.rs`](../../../crates/wrp-replication/src/application.rs) · [`crates/wrp-node/src/runtime/replica_runtime.rs`](../../../crates/wrp-node/src/runtime/replica_runtime.rs) · [`crates/wrp-node/src/runtime/group/mod.rs`](../../../crates/wrp-node/src/runtime/group/mod.rs) · [`crates/wrp-node/src/runtime/group/governance.rs`](../../../crates/wrp-node/src/runtime/group/governance.rs)
 
-对应三机记录　[`world/physical-quorum-write`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`asset/issuer-quorum-confirmed`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`alpine/cooperative-upload`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`social/direct-accepted`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/replacement-has-quorum`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/minority-read-fenced`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account-assets/same-version-read-after-leader-loss`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/controller-and-device-retained-after-restart`](../../../specs/validation/runs/account-assets-comparison-alpha11.json)
+对应三机记录　[`world/physical-quorum-write`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`asset/issuer-quorum-confirmed`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`alpine/cooperative-upload`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`social/direct-accepted`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/replacement-has-quorum`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/minority-read-fenced`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account-assets/same-version-read-after-leader-loss`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/controller-and-device-retained-after-restart`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json)
 
 对应工坊两机记录　[`replacement-has-quorum`](../../../specs/validation/runs/workshop-pair-20261222.json) · [`minority-read-fenced`](../../../specs/validation/runs/workshop-pair-20261222.json) · [`minority-write-fenced`](../../../specs/validation/runs/workshop-pair-20261222.json)
 
@@ -281,7 +279,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-core/src/lib.rs`](../../../crates/wrp-core/src/lib.rs) · [`crates/wrp-core/src/transfer.rs`](../../../crates/wrp-core/src/transfer.rs) · [`crates/wrp-replication/src/assets.rs`](../../../crates/wrp-replication/src/assets.rs) · [`crates/wrp-protocol/src/transfer_proof.rs`](../../../crates/wrp-protocol/src/transfer_proof.rs) · [`crates/wrp-node/src/services/asset_service.rs`](../../../crates/wrp-node/src/services/asset_service.rs) · [`crates/wrp-node/src/clients/asset_client.rs`](../../../crates/wrp-node/src/clients/asset_client.rs) · [`crates/wrp-node/src/clients/asset_client/journal.rs`](../../../crates/wrp-node/src/clients/asset_client/journal.rs) · [`specs/assets/recovery.schema.json`](../../../specs/assets/recovery.schema.json) · [`crates/wrp-replication/src/account_assets/mod.rs`](../../../crates/wrp-replication/src/account_assets/mod.rs) · [`crates/wrp-node/src/services/account_assets/wire.rs`](../../../crates/wrp-node/src/services/account_assets/wire.rs) · [`tools/multihost/account_assets.py`](../../../tools/multihost/account_assets.py)
 
-对应三机记录　[`asset/concurrent-transfer-single-winner`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`asset/supply-conserved-after-contention`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`asset/reservation-key-retained`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`asset/exact-lookup-mismatch-rejected`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`asset/exact-lookup-mismatch-hidden-from-other-actor`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`asset/journal-read-only-import-after-leader-loss`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`asset/journal-confirmed-resend-only-reads`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account-assets/two-devices-compete-one-accepted-one-stale`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/conserved-after-contention`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/changed-original-grant-conflict`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/no-double-release`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/supply-conserved-after-full-restart`](../../../specs/validation/runs/account-assets-comparison-alpha11.json)
+对应三机记录　[`asset/concurrent-transfer-single-winner`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`asset/supply-conserved-after-contention`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`asset/reservation-key-retained`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`asset/exact-lookup-mismatch-rejected`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`asset/exact-lookup-mismatch-hidden-from-other-actor`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`asset/journal-read-only-import-after-leader-loss`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`asset/journal-confirmed-resend-only-reads`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account-assets/two-devices-compete-one-accepted-one-stale`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/conserved-after-contention`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/changed-original-grant-conflict`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/no-double-release`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/supply-conserved-after-full-restart`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json)
 
 ### WRP-Things
 
@@ -305,7 +303,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-world/src/lib.rs`](../../../crates/wrp-world/src/lib.rs) · [`crates/wrp-replication/src/alpine.rs`](../../../crates/wrp-replication/src/alpine.rs) · [`crates/wrp-replication/src/workshop.rs`](../../../crates/wrp-replication/src/workshop.rs) · [`crates/wrp-node/src/services/workshop.rs`](../../../crates/wrp-node/src/services/workshop.rs)
 
-对应三机记录　[`world/conserved-resource`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`alpine/cooperative-upload`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/one-material-one-event`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/replay-never-reissues-item`](../../../specs/validation/runs/replica-comparison-alpha11.json)
+对应三机记录　[`world/conserved-resource`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`alpine/cooperative-upload`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/one-material-one-event`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/replay-never-reissues-item`](../../../specs/validation/runs/replica-comparison-20261222.json)
 
 对应工坊两机记录　[`one-material-one-event`](../../../specs/validation/runs/workshop-pair-20261222.json) · [`used-blank-not-reissued`](../../../specs/validation/runs/workshop-pair-20261222.json) · [`replay-never-reissues-item`](../../../specs/validation/runs/workshop-pair-20261222.json)
 
@@ -319,7 +317,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-social/src/lib.rs`](../../../crates/wrp-social/src/lib.rs) · [`crates/wrp-node/src/services/replicated_social.rs`](../../../crates/wrp-node/src/services/replicated_social.rs)
 
-对应三机记录　[`social/retained-room-revocation`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`social/retained-blocked-mailbox`](../../../specs/validation/runs/replica-comparison-alpha11.json)
+对应三机记录　[`social/retained-room-revocation`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`social/retained-blocked-mailbox`](../../../specs/validation/runs/replica-comparison-20261222.json)
 
 ### WRP-IM
 
@@ -331,7 +329,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-social/src/lib.rs`](../../../crates/wrp-social/src/lib.rs) · [`crates/wrp-node/src/services/social_service.rs`](../../../crates/wrp-node/src/services/social_service.rs) · [`crates/wrp-social-store/src/lib.rs`](../../../crates/wrp-social-store/src/lib.rs)
 
-对应三机记录　[`social/one-direct-message`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`social/minority-mailbox-unavailable`](../../../specs/validation/runs/replica-comparison-alpha11.json)
+对应三机记录　[`social/one-direct-message`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`social/minority-mailbox-unavailable`](../../../specs/validation/runs/replica-comparison-20261222.json)
 
 ### WRP-Agent
 
@@ -363,7 +361,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-world/src/lib.rs`](../../../crates/wrp-world/src/lib.rs) · [`crates/wrp-world/src/alpine.rs`](../../../crates/wrp-world/src/alpine.rs) · [`crates/wrp-world/src/pelagos.rs`](../../../crates/wrp-world/src/pelagos.rs)
 
-对应三机记录　[`world/physical-quorum-write`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`alpine/survey-retained-after-full-restart`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account/same-revision-single-winner`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account/other-account-shared-history-retained`](../../../specs/validation/runs/replica-comparison-alpha11.json)
+对应三机记录　[`world/physical-quorum-write`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`alpine/survey-retained-after-full-restart`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account/same-revision-single-winner`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account/other-account-shared-history-retained`](../../../specs/validation/runs/replica-comparison-20261222.json)
 
 ### WRP-Vault
 
@@ -375,7 +373,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-node/src/services/asset_service.rs`](../../../crates/wrp-node/src/services/asset_service.rs) · [`crates/wrp-node/src/clients/workshop_client/journal.rs`](../../../crates/wrp-node/src/clients/workshop_client/journal.rs) · [`crates/wrp-replication/src/account_assets/views.rs`](../../../crates/wrp-replication/src/account_assets/views.rs) · [`crates/wrp-node/src/clients/account_assets/verify.rs`](../../../crates/wrp-node/src/clients/account_assets/verify.rs) · [`crates/wrp-core/src/vault.rs`](../../../crates/wrp-core/src/vault.rs)
 
-对应三机记录　[`account-assets/ordered-inventory-first-page`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/ordered-inventory-last-page`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/only-local-holdings-visible`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/stale-page-fenced`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/minority-inventory-fenced`](../../../specs/validation/runs/account-assets-comparison-alpha11.json)
+对应三机记录　[`account-assets/ordered-inventory-first-page`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/ordered-inventory-last-page`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/only-local-holdings-visible`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/stale-page-fenced`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/minority-inventory-fenced`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json)
 
 ## 接入与演进
 
@@ -389,7 +387,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`crates/wrp-node/src/clients/world_client.rs`](../../../crates/wrp-node/src/clients/world_client.rs) · [`crates/wrp-node/src/clients/account_client.rs`](../../../crates/wrp-node/src/clients/account_client.rs) · [`crates/wrp-node/src/clients/social_client.rs`](../../../crates/wrp-node/src/clients/social_client.rs) · [`crates/wrp-node/src/clients/pinned_group.rs`](../../../crates/wrp-node/src/clients/pinned_group.rs) · [`crates/wrp-node/src/clients/workshop_client.rs`](../../../crates/wrp-node/src/clients/workshop_client.rs) · [`crates/wrp-node/src/clients/workshop_client/journal.rs`](../../../crates/wrp-node/src/clients/workshop_client/journal.rs) · [`crates/wrp-node/src/clients/recorded.rs`](../../../crates/wrp-node/src/clients/recorded.rs) · [`crates/wrp-node/src/clients/asset_client/journal.rs`](../../../crates/wrp-node/src/clients/asset_client/journal.rs) · [`specs/assets/recovery-vectors.json`](../../../specs/assets/recovery-vectors.json) · [`crates/wrp-node/src/clients/account_assets/mod.rs`](../../../crates/wrp-node/src/clients/account_assets/mod.rs) · [`crates/wrp-node/src/clients/account_assets/journal.rs`](../../../crates/wrp-node/src/clients/account_assets/journal.rs) · [`crates/wrp-node/src/bin/wrp-account-assets-client.rs`](../../../crates/wrp-node/src/bin/wrp-account-assets-client.rs)
 
-对应三机记录　[`workshop/journal-key-only-after-leader-loss`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/journal-cached-result-cannot-bypass-revocation`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/journal-repeat-submission-queries-only`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/journal-explicit-resend-of-unconfirmed-original`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`asset/journal-imported-operation-never-resubmitted`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`asset/journal-minority-prepares-without-effect`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`account-assets/export-contains-only-policy-and-original`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/unconfirmed-import-is-read-only`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/no-retry-from-unconfirmed-file`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/cross-device-receipt-confirmed`](../../../specs/validation/runs/account-assets-comparison-alpha11.json)
+对应三机记录　[`workshop/journal-key-only-after-leader-loss`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/journal-cached-result-cannot-bypass-revocation`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/journal-repeat-submission-queries-only`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/journal-explicit-resend-of-unconfirmed-original`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`asset/journal-imported-operation-never-resubmitted`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`asset/journal-minority-prepares-without-effect`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`account-assets/export-contains-only-policy-and-original`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/unconfirmed-import-is-read-only`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/no-retry-from-unconfirmed-file`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/cross-device-receipt-confirmed`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json)
 
 对应工坊两机记录　[`no-misattributed-receipt`](../../../specs/validation/runs/workshop-pair-20261222.json) · [`discarded-receipt-recovered-after-restart`](../../../specs/validation/runs/workshop-pair-20261222.json)
 
@@ -403,7 +401,7 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`experiments/wrp-link/src/diagnostics.rs`](../../../experiments/wrp-link/src/diagnostics.rs) · [`tools/verify_rust_replica_multihost.py`](../../../tools/verify_rust_replica_multihost.py) · [`tools/evidence/replica.py`](../../../tools/evidence/replica.py) · [`tools/multihost/cluster.py`](../../../tools/multihost/cluster.py) · [`crates/wrp-node/src/clients/account_assets/diagnostics.rs`](../../../crates/wrp-node/src/clients/account_assets/diagnostics.rs) · [`tools/multihost/clients.py`](../../../tools/multihost/clients.py)
 
-对应三机记录　[`account-assets/device-7-pinned-quorum-route`](../../../specs/validation/runs/account-assets-comparison-alpha11.json) · [`account-assets/device-8-pinned-quorum-route`](../../../specs/validation/runs/account-assets-comparison-alpha11.json)
+对应三机记录　[`account-assets/device-7-pinned-quorum-route`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/device-8-pinned-quorum-route`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json)
 
 ### WRP-Evolution
 
@@ -425,6 +423,6 @@ R 编号和发布编号各选一个推进负责人，方便排查无人负责和
 
 [`experiments/wrp-link/src/main.rs`](../../../experiments/wrp-link/src/main.rs) · [`crates/wrp-node/src/bin/wrp-pelagos.rs`](../../../crates/wrp-node/src/bin/wrp-pelagos.rs) · [`crates/wrp-replication/examples/workshop.rs`](../../../crates/wrp-replication/examples/workshop.rs) · [`crates/wrp-node/src/bin/wrp-workshop-client.rs`](../../../crates/wrp-node/src/bin/wrp-workshop-client.rs)
 
-对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`alpine/cooperative-upload`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`world/retained-original-key-replay`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/discarded-receipt-recovered-after-restart`](../../../specs/validation/runs/replica-comparison-alpha11.json) · [`workshop/event-cursor-recovery`](../../../specs/validation/runs/replica-comparison-alpha11.json)
+对应三机记录　[`link/auto`](../../../experiments/wrp-link/three-host-alpha2.json) · [`alpine/cooperative-upload`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`world/retained-original-key-replay`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/discarded-receipt-recovered-after-restart`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`workshop/event-cursor-recovery`](../../../specs/validation/runs/replica-comparison-20261222.json)
 
 对应工坊两机记录　[`controller-can-reconcile`](../../../specs/validation/runs/workshop-pair-20261222.json) · [`retained-controller-receipt`](../../../specs/validation/runs/workshop-pair-20261222.json)

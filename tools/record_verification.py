@@ -25,7 +25,7 @@ def digest(path):
 def inventory(root):
     root = Path(root)
     files = {root / name for name in ('pyproject.toml', 'LICENSE', 'AGENTS.md', 'README.md', 'Cargo.toml', 'Cargo.lock')}
-    for folder in ('wrp', 'wrp_runtime', 'wrp_lab', 'conformance', 'tools', 'specs', 'docs', 'crates'):
+    for folder in ('conformance', 'tools', 'specs', 'docs', 'crates'):
         files.update(p for p in (root / folder).rglob('*') if p.is_file()
                      and '__pycache__' not in p.parts and p.suffix not in ('.pyc', '.pyo'))
     portal = root.parent / 'WRP-Platform'

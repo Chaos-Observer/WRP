@@ -71,7 +71,7 @@ class Remote:
 
     def check(self):
         command = ('cd ' + shlex.quote(self.directory) +
-                   ' && export PATH="$HOME/.cargo/bin:$PATH" CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0'
+                   ' && export PATH="$HOME/.cargo/bin:$PATH" CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0'
                    ' && rustc --version && cargo --version && timeout 900 cargo test --workspace --locked')
         return self.command(command)
 

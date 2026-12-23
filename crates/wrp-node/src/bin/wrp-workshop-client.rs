@@ -42,14 +42,14 @@ async fn run() -> Result<()> {
         let body: LocalCommand = serde_json::from_slice(&bytes)?;
         let client = open_client(Path::new(&args[0]))?;
         let result = execute_recorded(&client, Path::new(&args[2]), body).await;
-        client.close().await;
+        client.finish_command().await;
         println!("{}", serde_json::to_string(&result?)?);
         return Ok(());
     }
     let body: Command = serde_json::from_slice(&bytes)?;
     let client = open_client(Path::new(&args[0]))?;
     let result = execute(&client, &body).await;
-    client.close().await;
+    client.finish_command().await;
     println!("{}", serde_json::to_string(&result?)?);
     Ok(())
 }

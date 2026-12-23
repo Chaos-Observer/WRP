@@ -4,7 +4,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
-import trial
+if __package__:
+    from . import trial
+else:
+    import trial
 
 
 def raw(**changes):

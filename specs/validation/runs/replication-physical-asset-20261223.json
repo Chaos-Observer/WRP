@@ -1,0 +1,101 @@
+{
+  "archive_sha256": "629fa4789c90c63642a14ced217726e261c41b8f245694ad64e819f96ee58374",
+  "attestation": "Unsigned controller observation. Hashes identify inputs and logs, without proving build origin or independent review.",
+  "changed_input_count": 0,
+  "checks_expected": 32,
+  "checks_passed": 32,
+  "cleanup_confirmed": true,
+  "completed_checks_sha256": "7251e4811921aeef807173a24332f0ded7b939ee48d515ff2116a50a70bed941",
+  "execution_mode": "remote-workspace",
+  "finished_utc": "2026-12-23T08:15:59.031028+00:00",
+  "groups": [
+    {
+      "checks_expected": 32,
+      "checks_passed": 32,
+      "journal_observations": [],
+      "leaders": [
+        1,
+        2,
+        2
+      ],
+      "quorum_observations": [],
+      "replica_profile": "wrp-assets-raft-quic-alpha/1",
+      "service": "asset"
+    }
+  ],
+  "hash_representation": "exact file bytes; input inventories use sorted compact JSON encoded as ASCII",
+  "input_after": {
+    "files": 285,
+    "sha256": "b1f48281a3fe0e1146895f1474f976f670d2be16ec7be334335180dd20124c00"
+  },
+  "input_before": {
+    "files": 285,
+    "sha256": "b1f48281a3fe0e1146895f1474f976f670d2be16ec7be334335180dd20124c00"
+  },
+  "last_completed": [
+    "asset",
+    "final-supply-and-reservation"
+  ],
+  "local_programs": {
+    "wrp-asset-client.exe": "7e6cc3a7b0768fdfbb802ac43190676ffd37d8287c9ed9b6f404ba8410e57f23",
+    "wrp-asset-replica.exe": "d24f2ca3cab358e29bed6684fc44d2ffb8c02f04f61d83dbfadd342041c5bc1e"
+  },
+  "next_uncompleted": null,
+  "passed": true,
+  "raw_report_sha256": "d3b00eb9b24aca3ea93a2ed541ba28e6f750c79d773d6e5cbe55259eb91a3f3c",
+  "remote_builds": [
+    {
+      "architecture": "aarch64",
+      "exit_code": 0,
+      "log_sha256": "1272b8a5c69d9e51413648fd1d240e9dccc6db9a26358b2685536248c6aeb838",
+      "phase": "workspace"
+    },
+    {
+      "architecture": "x86_64",
+      "exit_code": 0,
+      "log_sha256": "4ba37d1d37ae2c235994337014b0faccb91d943b0620f56ca2678d1ba90f10bb",
+      "phase": "workspace"
+    },
+    {
+      "architecture": "aarch64",
+      "exit_code": 0,
+      "log_sha256": "f4c769c157000ba14aa6ed9f218f3ab78b2bf1dc977687673b952198766854e9",
+      "phase": "binaries",
+      "programs": {
+        "wrp-asset-replica": "6f07be3b7dec63774890b08950a691936af301fdda82cf9d33f838ed483a784c"
+      }
+    },
+    {
+      "architecture": "x86_64",
+      "exit_code": 0,
+      "log_sha256": "e44addee407b7f23f32c2000f6d9372e49e8f4d74f7147a52be2a92b0ca025da",
+      "phase": "binaries",
+      "programs": {
+        "wrp-asset-replica": "7bb579383a2f0a0ac4f8ebcdb9f8f3f0d62c7802ed1ed62c895ea9280ca4320f"
+      }
+    }
+  ],
+  "scenario_contract_sha256": "13554fc781423659d7816ab4eb700665d82be60bb14c9d4867196d0b5b0407d4",
+  "schema": "wrp-replication-run/1",
+  "scope": {
+    "clients": "native Windows controller",
+    "groups": "sequential independent fixed-member CFT groups",
+    "independent_operators": false,
+    "malicious_voters": false,
+    "mutual_tls_and_pins": true,
+    "network": "private IPv4 QUIC",
+    "physical_hosts": 3,
+    "power_loss": false,
+    "public_network": false,
+    "release_acceptance": false,
+    "single_controller": true,
+    "ssh_first_use_independently_verified": false,
+    "voter_hosts": [
+      1,
+      2,
+      3
+    ]
+  },
+  "started_utc": "2026-12-23T07:57:58.985023+00:00",
+  "temporary_directories_removed": 3
+}

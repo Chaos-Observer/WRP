@@ -33,29 +33,39 @@ def start_local(stack, args, event):
 class AccountRelay:
     """The relay never receives client keys. Traffic remains pinned end to end."""
 
-    def __init__(self, stack, binary, addresses, remotes):
+    def __init__(self, stack, binary, addresses, remotes, *, member=3):
+        if member not in (2, 3):
+            raise ValueError("relay must be assigned to voter host 2 or 3")
         self.stack, self.binary = stack, binary
+        self.addresses, self.remotes = addresses, remotes
+        self.member = member
+        self.client_port = None
         self.stop_listener = None
-        address = addresses[3]
+        self.withdrawn = False
+        address = addresses[member]
         args = ["serve", "--listen", address + ":0"]
         if remotes:
-            remote = remotes[1]
-            if remote.record["architecture"] != "x86_64":
+            remote = remotes[member - 2]
+            if remote.record["architecture"] != {2: "aarch64", 3: "x86_64"}[member]:
                 raise ValueError("unexpected private relay placement")
             process = RemoteProgram(
                 remote, "relay", [remote.directory + "/target/debug/wrp-zeroconf", *args]
             )
+            self.stop_server = process.stop
             stack.callback(process.stop)
             ready = json.loads(process.stdout.readline())
         else:
-            ready, _ = start_local(stack, [binary, *args], "listening")
+            ready, self.stop_server = start_local(stack, [binary, *args], "listening")
         if ready.get("event") != "listening" or not 1 <= ready["port"] <= 65535:
             raise RuntimeError("missing WRP relay readiness")
         self.endpoint = f"{address}:{ready['port']}"
 
     def listen(self, port):
+        if self.withdrawn:
+            return
         if self.stop_listener:
             self.stop_listener()
+        self.client_port = port
         self.node = "account-" + secrets.token_hex(8)
         _, self.stop_listener = start_local(
             self.stack,
@@ -71,6 +81,35 @@ class AccountRelay:
             ],
             "tunnel-host-ready",
         )
+
+    def standby(self):
+        if self.member != 3 or self.withdrawn or self.client_port is None:
+            raise RuntimeError("cannot mirror inactive primary tunnel")
+        alternate = AccountRelay(self.stack, self.binary, self.addresses, self.remotes, member=2)
+        alternate.listen(self.client_port)
+        return alternate
+
+    def withdraw(self):
+        if self.stop_listener:
+            self.stop_listener()
+            self.stop_listener = None
+        self.stop_server()
+        self.withdrawn = True
+
+    def only_tunnel(self, native, actor, initial, quota):
+        # discovery_file replaces the configured address. No invite, directory
+        # or alternate is allowed to supply a direct route in this phase.
+        config = json.loads((initial / f"client-1-{actor}.json").read_bytes())
+        if config["replica_group"]["alternates"] != []:
+            raise ValueError("the relay phase requires exactly one voter target")
+        name = f"only-relay-{actor}.json"
+        native.install_input(actor, name, {
+            "peer": self.node,
+            "tunnel": {"relay": self.endpoint, "node_id": f"writer-{actor}",
+                       "session": "auto", "quota_bytes": quota},
+        })
+        config["discovery_file"] = name
+        native.install_route(actor, config)
 
     def add_route(self, native, actor, config):
         # Keep the original route. Both candidates use the SAME voter pin.

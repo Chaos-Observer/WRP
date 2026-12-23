@@ -1,5 +1,6 @@
 //! Local CLI parsing. No network state is mutated during argument parsing.
 use crate::common::resolve_list;
+use crate::private_input::{self, Private};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
@@ -76,7 +77,7 @@ pub(super) enum Command {
     },
 }
 
-fn parse_node_args(args: &[String]) -> Result<NodeArgs, String> {
+fn parse_node_args(args: &[String], private: Private) -> Result<NodeArgs, String> {
     let mut parsed = NodeArgs {
         id: String::new(),
         listen: "0.0.0.0:0".into(),
@@ -86,13 +87,18 @@ fn parse_node_args(args: &[String]) -> Result<NodeArgs, String> {
         text: "hello".into(),
         advertise: None,
         peer_invite: None,
-        secret: std::env::var("WRP_ZEROCONF_SECRET").unwrap_or_else(|_| DEFAULT_SECRET.to_string()),
+        secret: private
+            .secret
+            .or_else(|| std::env::var("WRP_ZEROCONF_SECRET").ok())
+            .unwrap_or_else(|| DEFAULT_SECRET.to_string()),
         no_direct: false,
         revoke: false,
         revoke_seq: None,
         retry_withdrawal: false,
         publisher_store: None,
-        signing_key: std::env::var("WRP_ZEROCONF_SIGNING_KEY").ok(),
+        signing_key: private
+            .key
+            .or_else(|| std::env::var("WRP_ZEROCONF_SIGNING_KEY").ok()),
         refresh_seconds: 300,
         sequence: None,
     };
@@ -183,6 +189,11 @@ pub(super) fn parse_command(args: &[String]) -> Result<Command, String> {
     let Some(first) = args.first() else {
         return Ok(Command::Help);
     };
+    let (private, args) = if args.get(1).is_some_and(|arg| arg == "--private-stdin") {
+        (private_input::receive(first, &args[2..])?, &args[1..])
+    } else {
+        (Private::default(), args)
+    };
     match first.as_str() {
         "--help" | "-h" | "help" => Ok(Command::Help),
         "serve" => {
@@ -241,7 +252,10 @@ pub(super) fn parse_command(args: &[String]) -> Result<Command, String> {
                 propagate,
             })
         }
-        "node" => Ok(Command::Node(Box::new(parse_node_args(&args[1..])?))),
+        "node" => Ok(Command::Node(Box::new(parse_node_args(
+            &args[1..],
+            private,
+        )?))),
         "tunnel-host" => {
             let mut id = String::new();
             let mut relay = None;
@@ -280,7 +294,7 @@ pub(super) fn parse_command(args: &[String]) -> Result<Command, String> {
         "turn-host" => {
             let mut server = String::new();
             let mut username = String::new();
-            let mut password = String::new();
+            let mut password = private.password.unwrap_or_default();
             let mut realm = String::new();
             let mut target = String::new();
             let mut software = None;
@@ -357,7 +371,7 @@ pub(super) fn parse_command(args: &[String]) -> Result<Command, String> {
             let mut public_ip: Option<IpAddr> = None;
             let mut relay_bind = "0.0.0.0".to_string();
             let mut realm = "wrp-zero-config".to_string();
-            let mut users = Vec::new();
+            let mut users = private.users;
             let mut audit_log = None;
             let mut credential_ttl_seconds = 0u64;
             let mut auth_rate = 0u64;

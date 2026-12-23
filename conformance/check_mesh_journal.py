@@ -3,7 +3,7 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import json,os,sqlite3,subprocess,sys,sysconfig
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(__file__).resolve().parent/'python'
 sys.path.insert(0,str(ROOT))
 from wrp_runtime.mesh import Seat,PROFILE,SPLIT_PROFILE,TRANSPORT_PROFILE,Ed25519PrivateKey,pub,root,wire,inbox
 from wrp_runtime.mesh_sdk import Client,intent,proposal

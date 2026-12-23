@@ -10,17 +10,39 @@ from threading import Lock
 class ClientFailure(RuntimeError):
     """Fixed classifications only. Client diagnostics can contain private inputs."""
 
+    REASONS = frozenset({
+        "client-deadline", "client-exit", "quorum-read-unavailable", "relay-unavailable",
+        "request-deadline", "invalid-target", "relay-quota", "submission-uncertain",
+        "client-rejected", "invalid-response",
+    })
+
     def __init__(self, phase, result, quorum_error=None):
         try:
             failure = json.loads(result.stderr)
         except (ValueError, TypeError, RecursionError):
             failure = None
-        if result.returncode in (124, 137):
+        if result.returncode == 0:
+            reason = "invalid-response"
+        elif result.returncode in (124, 137):
             reason = "client-deadline"
         elif not isinstance(failure, dict):
             reason = "client-exit"
         elif quorum_error and failure.get("error") == quorum_error:
             reason = "quorum-read-unavailable"
+        elif failure.get("error") in (
+            "no configured tunnel could be established", "no reachable relay paths for enrolled voters",
+            "timed out waiting for zero-config tunnel control reply",
+        ):
+            reason = "relay-unavailable"
+        elif failure.get("error") in {
+            label + " request timed out"
+            for label in ("account", "account assets", "asset", "social", "survey", "workshop", "world")
+        }:
+            reason = "request-deadline"
+        elif failure.get("error") == "invalid or duplicate replica client target":
+            reason = "invalid-target"
+        elif failure.get("error") == "tunnel_open failed: \"quota\"":
+            reason = "relay-quota"
         elif failure.get("outcome") == "unknown_if_sent":
             reason = "submission-uncertain"
         else:
@@ -57,6 +79,17 @@ class NativeClients:
             (self.local / name).write_bytes(data)
         else:
             self.remotes[host].put(name, data, private=True)
+
+    def installed(self, actor, name):
+        """Read back a test input on its assigned device for an exact comparison."""
+        if name not in (f"routed-{actor}.json", f"paired-{actor}.json"):
+            raise ValueError("not a route input")
+        host = self.placements[actor]
+        if host == 1:
+            return (self.local / name).read_bytes()
+        remote = self.remotes[host]
+        with remote.sftp.open(remote.directory + "/" + name, "rb") as source:
+            return source.read(16385)
 
     def invoke(self, actor, body, *, journal=False, option=None):
         host = self.placements[actor]

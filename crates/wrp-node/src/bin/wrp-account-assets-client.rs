@@ -33,7 +33,7 @@ async fn run() -> Result<()> {
     if args.len() == 2 && args[1] == "--diagnose" {
         let client = open_client(Path::new(&args[0]))?;
         let report = diagnose(&client).await;
-        client.close().await;
+        client.finish_command().await;
         println!("{}", serde_json::to_string(&report?)?);
         return Ok(());
     }
@@ -53,7 +53,7 @@ async fn run() -> Result<()> {
     }
     let client = open_client(Path::new(&args[0]))?;
     let result = process(&client, mode, &bytes).await;
-    client.close().await;
+    client.finish_command().await;
     println!("{}", result?);
     Ok(())
 }

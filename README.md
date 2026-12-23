@@ -30,7 +30,7 @@ The trial races two writers at one revision, interrupts the leader, fences the m
 | [`conformance/`](conformance/) | Cross-language conformance checks and deterministic protocol fixtures |
 | [`tools/`](tools/) | Verification, packaging, multi-host orchestration and evidence tooling |
 | [`docs/current/`](docs/current/) | Current architecture, domain contracts, runtime guides and release criteria |
-| [`wrp/`](wrp/), [`wrp_runtime/`](wrp_runtime/) | Python reference and laboratory adapters used by conformance and migration tooling |
+| [`conformance/python/`](conformance/python/) | Python model oracles and fixtures used only by validation tooling |
 | [`experiments/`](experiments/) | Isolated Link and replay experiments. They are not the production runtime |
 
 The current design is indexed in [`docs/README.md`](docs/README.md). Start with the [first distributed design](docs/current/first-distributed-design.md), then read the [protocol boundary](docs/current/architecture/protocol.md), [distributed write semantics](docs/current/runtime/distributed-write-semantics-v1.md), and [release criteria](docs/current/release-design/README.md).
@@ -44,8 +44,9 @@ cargo +1.89.0 fmt --all -- --check
 cargo +1.89.0 clippy --workspace --all-targets --locked -- -D warnings
 cargo +1.89.0 test --workspace --locked
 python -m pip install ".[test]"
+python -m pytest -q
 python tools/verify_architecture.py
-python tools/verify.py --jobs 3
+python tools/verify.py --jobs 1
 ```
 
 See the [artifact procedure](docs/current/release-design/artifact-procedure.md) to build and verify a native or combined preview from clean commits. The [portal repository](https://github.com/Chaos-Observer/WRP-Platform) explains how to host the browser client independently.

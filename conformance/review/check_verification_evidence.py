@@ -23,15 +23,15 @@ def main():
         assert not module.summarize(raw, code)['passed']
     with TemporaryDirectory() as folder:
         root = Path(folder)
-        (root / 'wrp_runtime').mkdir()
-        file = root / 'wrp_runtime/example.py'
+        (root / 'conformance/python/wrp_runtime').mkdir(parents=True)
+        file = root / 'conformance/python/wrp_runtime/example.py'
         file.write_bytes(b'one\r\n')
         first = module.inventory(root)
-        assert first['wrp_runtime/example.py'] == module.digest(file)
+        assert first['conformance/python/wrp_runtime/example.py'] == module.digest(file)
         file.write_bytes(b'one\n')
         assert module.inventory(root) != first
-        (root / 'wrp_runtime/__pycache__').mkdir()
-        (root / 'wrp_runtime/__pycache__/ignored.pyc').write_bytes(b'ignored')
+        (root / 'conformance/python/wrp_runtime/__pycache__').mkdir(parents=True)
+        (root / 'conformance/python/wrp_runtime/__pycache__/ignored.pyc').write_bytes(b'ignored')
         assert len(module.inventory(root)) == 1
         (root / 'crates/wrp-core').mkdir(parents=True)
         (root / 'crates/wrp-core/src').mkdir()

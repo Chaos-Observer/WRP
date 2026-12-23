@@ -16,6 +16,31 @@ import verify_rust_replica_multihost as runner
 from verify_rust_replica_multihost import digest, install_replicas, workshop_placement
 
 
+class FailureContextTests(unittest.TestCase):
+    def test_election_summary_keeps_only_fixed_member_states(self):
+        failure = runner.ElectionFailure({
+            1: "process-exited", 2: "no-quorum", 3: "request-timeout",
+            4: "secret-address", "secret-member": "private",
+        })
+        self.assertEqual(
+            runner.failure_context(failure),
+            {
+                "kind": "leader-election-timeout",
+                "members": [
+                    {"member": 1, "state": "process-exited"},
+                    {"member": 2, "state": "no-quorum"},
+                    {"member": 3, "state": "request-timeout"},
+                ],
+            },
+        )
+        self.assertNotIn("secret", json.dumps(runner.failure_context(failure)))
+
+    def test_arbitrary_exception_messages_are_not_retained(self):
+        context = runner.failure_context(RuntimeError("private endpoint and credentials"))
+        self.assertEqual(context, {"kind": "runtime-error", "code": "runtime-error"})
+        self.assertNotIn("private", json.dumps(context))
+
+
 class ClientFailureTests(unittest.TestCase):
     def test_failure_codes_do_not_publish_client_diagnostics(self):
         for code, text, expected in (
@@ -84,6 +109,31 @@ class ReplicaUpload(unittest.TestCase):
         self.binary.parent.mkdir()
         with self.assertRaises(ValueError):
             install_replicas(self.remote, self.root, ["world"])
+
+    def test_gnu_debug_input_is_explicit_and_reported_as_gnu(self):
+        gnu = self.root / "aarch64-unknown-linux-gnu/debug"
+        gnu.mkdir(parents=True)
+        (gnu / self.binary.name).write_bytes(self.payload)
+        expected = digest(self.payload)
+        self.remote.command.side_effect = [(0, b""), (0, expected.encode() + b"  file")]
+
+        self.binary.parent.parent.rename(self.root / "musl-unused")
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            install_replicas(self.remote, self.root, ["world"])
+
+        result = install_replicas(self.remote, self.root, ["world"], target_abi="gnu")
+        self.assertEqual(result["target"], "aarch64-unknown-linux-gnu")
+        self.assertEqual(result["verified_sha256"], {self.binary.name: expected})
+
+    def test_requested_linux_abi_must_match_input_directory(self):
+        gnu = self.root / "aarch64-unknown-linux-gnu/debug"
+        gnu.mkdir(parents=True)
+        (gnu / self.binary.name).write_bytes(self.payload)
+        self.binary.parent.parent.rename(self.root / "musl-unused")
+        self.remote.command.return_value = (0, b"")
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            install_replicas(self.remote, self.root, ["world"], target_abi="musl")
+        self.remote.sftp.putfo.assert_not_called()
 
     def test_rejects_wrong_architecture_before_transfer(self):
         self.remote.command.return_value = (0, b"")
@@ -211,6 +261,8 @@ class IndependentTrials(unittest.TestCase):
                 "unused",
             ],
             ["--local-processes", "--prebuilt-root", "unused"],
+            ["--local-processes", "--prebuilt-linux-abi", "gnu"],
+            ["--prior-evidence", "unused", "--prebuilt-linux-abi", "gnu"],
             ["--local-processes", "--cohost-workshop-on", "x86_64"],
             [
                 "--prior-evidence",

@@ -21,7 +21,7 @@ python tools/verify_architecture.py
 python tools/verify_release_design.py
 ```
 
-[合规验证](conformance/README.md)使用 Python 3.14 与 Node.js 24。在独立虚拟环境执行 `python -m pip install ".[test]"` 后运行 `python tools/verify.py --jobs 4`。离线包和真机验收见[工程工具](tools/README.md)。
+[合规验证](conformance/README.md)使用 Python 3.14 与 Node.js 24。在独立虚拟环境执行 `python -m pip install ".[test]"` 后运行 `python tools/verify.py --jobs 1`。离线包和真机验收见[工程工具](tools/README.md)。
 
 新增代表实例说明启动、停止、预期状态和未实现部分。多机测试单独执行，提交记录应去除密码、私钥、个人数据和内部设备地址。区分本机进程、独立物理主机和多个运营者的结果。记录门户停机时仍能完成的业务。
 

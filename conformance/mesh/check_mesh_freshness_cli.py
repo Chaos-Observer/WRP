@@ -4,7 +4,7 @@ from pathlib import Path
 import json,os,socket,subprocess,sys,sysconfig,tempfile
 from secrets import token_hex
 from cryptography.hazmat.primitives.serialization import Encoding,PrivateFormat,BestAvailableEncryption
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[1]/'python'
 sys.path.insert(0,str(ROOT))
 from wrp_runtime.mesh import TRANSPORT_PROFILE,Ed25519PrivateKey,pub,root
 from wrp_runtime.mesh_sdk import Client,intent

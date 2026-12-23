@@ -62,8 +62,7 @@ async fn run() -> Result<()> {
                 reply
             })?
         );
-        client.endpoint.close(0_u32.into(), b"request complete");
-        client.endpoint.wait_idle().await;
+        client.finish_command().await;
         return Ok(());
     }
     let frame = Frame::new(
@@ -113,6 +112,6 @@ async fn run() -> Result<()> {
         return Err("unexpected social response profile".into());
     }
     println!("{}", serde_json::to_string(&reply)?);
-    client.close().await;
+    client.finish_command().await;
     Ok(())
 }

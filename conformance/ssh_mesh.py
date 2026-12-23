@@ -99,7 +99,7 @@ def main():
             package=BytesIO()
             with ZipFile(package,'w',ZIP_DEFLATED) as z:
                 for name in ['__init__','custody','mesh','mesh_transport']:
-                    z.writestr('wrp_runtime/'+name+'.py',(ROOT/'wrp_runtime'/(name+'.py')).read_bytes())
+                    z.writestr('wrp_runtime/'+name+'.py',(ROOT/'conformance'/'python'/'wrp_runtime'/(name+'.py')).read_bytes())
                 z.writestr('worker.py',(ROOT/'conformance/mesh_worker.py').read_bytes())
                 for name in ('writer.test.pem','writer.test.key','reader.test.pem'):
                     z.writestr(name,(tls/name).read_bytes())

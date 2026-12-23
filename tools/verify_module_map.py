@@ -23,8 +23,8 @@ INDEX = "docs/current/architecture/module-index.md"
 PLAN = "specs/architecture/v1.2.json"
 RELEASE = "specs/release/v1-design-plan.json"
 REPLICAS = "specs/validation/runs/replica-physical-20261222.json"
-COMPARISON = "specs/validation/runs/replica-comparison-alpha11.json"
-ACCOUNT_ASSETS = "specs/validation/runs/account-assets-comparison-alpha11.json"
+COMPARISON = "specs/validation/runs/replica-comparison-20261222.json"
+ACCOUNT_ASSETS = "specs/validation/runs/account-assets-comparison-20261222-v4.json"
 LINK = "experiments/wrp-link/three-host-alpha2.json"
 PAIR = "specs/validation/runs/workshop-pair-20261222.json"
 WORKSHOP = "specs/validation/runs/workshop-journal-physical-20261222.json"
@@ -265,15 +265,12 @@ def render(data, graph):
         "从 [模块设计](modules.md) 进入。此页由 `python tools/verify_module_map.py --write` 生成。",
         "调整职责时先修改[模块清单](../../../" + MAP + ")，再重建本页。", "",
         "“仅设计”缺独立实现。“分散实现”有相关代码，尚无统一能力。“局部验证”限于已有局部测试。"
-        "“部分两机”与“部分三机”限于下方列出的历史检查，不能当作整个模块、所有源码或独立运营者通过验收。"
+        "“部分两机”与“部分三机”限于下方列出的当前检查，不能当作整个模块、所有源码或独立运营者通过验收。"
         "工坊两机试验有三个进程，其中两个在同一台 Linux 主机。", "",
-        "[六组对照记录](../../../" + COMPARISON + ")分别列出本机回环和三机私网的实际席位、"
-        "程序摘要、各组主节点变化和逐项检查。服务依次运行。"
-        "另一次[账户与资产联合试验](../../../" + ACCOUNT_ASSETS + ")将原生客户端也分布到三台物理机，"
-        "以单独的 74 项检查对照本机回环。两轮采用不同提交，均由一个试验控制器管理。"
-        "另保留[较早的四组记录](../../../" + REPLICAS + ")和[工坊记录](../../../" + WORKSHOP + ")。", "",
-        "R 编号和发布编号各选一个推进负责人，方便排查无人负责和重复记账。"
-        "原 [v1.2 组件及接口](../../../" + PLAN + ") 与[发布计划](../../../" + RELEASE + ") 保留原定义。"
+        "[六组基线对照](../../../" + COMPARISON + ")记录本机回环和三机私网的席位、程序摘要、"
+        "主节点变化和逐项检查。[账户与资产联合试验](../../../" + ACCOUNT_ASSETS + ")另行记录三台物理机上的客户端。"
+        "最新复验和完成边界集中在[验收说明](../acceptance.md)。各轮结论限于各自的源码、程序、成员、网络和故障模型。"
+        "当前职责以[机器架构清单](../../../" + PLAN + ")、[模块映射](../../../" + MAP + ")及[发布计划](../../../" + RELEASE + ")为准。"
         "横向模块可以参与其他模块的验收。", "",
         "## 现有 Rust 工作区", "",
         "从各 Cargo.toml 读取无条件的本地运行依赖。Link 在独立工作区。", "",

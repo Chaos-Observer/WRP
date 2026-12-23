@@ -12,7 +12,6 @@ ROOT = Path(__file__).resolve().parents[2]
 # Also used without Git, from an archive containing only source inputs.
 ROOT_DIRECTORIES = {
     "docs", "crates", "specs", "tools", "conformance", "experiments",
-    "wrp", "wrp_runtime", "wrp_lab",
 }
 REQUIRED = {
     "README.md", "CONTRIBUTING.md", "Cargo.toml", "Cargo.lock",
@@ -29,8 +28,11 @@ HEADER = re.compile(r"^#{1,6}\s+(.*?)(?:\s+#+)?\s*$")
 
 def files(root: Path) -> set[str]:
     if (root / ".git").exists():
-        data = subprocess.check_output(["git", "ls-files", "-z"], cwd=root)
-        return {name.decode("utf-8") for name in data.split(b"\0") if name}
+        data = subprocess.check_output(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=root
+        )
+        return {name.decode("utf-8") for name in data.split(b"\0")
+                if name and (root / name.decode("utf-8")).is_file()}
     found = {f.name for f in root.iterdir() if f.is_file()}
     for folder in ROOT_DIRECTORIES:
         for directory, children, names in os.walk(root / folder):

@@ -2,22 +2,19 @@ use super::*;
 
 #[test]
 fn rust_server_revocation_removes_lookup_record() {
-    let server_port = free_port();
-    let server_addr = format!("127.0.0.1:{server_port}");
-    let (_server, listen) = spawn_reader(&["serve", "--listen", &server_addr]);
+    let (_server, listen) = spawn_reader(&["serve", "--listen", "127.0.0.1:0"]);
     assert_eq!(listen["event"], "listening");
+    let server_addr = listen["listen"].as_str().unwrap();
 
-    let port = free_port();
-    let listen_addr = format!("127.0.0.1:{port}");
     let output = Command::new(bin())
         .args([
             "node",
             "--id",
             "revokable",
             "--listen",
-            &listen_addr,
+            "127.0.0.1:0",
             "--rendezvous",
-            &server_addr,
+            server_addr,
             "--revoke",
         ])
         .output()
@@ -39,7 +36,7 @@ fn rust_server_revocation_removes_lookup_record() {
         "--id",
         "bob",
         "--rendezvous",
-        &server_addr,
+        server_addr,
         "--peer",
         "revokable",
         "--text",

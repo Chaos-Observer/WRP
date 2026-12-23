@@ -6,6 +6,8 @@
 //! configured pinned certificate before sending the business request once.
 //! Only explicitly configured TURN and tunnel adapters can supply relay paths.
 //! One unavailable adapter must not suppress another independently pinned route.
+mod tunnels;
+
 use crate::{tunnel::TunnelClient, Result};
 use serde::Deserialize;
 use std::{
@@ -46,6 +48,10 @@ pub struct DiscoveryConfig {
     /// Optional relay tunnel fallback tried after direct candidates.
     #[serde(default)]
     pub tunnel: Option<TunnelConfig>,
+    /// Second, independently configured control endpoint for the same pinned
+    /// service. Both relays see connection metadata when this is enabled.
+    #[serde(default)]
+    pub standby_tunnel: Option<TunnelConfig>,
     /// Optional standard TURN (RFC 8656) relay adapter tried before the tunnel.
     #[serde(default)]
     pub turn: Option<TurnConfig>,
@@ -179,7 +185,9 @@ fn is_hex64(text: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn candidates_from_record(
+/// Verify the record and return its usable candidate list, including an empty
+/// list when the record is valid but contains no direct route.
+fn checked_candidates_from_record(
     record: &serde_json::Value,
     trusted_keys: &[String],
     allow_self_signed: bool,
@@ -212,9 +220,58 @@ fn candidates_from_record(
         }
         record.get("candidates")?.as_array()?.clone()
     };
-    let candidates = valid_candidates(&raw, allow_loopback);
-    (!candidates.is_empty()).then_some(candidates)
+    Some(valid_candidates(&raw, allow_loopback))
 }
+
+fn candidates_from_record(
+    record: &serde_json::Value,
+    trusted_keys: &[String],
+    allow_self_signed: bool,
+    allow_loopback: bool,
+) -> Option<Vec<Candidate>> {
+    checked_candidates_from_record(record, trusted_keys, allow_self_signed, allow_loopback)
+        .filter(|candidates| !candidates.is_empty())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LookupFailureKind {
+    /// No trustworthy response was obtained. A separately pinned, explicitly
+    /// configured relay may still provide a route.
+    Unavailable,
+    /// A matching peer record failed its configured integrity/trust checks.
+    /// Falling back here could hide a downgrade or a forged directory record.
+    Rejected,
+}
+
+#[derive(Debug)]
+struct LookupFailure {
+    kind: LookupFailureKind,
+    message: String,
+}
+
+impl LookupFailure {
+    fn unavailable(message: impl Into<String>) -> Self {
+        Self {
+            kind: LookupFailureKind::Unavailable,
+            message: message.into(),
+        }
+    }
+
+    fn rejected(message: impl Into<String>) -> Self {
+        Self {
+            kind: LookupFailureKind::Rejected,
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for LookupFailure {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for LookupFailure {}
 
 fn lookup_one(
     server: &str,
@@ -223,21 +280,29 @@ fn lookup_one(
     trusted_keys: &[String],
     allow_self_signed: bool,
     allow_loopback: bool,
-) -> Result<Vec<Candidate>> {
+) -> std::result::Result<Vec<Candidate>, LookupFailure> {
     let remote = server
-        .to_socket_addrs()?
+        .to_socket_addrs()
+        .map_err(|error| LookupFailure::unavailable(error.to_string()))?
         .next()
-        .ok_or_else(|| format!("cannot resolve rendezvous {server}"))?;
+        .ok_or_else(|| LookupFailure::unavailable(format!("cannot resolve rendezvous {server}")))?;
     let bind = if remote.is_ipv6() {
         "[::]:0"
     } else {
         "0.0.0.0:0"
     };
-    let socket = UdpSocket::bind(bind)?;
-    socket.set_read_timeout(Some(Duration::from_millis(100)))?;
-    socket.set_write_timeout(Some(Duration::from_millis(500)))?;
+    let socket =
+        UdpSocket::bind(bind).map_err(|error| LookupFailure::unavailable(error.to_string()))?;
+    socket
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .map_err(|error| LookupFailure::unavailable(error.to_string()))?;
+    socket
+        .set_write_timeout(Some(Duration::from_millis(500)))
+        .map_err(|error| LookupFailure::unavailable(error.to_string()))?;
     let request = serde_json::json!({"type": "lookup", "peer": peer}).to_string();
-    socket.send_to(request.as_bytes(), remote)?;
+    socket
+        .send_to(request.as_bytes(), remote)
+        .map_err(|error| LookupFailure::unavailable(error.to_string()))?;
     let deadline = Instant::now() + timeout;
     let mut buffer = [0u8; MAX_RESPONSE_BYTES + 1];
     while Instant::now() < deadline {
@@ -249,16 +314,23 @@ fn lookup_one(
                 let Ok(value) = serde_json::from_slice::<serde_json::Value>(&buffer[..size]) else {
                     continue;
                 };
+                if value["type"] == "revoked" && value["node_id"] == peer {
+                    return Err(LookupFailure::rejected(format!(
+                        "rendezvous route revoked for {peer}"
+                    )));
+                }
                 if value["type"] != "record" || value["node_id"] != peer {
                     continue;
                 }
-                return candidates_from_record(
+                return checked_candidates_from_record(
                     &value,
                     trusted_keys,
                     allow_self_signed,
                     allow_loopback,
                 )
-                .ok_or_else(|| "record failed signature or trust-anchor checks".into());
+                .ok_or_else(|| {
+                    LookupFailure::rejected("record failed signature or trust-anchor checks")
+                });
             }
             Err(error)
                 if matches!(
@@ -271,10 +343,45 @@ fn lookup_one(
             {
                 continue
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(LookupFailure::unavailable(error.to_string())),
         }
     }
-    Err(format!("rendezvous lookup timed out for {peer}").into())
+    Err(LookupFailure::unavailable(format!(
+        "rendezvous lookup timed out for {peer}"
+    )))
+}
+
+fn lookup_checked(
+    rendezvous: &[String],
+    peer: &str,
+    timeout: Duration,
+    trusted_keys: &[String],
+    allow_self_signed: bool,
+    allow_loopback: bool,
+) -> std::result::Result<Vec<Candidate>, LookupFailure> {
+    let mut last = LookupFailure::unavailable("no rendezvous configured");
+    for server in rendezvous {
+        match lookup_one(
+            server,
+            peer,
+            timeout,
+            trusted_keys,
+            allow_self_signed,
+            allow_loopback,
+        ) {
+            Ok(candidates) if !candidates.is_empty() => return Ok(candidates),
+            Ok(_) => {
+                last = LookupFailure::unavailable(format!("{server}: no valid direct candidates"));
+            }
+            Err(error) if error.kind == LookupFailureKind::Rejected => {
+                return Err(LookupFailure::rejected(format!("{server}: {error}")));
+            }
+            Err(error) => {
+                last = LookupFailure::unavailable(format!("{server}: {error}"));
+            }
+        }
+    }
+    Err(last)
 }
 
 /// Query rendezvous endpoints in order until one returns usable candidates.
@@ -286,22 +393,15 @@ pub fn lookup(
     allow_self_signed: bool,
     allow_loopback: bool,
 ) -> Result<Vec<Candidate>> {
-    let mut last = String::from("no rendezvous configured");
-    for server in rendezvous {
-        match lookup_one(
-            server,
-            peer,
-            timeout,
-            trusted_keys,
-            allow_self_signed,
-            allow_loopback,
-        ) {
-            Ok(candidates) if !candidates.is_empty() => return Ok(candidates),
-            Ok(_) => last = format!("{server}: no valid direct candidates"),
-            Err(error) => last = format!("{server}: {error}"),
-        }
-    }
-    Err(last.into())
+    lookup_checked(
+        rendezvous,
+        peer,
+        timeout,
+        trusted_keys,
+        allow_self_signed,
+        allow_loopback,
+    )
+    .map_err(Into::into)
 }
 
 fn record_expiry(value: &serde_json::Value) -> Option<u64> {
@@ -433,13 +533,23 @@ fn notify_turn_permit(servers: &[String], target: &str, relayed: SocketAddr) {
 pub struct Resolved {
     pub addresses: Vec<SocketAddr>,
     _turn: Option<crate::turn_relay::TurnForwarder>,
-    _tunnel: Option<TunnelClient>,
+    tunnels: Vec<TunnelClient>,
+}
+
+/// A failed redundant relay path may be absent from a replica group. Never
+/// turn a missing discovery target into the address it was meant to replace.
+pub(crate) fn for_replica(path: &Path) -> Result<Option<Resolved>> {
+    match resolve(path) {
+        Ok(resolved) => Ok(Some(resolved)),
+        Err(error) if error.is::<tunnels::PairUnavailable>() => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 impl Resolved {
     /// Match only local forwarding sockets actually created by this resolver.
     pub(crate) fn adapter(&self, address: SocketAddr) -> Option<&'static str> {
-        if self._tunnel.as_ref().is_some_and(|t| t.listen == address) {
+        if self.tunnels.iter().any(|t| t.listen == address) {
             Some("tunnel")
         } else if self._turn.as_ref().is_some_and(|t| t.listen == address) {
             Some("turn")
@@ -450,14 +560,15 @@ impl Resolved {
 }
 
 /// Resolve a discovery config file to ordered QUIC candidate addresses and an
-/// optional relay tunnel fallback listener (appended last).
+/// optional local relay forwarding sockets (appended last).
 pub fn resolve(path: &Path) -> Result<Resolved> {
     let bytes = crate::config::read_bounded(path, MAX_DISCOVERY_BYTES)?;
     let config: DiscoveryConfig = serde_json::from_slice(&bytes)?;
     if config.trusted_keys.iter().any(|key| !is_hex64(key)) {
         return Err("trusted_keys entries must be 64 lowercase hex characters".into());
     }
-    let allow_tunnel = config.tunnel.is_some();
+    let plan = tunnels::plan(&config)?;
+    let allow_tunnel = !plan.is_empty();
     let allow_relay_fallback = allow_tunnel || config.turn.is_some();
     let mut addresses = if let Some(invite_file) = &config.invite_file {
         let candidate_path = Path::new(invite_file);
@@ -487,7 +598,7 @@ pub fn resolve(path: &Path) -> Result<Resolved> {
                 .unwrap_or(DEFAULT_LOOKUP_TIMEOUT_MS)
                 .clamp(1, MAX_LOOKUP_TIMEOUT_MS),
         );
-        match lookup(
+        match lookup_checked(
             &config.rendezvous,
             peer,
             timeout,
@@ -499,8 +610,10 @@ pub fn resolve(path: &Path) -> Result<Resolved> {
             // A configured TURN or relay tunnel is an independent fallback:
             // an unreachable or empty rendezvous must not prevent it from
             // being tried (auto mode, zero-config-connectivity-v1 §5 step 7).
-            Err(_) if allow_relay_fallback => Vec::new(),
-            Err(error) => return Err(error),
+            Err(error) if error.kind == LookupFailureKind::Unavailable && allow_relay_fallback => {
+                Vec::new()
+            }
+            Err(error) => return Err(error.into()),
         }
     } else if allow_relay_fallback {
         Vec::new()
@@ -553,43 +666,15 @@ pub fn resolve(path: &Path) -> Result<Resolved> {
         }
         None => None,
     };
-    let tunnel = match &config.tunnel {
-        Some(tunnel) => {
-            if tunnel.relay.is_empty() || tunnel.node_id.is_empty() || tunnel.session.is_empty() {
-                return Err("tunnel config requires relay, node_id and session".into());
-            }
-            let peer = tunnel
-                .peer
-                .as_deref()
-                .or(config.peer.as_deref())
-                .ok_or("tunnel config requires peer (or discovery peer)")?;
-            match crate::tunnel::start_client(
-                &tunnel.relay,
-                &tunnel.node_id,
-                &tunnel.session,
-                peer,
-                tunnel
-                    .quota_bytes
-                    .unwrap_or(crate::tunnel::DEFAULT_QUOTA_BYTES),
-                tunnel.local_bind.as_deref().unwrap_or("127.0.0.1:0"),
-            ) {
-                Ok(client) => {
-                    addresses.push(client.listen);
-                    Some(client)
-                }
-                Err(_) if !addresses.is_empty() => None,
-                Err(error) => return Err(error),
-            }
-        }
-        None => None,
-    };
+    let tunnels = tunnels::establish(&plan, !addresses.is_empty())?;
+    addresses.extend(tunnels.iter().map(|t| t.listen));
     if addresses.is_empty() {
         return Err("no usable direct or tunnel candidate addresses".into());
     }
     Ok(Resolved {
         addresses,
         _turn: turn,
-        _tunnel: tunnel,
+        tunnels,
     })
 }
 
@@ -642,7 +727,13 @@ mod tests {
     }
 
     #[test]
-    fn rendezvous_and_turn_failure_fall_back_to_tunnel_listener() {
+    fn rendezvous_timeout_and_turn_failure_fall_back_to_tunnel_listener() {
+        // A bound UDP endpoint that accepts the datagram but never answers is
+        // representative of packet loss or an unavailable directory. Keep the
+        // socket alive so this covers a true lookup timeout, not just an ICMP
+        // port-unreachable response.
+        let offline_directory = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let offline_directory_address = offline_directory.local_addr().unwrap().to_string();
         let relay = UdpSocket::bind("127.0.0.1:0").unwrap();
         relay
             .set_read_timeout(Some(Duration::from_secs(3)))
@@ -677,7 +768,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("discovery.json");
         let config = serde_json::json!({
-            "rendezvous": ["127.0.0.1:1"],
+            "rendezvous": [offline_directory_address],
             "peer": "alice",
             "timeout_ms": 60,
             // No discovered peer address: TURN cannot allocate a route.
@@ -696,6 +787,120 @@ mod tests {
         assert!(resolved.addresses[0].port() > 0);
         drop(resolved);
         server.join().unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn invalid_signed_record_does_not_fall_back_to_tunnel() {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let server_addr = server.local_addr().unwrap().to_string();
+        let mut advertisement = signed_advertisement();
+        let peer = advertisement["node_id"].as_str().unwrap().to_string();
+        let response_peer = peer.clone();
+        let signing_key = advertisement["signing_key"].as_str().unwrap().to_string();
+        advertisement["signature"] = serde_json::json!("00".repeat(64));
+        let handle = thread::spawn(move || {
+            server
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut buffer = [0u8; 1024];
+            let (size, from) = server.recv_from(&mut buffer).unwrap();
+            let request: serde_json::Value = serde_json::from_slice(&buffer[..size]).unwrap();
+            assert_eq!(request["type"], "lookup");
+            let reply = serde_json::json!({
+                "type": "record",
+                "node_id": response_peer,
+                "advertisement": advertisement,
+            });
+            server.send_to(reply.to_string().as_bytes(), from).unwrap();
+        });
+
+        let dir = std::env::temp_dir().join(format!(
+            "wrp-discovery-reject-signature-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("discovery.json");
+        fs::write(
+            &path,
+            serde_json::json!({
+                "rendezvous": [server_addr],
+                "peer": peer,
+                "timeout_ms": 300,
+                "trusted_keys": [signing_key],
+                "tunnel": {
+                    "relay": "127.0.0.1:1",
+                    "node_id": "bob",
+                    "session": "auto",
+                    "peer": peer,
+                },
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let error = match resolve(&path) {
+            Ok(_) => panic!("a signed-record rejection was hidden by relay fallback"),
+            Err(error) => error.to_string(),
+        };
+        assert!(
+            error.contains("record failed signature or trust-anchor checks"),
+            "unexpected result after signed-record rejection: {error}"
+        );
+        handle.join().unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn explicit_revocation_does_not_fall_back_to_tunnel() {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let server_addr = server.local_addr().unwrap().to_string();
+        let handle = thread::spawn(move || {
+            server
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut buffer = [0u8; 1024];
+            let (size, from) = server.recv_from(&mut buffer).unwrap();
+            let request: serde_json::Value = serde_json::from_slice(&buffer[..size]).unwrap();
+            let reply = serde_json::json!({
+                "type": "revoked",
+                "node_id": request["peer"],
+                "seq": "4",
+            });
+            server.send_to(reply.to_string().as_bytes(), from).unwrap();
+        });
+
+        let dir = std::env::temp_dir().join(format!(
+            "wrp-discovery-reject-revocation-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("discovery.json");
+        fs::write(
+            &path,
+            serde_json::json!({
+                "rendezvous": [server_addr],
+                "peer": "alice",
+                "timeout_ms": 300,
+                "tunnel": {
+                    "relay": "127.0.0.1:1",
+                    "node_id": "bob",
+                    "session": "auto",
+                    "peer": "alice",
+                },
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let error = match resolve(&path) {
+            Ok(_) => panic!("an explicit route revocation was hidden by relay fallback"),
+            Err(error) => error.to_string(),
+        };
+        assert!(error.contains("rendezvous route revoked for alice"));
+        handle.join().unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -977,5 +1182,73 @@ mod tests {
             serde_json::json!("2222222222222222222222222222222222222222222222222222222222222222");
         assert!(candidates_from_record(&mismatched, &[signing_key], false, false).is_none());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn valid_empty_record_can_use_explicit_relay_fallback() {
+        let mut record = serde_json::json!({
+            "type": "record",
+            "node_id": "alice",
+            "candidates": [],
+        });
+
+        assert_eq!(
+            checked_candidates_from_record(&record, &[], false, false),
+            Some(Vec::new())
+        );
+        assert!(candidates_from_record(&record, &[], false, false).is_none());
+
+        // Candidate invalidity does not excuse invalid publisher identity.
+        record["expires_at"] = serde_json::json!("1");
+        assert!(checked_candidates_from_record(&record, &[], false, false).is_none());
+    }
+
+    #[test]
+    fn untrusted_primary_directory_record_stops_before_secondary_directory() {
+        let primary = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let primary_addr = primary.local_addr().unwrap().to_string();
+        let mut advertisement = signed_advertisement();
+        let peer = advertisement["node_id"].as_str().unwrap().to_string();
+        let lookup_peer = peer.clone();
+        let signing_key = advertisement["signing_key"].as_str().unwrap().to_string();
+        advertisement["signature"] = serde_json::json!("00".repeat(64));
+        let primary_thread = thread::spawn(move || {
+            primary
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut buffer = [0u8; 1024];
+            let (_, from) = primary.recv_from(&mut buffer).unwrap();
+            let reply = serde_json::json!({
+                "type": "record",
+                "node_id": peer,
+                "advertisement": advertisement,
+            });
+            primary.send_to(reply.to_string().as_bytes(), from).unwrap();
+        });
+
+        let secondary = UdpSocket::bind("127.0.0.1:0").unwrap();
+        secondary
+            .set_read_timeout(Some(Duration::from_millis(250)))
+            .unwrap();
+        let secondary_addr = secondary.local_addr().unwrap().to_string();
+        let secondary_thread = thread::spawn(move || {
+            let mut buffer = [0u8; 1024];
+            secondary.recv_from(&mut buffer).is_ok()
+        });
+
+        let result = lookup_checked(
+            &[primary_addr, secondary_addr],
+            &lookup_peer,
+            Duration::from_millis(100),
+            std::slice::from_ref(&signing_key),
+            false,
+            false,
+        );
+        assert_eq!(
+            result.err().map(|error| error.kind),
+            Some(LookupFailureKind::Rejected)
+        );
+        primary_thread.join().unwrap();
+        assert!(!secondary_thread.join().unwrap());
     }
 }

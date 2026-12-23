@@ -1,6 +1,8 @@
 # 用同一套场景验证三副本
 
-入口为 [verify_rust_replica_multihost.py](../verify_rust_replica_multihost.py)。每个服务使用独立的三进程组和临时数据库，每组停止后再启动下一组。原六组不共用账户、状态或日志，结果不能说明六个服务同时承压，也不能说明已完成跨域事务。
+这套工具是 WRP 的受控验收夹具。它用于验证协议和 Rust 实现的故障路径，不能把私网测试描述成全球公网能力。
+
+入口为 [verify_rust_replica_multihost.py](../verify_rust_replica_multihost.py)。每个服务使用独立的三进程组和临时数据库，每组停止后再启动下一组。七组不共用账户、状态或日志，结果不能说明七个服务同时承压，也不能说明已完成跨域事务。
 
 ## 先在单机回环复现
 
@@ -8,7 +10,7 @@
 
 ```sh
 cargo build --locked -p wrp-node --bins
-python -B tools/verify_rust_replica_multihost.py --local-processes --output artifacts/local-six-01 --primary-service world --replica-binary target/debug/wrp-world-replica --client-binary target/debug/wrp-world-client --include-social --include-alpine --include-assets --include-account --include-workshop
+python -B tools/verify_rust_replica_multihost.py --local-processes --output artifacts/local-seven-01 --primary-service world --replica-binary target/debug/wrp-world-replica --client-binary target/debug/wrp-world-client --include-social --include-alpine --include-assets --include-account --include-workshop --include-account-assets
 ```
 
 只测一项时使用 `--primary-service account` 等选项，并传入对应的一对原生程序。追加项从副本程序的同一目录解析。要求输出目录此前不存在。该模式只用回环套接字，客户端会遇到一个没有 QUIC 服务的本机 IPv6 端口。每个投票者有独立密钥、数据库和端口。运行不依赖 SSH 或 Paramiko。
@@ -61,13 +63,17 @@ python -B tools/verify_rust_replica_multihost.py --local-processes --primary-ser
 在两种拓扑使用同一组输入、Windows 原生程序和场景。运行结束后，下面的工具按 Git 提交核对每份输入的字节和换行方式，比较两轮场景名称、顺序与完整性。新摘要先写入本地 `artifacts`，人工复核公开字段后才归档。
 
 ```sh
-python tools/evidence/replica.py compare --revision FULL_COMMIT --local artifacts/local-six-01/verification.json --physical artifacts/physical-six-01/verification.json --output artifacts/comparison-01.json
-python tools/evidence/replica.py verify specs/validation/runs/replica-comparison-alpha11.json --git
-python tools/evidence/replica.py verify specs/validation/runs/account-assets-comparison-alpha11.json --git
+python tools/evidence/replica.py compare --revision FULL_COMMIT --local artifacts/local-seven-01/verification.json --physical artifacts/three-host-seven-services-current-20261223T0944Z/verification.json --output artifacts/comparison-01.json
+python tools/evidence/replica.py verify specs/validation/runs/replica-comparison-20261222.json --git
+python tools/evidence/replica.py verify specs/validation/runs/account-assets-comparison-20261222-v4.json --git
 ```
 
-有完整历史的仓库可用 `--git` 校对记录的源码。无 Git 的导出目录省略此选项，只核对摘要内一致性。[归档对照](../../specs/validation/runs/replica-comparison-alpha11.json)的每组 `leaders` 依次是初始主节点、切主后主节点和全组恢复后的主节点。两种拓扑无需选到同一主节点。本机检查名中的 `local-process` 在比较时映射成对应三机检查名中的 `physical`，表内只列一份共同清单。原始报告和各自的摘要值分别保留。
+有完整历史的仓库可用 `--git` 校对记录的源码。无 Git 的导出目录省略此选项，只核对摘要内一致性。[归档对照](../../specs/validation/runs/replica-comparison-20261222.json)的每组 `leaders` 依次是初始主节点、切主后主节点和全组恢复后的主节点。两种拓扑无需选到同一主节点。本机检查名中的 `local-process` 在比较时映射成对应三机检查名中的 `physical`，表内只列一份共同清单。原始报告和各自的摘要值分别保留。
 
-[账户与资产对照](../../specs/validation/runs/account-assets-comparison-alpha11.json)使用相同的 `compare` 命令和独立输入路径。该版本要求相同顺序的 74 项检查，并额外核对客户端放置、只读路径、主节点和各架构程序清单。禁止把更换场景的试验直接套用在这份记录上。
+[账户与资产对照](../../specs/validation/runs/account-assets-comparison-20261222-v4.json)使用相同的 `compare` 命令和独立输入路径。该版本要求相同顺序的 74 项检查，并额外核对客户端放置、只读路径、主节点和各架构程序清单。禁止把更换场景的试验直接套用在这份记录上。
 
-六组对照的 `wrp-replica-comparison/2` 固定 184 项的名称和顺序，包含双人样本交接和全组重启后的同键重试。两份对照各核验 274 份输入。它们取自同一提交的 Git 导出，无换行转换。首次联合试验的中断与复测结果见[验收边界](../../docs/current/acceptance.md)。摘要只标识观测输入，不能证明可重复编译、主机身份来源或独立第三方背书。
+当前三机资产复验的公开摘要位于 `specs/validation/runs/replication-physical-asset-20261223.json`。原始报告仍在受控 `artifacts` 目录。摘要记录 32 项检查、两个远端架构构建和清理结果。它只标识已观测的私网条件，不能证明可重复编译之外的生产供应链、主机身份带外来源、全球互联或独立第三方背书。
+
+当前三机七服务复验的公开摘要位于 `specs/validation/runs/replication-physical-seven-20261223.json`。该轮在 Windows、Linux ARM64 和 Linux x86_64 上顺序运行七组独立服务，共 254 项检查通过，并记录远端清理和输入未变化。它仍然是单一控制者、私有 IPv4、固定成员 crash-fault 试验，不能替代公网 IPv6、多个独立运营者、恶意节点或电源/介质故障证据。
+
+本机七服务的公开摘要位于 `specs/validation/runs/replication-local-seven-20261223.json`。两次七服务三机失败也各有脱敏摘要，不能从部分检查通过推导整体通过。

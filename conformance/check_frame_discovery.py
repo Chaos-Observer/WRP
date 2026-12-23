@@ -4,7 +4,9 @@ from tempfile import TemporaryDirectory
 import subprocess
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+CONFORMANCE = Path(__file__).resolve().parent
+sys.path.insert(0, str(CONFORMANCE))
+sys.path.insert(0, str(CONFORMANCE / "python"))
 from check_frame_control import scenario as control_scenario, worker
 from check_live_votes import rejects, token_bytes
 from core_wire import cbor, decode

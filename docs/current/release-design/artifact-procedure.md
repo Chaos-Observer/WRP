@@ -12,7 +12,7 @@ cargo +1.89.0 fmt --all -- --check
 cargo +1.89.0 clippy --workspace --all-targets --locked -- -D warnings
 cargo +1.89.0 test --workspace --locked
 python tools/verify_architecture.py
-python tools/verify.py --jobs 3
+python tools/verify.py --jobs 1
 cargo +1.89.0 build --workspace --bins --locked
 Set-Location ../WRP-Platform
 pnpm install --frozen-lockfile

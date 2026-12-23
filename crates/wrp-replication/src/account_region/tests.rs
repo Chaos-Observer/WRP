@@ -240,6 +240,88 @@ fn recovery_fences_every_old_device_and_preserves_account_credit() {
     );
 }
 #[test]
+fn former_controller_as_new_guardian_cannot_claim_device_operation_after_recovery() {
+    // Match the physical trial: the guardian becomes controller, the previous
+    // controller is only a guardian. Use the same enrollment key on both paths.
+    let mut state = initial();
+    let account = AccountId([9; 32]);
+    let guardian = NodeId([2; 32]);
+    let old = NodeId([1; 32]);
+    let new_device = NodeId([4; 32]);
+    let proposal = RecoveryProposal {
+        proposal: op(7),
+        old_epoch: 0,
+        new_controllers: [IdentityId(guardian.0)].into(),
+        new_recovery: RecoveryPolicy {
+            threshold: 1,
+            members: [IdentityId(old.0)].into(),
+        },
+    };
+    for (number, command) in [
+        (8, AccountCommand::ProposeRecovery { proposal }),
+        (9, AccountCommand::ApproveRecovery { proposal: op(7) }),
+        (10, AccountCommand::CommitRecovery { proposal: op(7) }),
+    ] {
+        let mut entry = control(number, command);
+        if let Entry::Control { peer, .. } = &mut entry {
+            *peer = guardian;
+        }
+        assert!(matches!(
+            AccountRegion::apply(&mut state, entry),
+            Reply::Controlled(d) if !d.replayed
+        ));
+    }
+    let register = |peer| Entry::Control {
+        account,
+        peer,
+        intent: AccountIntent {
+            operation: op(11),
+            expected_epoch: 1,
+            command: AccountCommand::AddDevice {
+                device: DeviceId([5; 32]),
+                key: new_device.0,
+                capabilities: vec![CAPABILITY.into()],
+                expires_at_unix: 100,
+            },
+        },
+    };
+    let restore = |value: &State| {
+        AccountRegion::decode_validate(&AccountRegion::encode(value).unwrap()).unwrap()
+    };
+    for mut replica in [state.clone(), restore(&state)] {
+        for _ in 0..8 {
+            assert_eq!(
+                AccountRegion::apply(&mut replica, register(old)),
+                Reply::Denied
+            );
+            assert_eq!(replica.survey_access(account, new_device, 20), None);
+            assert_eq!(replica.survey_access(account, NodeId([3; 32]), 20), None);
+            assert_eq!(replica, state);
+        }
+        assert!(matches!(
+            AccountRegion::apply(&mut replica, register(guardian)),
+            Reply::Controlled(d) if d.epoch == 1 && d.operation == op(11) && !d.replayed
+        ));
+        let committed = replica.clone();
+        replica = restore(&replica);
+        assert_eq!(
+            AccountRegion::apply(&mut replica, register(old)),
+            Reply::Denied
+        );
+        assert!(matches!(
+            AccountRegion::apply(&mut replica, register(guardian)),
+            Reply::Controlled(d) if d.replayed
+        ));
+        assert_eq!(
+            replica.survey_access(account, new_device, 20),
+            Some((DeviceId([5; 32]), 1, op(11)))
+        );
+        assert_eq!(replica, committed);
+        assert_eq!(replica.survey(), state.survey());
+    }
+}
+
+#[test]
 fn saturation_reserves_space_for_revocation() {
     let mut state = initial();
     for i in 2..=124u8 {

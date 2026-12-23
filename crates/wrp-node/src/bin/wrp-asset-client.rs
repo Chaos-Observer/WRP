@@ -42,19 +42,19 @@ async fn run() -> Result<()> {
         let file = RecoveryFile::parse(&bytes)?;
         let client = open_client(path)?;
         let result = recover_file(&client, Path::new(&args[2]), file).await;
-        client.close().await;
+        client.finish_command().await;
         result
     } else if recorded {
         let command: LocalCommand = serde_json::from_slice(&bytes)?;
         let client = open_client(path)?;
         let result = execute_recorded(&client, Path::new(&args[2]), command).await;
-        client.close().await;
+        client.finish_command().await;
         result
     } else {
         let input: Input = serde_json::from_slice(&bytes)?;
         let client = open_client(path)?;
         let result = execute(&client, input.operation, &input.request).await;
-        client.close().await;
+        client.finish_command().await;
         result
     };
     println!("{}", serde_json::to_string(&result?)?);

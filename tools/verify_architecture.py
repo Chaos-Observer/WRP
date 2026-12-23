@@ -255,7 +255,7 @@ def render_index(manifest):
 
 
 def source_inventory(manifest, root=ROOT):
-    paths = set(manifest["documents"]) | {MANIFEST, "tools/verify_architecture.py", "conformance/review/check_architecture.py", "wrp_runtime/call_contract.py", "conformance/models/check_call_contract.py", "conformance/models/check_read_permit_model.py", "wrp_runtime/read_permit.py", "conformance/models/check_read_permit_contract.py", "wrp_runtime/read_permit_store.py", "conformance/models/check_read_permit_store.py", "wrp_runtime/read_permit_replica.py", "conformance/models/check_read_permit_replica.py", "tools/record_verification.py", "conformance/review/check_verification_evidence.py", "docs/current/runtime/client-recovery.md"}
+    paths = set(manifest["documents"]) | {MANIFEST, "tools/verify_architecture.py", "conformance/review/check_architecture.py", "conformance/python/wrp_runtime/call_contract.py", "conformance/models/check_call_contract.py", "conformance/models/check_read_permit_model.py", "conformance/python/wrp_runtime/read_permit.py", "conformance/models/check_read_permit_contract.py", "conformance/python/wrp_runtime/read_permit_store.py", "conformance/models/check_read_permit_store.py", "conformance/python/wrp_runtime/read_permit_replica.py", "conformance/models/check_read_permit_replica.py", "tools/record_verification.py", "conformance/review/check_verification_evidence.py", "docs/current/runtime/client-recovery.md"}
     paths.update(manifest.get("schemas", []))
     for row in manifest["requirements"]:
         paths.update(item["path"] for item in row["current_evidence"])

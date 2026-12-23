@@ -1,7 +1,7 @@
 """Local replicated write measurements. Never contact remote peers."""
 from pathlib import Path
 import sys,json,time,math,tempfile
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"conformance"/"python"))
 from wrp_runtime.mesh import PROFILE,pub,Seat,root,Ed25519PrivateKey
 from wrp_runtime.mesh_sdk import Client,intent,visible
 

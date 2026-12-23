@@ -4,8 +4,8 @@ By default, one voter per physical host. The explicit two-host workshop
 exercise shares a Linux host. --local-processes stays entirely on loopback.
 Only the default physical topology can produce three-host evidence.
 
-Uses authorized hosts and prior SSH pins. Credentials are process-environment
-input only. Synthetic identities are temporary. No system packages, firewall
+Uses authorized hosts and prior SSH pins. Prefer interactive credential prompts for private trials. A legacy process-only
+environment handoff remains available for existing operators. Synthetic identities are temporary. No system packages, firewall
 rules or service configuration are changed. Does not establish WAN acceptance.
 """
 
@@ -19,9 +19,11 @@ import os
 from pathlib import Path
 import shlex
 import socket
+import subprocess
 import tempfile
 
 from multihost import cluster
+from multihost.cluster import ElectionFailure
 from multihost.clients import ClientFailure
 from multihost.relay import AccountRelay
 from multihost.hosts import binary_hashes, install_replicas, workshop_placement
@@ -38,17 +40,58 @@ def failure_locations(error):
     locations = []
     for frame in traceback.extract_tb(error.__traceback__):
         path = Path(frame.filename).resolve()
-        if path in (Path(__file__).resolve(), ROOT / "tools/verify_rust_multihost.py") or (
+        if path in (Path(__file__).resolve(), ROOT / "tools/verify_rust_multihost.py",
+                    ROOT / "tools/verify_distributed_preview.py") or (
             path.parent == ROOT / "tools/multihost" and path.suffix == ".py"
         ):
             locations.append({"file": path.relative_to(ROOT).as_posix(), "line": frame.lineno})
     return locations
 
 
+def failure_context(error):
+    """Return a fixed, payload-free category that is safe to publish in evidence."""
+    if isinstance(error, ClientFailure):
+        return {"kind": "client-failure", "phase": error.phase, "reason": error.reason}
+    if isinstance(error, ElectionFailure):
+        return {
+            "kind": "leader-election-timeout",
+            "members": [
+                {"member": member, "state": state}
+                for member, state in sorted(
+                    (member, state) for member, state in error.observed.items()
+                    if type(member) is int and member in (1, 2, 3)
+                    and isinstance(state, str) and state in ElectionFailure.ALLOWED
+                )
+            ],
+        }
+    if isinstance(error, subprocess.TimeoutExpired):
+        return {"kind": "subprocess-timeout"}
+    if isinstance(error, RuntimeError):
+        message = str(error)
+        if message.startswith("no quorum-readable leader before deadline"):
+            code = "leader-election-timeout"
+        elif message.startswith("failed replication check "):
+            code = "replication-check-failed"
+        elif message == "remote workspace test failed":
+            code = "remote-workspace-test-failed"
+        elif message == "remote operator binaries failed":
+            code = "remote-binary-build-failed"
+        elif message == "local binaries changed during preparation":
+            code = "local-binaries-changed-before-run"
+        elif message == "local binaries changed during verification":
+            code = "local-binaries-changed-during-run"
+        else:
+            code = "runtime-error"
+        return {"kind": "runtime-error", "code": code}
+    return {"kind": "unexpected-error"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--prior-evidence", type=Path)
+    parser.add_argument("--arm-user", help="Prompt for the ARM64 operator in this terminal")
+    parser.add_argument("--x64-user", help="Prompt for the x64 operator in this terminal")
     parser.add_argument(
         "--local-processes",
         action="store_true",
@@ -98,7 +141,12 @@ def main():
     parser.add_argument(
         "--prebuilt-root",
         type=Path,
-        help="Use extracted <arch>-unknown-linux-musl/bin or standalone debug voters. Skips all remote builds and workspace tests.",
+        help="Use extracted Linux binaries under <arch>-unknown-linux-<abi>/{bin,debug}. Skips all remote builds and workspace tests.",
+    )
+    parser.add_argument(
+        "--prebuilt-linux-abi",
+        choices=("musl", "gnu"),
+        help="Target directory ABI beneath --prebuilt-root. Defaults to musl. Use gnu for GNU/Linux debug or release binaries.",
     )
     parser.add_argument(
         "--distributed-account-clients",
@@ -110,12 +158,30 @@ def main():
         action="store_true",
         help="Exercise direct and WRP-mediated client paths to the initial leader. Requires standalone local or distributed account-assets mode.",
     )
+    parser.add_argument("--relay-cutover", action="store_true",
+                        help="Standalone account-assets trial. Force one write through a relay, "
+                             "recover by the same key on a standby tunnel and direct route after election.")
+    parser.add_argument("--automatic-cutover", action="store_true",
+                        help="Use an unchanged two-tunnel configuration until after a new election.")
+    parser.add_argument("--account-recovery-audit", action="store_true",
+                        help="Standalone account group. Recheck permissions before enrollment and after restart.")
     args = parser.parse_args()
+    interactive = bool(args.arm_user or args.x64_user)
+    if interactive and (args.local_processes or args.cohost_workshop_on
+                        or not (args.arm_user and args.x64_user)):
+        parser.error("interactive mode requires both usernames and three physical hosts")
+    if args.automatic_cutover and not args.relay_cutover:
+        parser.error("--automatic-cutover requires --relay-cutover")
+    if args.relay_cutover and not args.account_relay:
+        parser.error("--relay-cutover requires --account-relay")
     if args.local_processes:
-        if args.prior_evidence or args.prebuilt_root or args.cohost_workshop_on:
+        if args.prior_evidence or args.prebuilt_root or args.prebuilt_linux_abi or args.cohost_workshop_on:
             parser.error("local processes cannot use remote hosts, prebuilt voters or prior evidence")
     elif not args.prior_evidence:
         parser.error("physical trials require --prior-evidence")
+    if args.prebuilt_linux_abi and not args.prebuilt_root:
+        parser.error("--prebuilt-linux-abi requires --prebuilt-root")
+    prebuilt_abi = args.prebuilt_linux_abi or "musl"
     suffix = args.replica_binary.suffix
     binaries = {args.primary_service: (args.replica_binary, args.client_binary)}
     for service, include in [
@@ -131,6 +197,8 @@ def main():
                 args.replica_binary.with_name(f"wrp-{service}-{name}" + suffix)
                 for name in ("replica", "client")
             )
+    if args.account_recovery_audit and list(binaries) != ["account"]:
+        parser.error("--account-recovery-audit requires only --primary-service account")
     if args.cohost_workshop_on and (set(binaries) != {"workshop"} or not args.prebuilt_root):
         parser.error("cohosting requires a standalone prebuilt workshop trial")
     if args.distributed_account_clients and (
@@ -166,7 +234,16 @@ def main():
         parser.error("output must be under artifacts")
     out.mkdir(parents=True, exist_ok=False)
     credentials, records = {}, []
-    if not args.local_processes:
+    if interactive:
+        from multihost.enrollment import connect, enrolled
+
+        os.environ.pop("WRP_VERIFY_SSH_CREDENTIALS", None)
+        accounts = {"aarch64": args.arm_user, "x86_64": args.x64_user}
+        known = enrolled(args.prior_evidence)
+        records = [known[arch] for arch in accounts]
+    elif not args.local_processes:
+        if "WRP_VERIFY_SSH_CREDENTIALS" not in os.environ:
+            parser.error("supply --arm-user and --x64-user for interactive enrollment")
         credentials = json.loads(os.environ.pop("WRP_VERIFY_SSH_CREDENTIALS"))
         records = workshop_placement(
             json.loads(args.prior_evidence.read_text(encoding="utf-8"))["remote_hosts"],
@@ -189,6 +266,7 @@ def main():
         "remote_builds": [],
         "cleanup": [],
         "execution_mode": "prebuilt-no-remote-tests" if args.prebuilt_root else "remote-workspace",
+        "prebuilt_linux_abi": prebuilt_abi if args.prebuilt_root else None,
         "local_binaries": local_hashes(),
     }
     if args.distributed_account_clients:
@@ -219,6 +297,22 @@ def main():
         report["scope"] += (
             " Additional pinned QUIC path through the private WRP datagram relay. No public reachability claim."
         )
+    scenario = None
+    if args.account_recovery_audit:
+        from multihost.account import recovery_audit as scenario
+        report.update(schema="wrp-account-recovery-audit/1", public_network=False, independent_operators=False)
+    if args.relay_cutover:
+        from multihost.cutover import run as scenario
+        report.update(schema="wrp-account-asset-cutover/2",
+                      standby_relay_host=1 if args.local_processes else 2,
+                      scope="Three pinned voters. One synthetic device switches between two tunnels and then to direct QUIC after election. "
+                            "Explicit path change, no global reachability or independent operators.",
+                      public_network=False, independent_operators=False)
+    if args.automatic_cutover:
+        from multihost.automatic import run as scenario
+        report.update(schema="wrp-account-asset-auto-cutover/1",
+                      scope="One pinned writer with two preconfigured relay endpoints and two other "
+                            "enrolled voters. Automatic on a new request. Private, single operator.")
     remotes, processes = [], {}
     local_temp = None
     unavailable_ipv6 = None
@@ -228,7 +322,8 @@ def main():
         for record in records:
             from verify_rust_multihost import Remote
 
-            remote = Remote(record, credentials[record["address"]])
+            remote = (connect(record, accounts[record["architecture"]]) if interactive else
+                      Remote(record, credentials[record["address"]]))
             remotes.append(remote)
             remote.setup(None if args.prebuilt_root else archive)
             if not args.prebuilt_root:
@@ -241,7 +336,8 @@ def main():
                     args.prebuilt_root,
                     binaries,
                     account_client=args.distributed_account_clients,
-                    relay=bool(forwarder) and remote is remotes[1],
+                    relay=bool(forwarder) and (args.relay_cutover or remote is remotes[1]),
+                    target_abi=prebuilt_abi,
                 )
                 for remote in remotes
             ]
@@ -295,6 +391,9 @@ def main():
                 )
                 if code:
                     raise RuntimeError("remote operator binaries failed")
+        if args.account_recovery_audit:
+            from multihost.account import clock_offsets
+            report["clock_offsets"] = clock_offsets(remotes)
         if local_hashes() != report["local_binaries"]:
             raise RuntimeError("local binaries changed during preparation")
         bind = "127.0.0.1" if args.local_processes else "0.0.0.0"
@@ -327,12 +426,14 @@ def main():
                     report=report,
                     unavailable_ipv6_address=unavailable_ipv6_address,
                     relay=relay,
+                    scenario=scenario,
                 )
         if local_hashes() != report["local_binaries"]:
             raise RuntimeError("local binaries changed during verification")
         report["passed"] = True
     except Exception as error:
         report["error"] = type(error).__name__
+        report["error_context"] = failure_context(error)
         if isinstance(error, ClientFailure):
             report["client_failure"] = {"phase": error.phase, "reason": error.reason}
         report["failure_locations"] = failure_locations(error)

@@ -14,6 +14,7 @@
     "docs/current/architecture/worlds.md",
     "docs/current/architecture/network.md",
     "docs/current/architecture/traceability.md",
+    "docs/current/architecture/implementation-composition.md",
     "docs/current/acceptance.md",
     "docs/current/runtime/client-recovery.md",
     "docs/current/domains/agents.md",
@@ -1080,7 +1081,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "wrp_lab/wire.py",
+          "path": "conformance/python/wrp_lab/wire.py",
           "kind": "existing_test",
           "scope": "Trial CBOR decoder uses the supported cbor2 loads API, bounded payloads and canonical re-encoding checks; does not define the future unified wire protocol.",
           "proves_full_requirement": false
@@ -1273,7 +1274,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "wrp_runtime/read_permit.py",
+          "path": "conformance/python/wrp_runtime/read_permit.py",
           "kind": "existing_contract",
           "scope": "Candidate one-page permit binding and logical response checks; no cryptographic or durable runtime integration.",
           "proves_full_requirement": false
@@ -1285,13 +1286,13 @@
           "proves_full_requirement": false
         },
         {
-          "path": "wrp_runtime/read_permit_store.py",
+          "path": "conformance/python/wrp_runtime/read_permit_store.py",
           "kind": "existing_contract",
           "scope": "Candidate single-node SQLite journal for atomic exact-response persistence; authorization proof verification and replicated durability are outside scope.",
           "proves_full_requirement": false
         },
         {
-          "path": "wrp_runtime/read_permit_replica.py",
+          "path": "conformance/python/wrp_runtime/read_permit_replica.py",
           "kind": "existing_contract",
           "scope": "Candidate Ed25519 quorum certificate binding a bounded response record before local installation; does not order permits or replicate authorization state.",
           "proves_full_requirement": false
@@ -1409,7 +1410,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "wrp_runtime/read_permit.py",
+          "path": "conformance/python/wrp_runtime/read_permit.py",
           "kind": "existing_contract",
           "scope": "Candidate exact-response binding; no persistent permit-response journal or replay implementation.",
           "proves_full_requirement": false
@@ -1421,7 +1422,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "wrp_runtime/read_permit_store.py",
+          "path": "conformance/python/wrp_runtime/read_permit_store.py",
           "kind": "existing_contract",
           "scope": "Candidate atomic response mapping and restart replay for one node; no multi-node recovery or source-operation journal integration.",
           "proves_full_requirement": false
@@ -1433,7 +1434,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "wrp_runtime/read_permit_replica.py",
+          "path": "conformance/python/wrp_runtime/read_permit_replica.py",
           "kind": "existing_contract",
           "scope": "Candidate threshold certificate and exact response installation adapter; member configuration and transport are supplied by the host.",
           "proves_full_requirement": false
@@ -1445,7 +1446,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "wrp_runtime/read_permit_replica.py",
+          "path": "conformance/python/wrp_runtime/read_permit_replica.py",
           "kind": "existing_contract",
           "scope": "CERT-2 response certificate is atomically stored with the exact response and reverified on recovery. It does not provide replicated authorization ordering or BFT.",
           "proves_full_requirement": false
@@ -1993,7 +1994,7 @@
           "proves_full_requirement": false
         },
         {
-          "path": "wrp_runtime/call_contract.py",
+          "path": "conformance/python/wrp_runtime/call_contract.py",
           "kind": "existing_test",
           "scope": "可复用逻辑观察检查组件，尚未接入现有 SDK、门户或网络。",
           "proves_full_requirement": false

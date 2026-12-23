@@ -28,7 +28,7 @@ cargo +1.89.0 build --workspace --bins --locked
 - [`conformance/`](conformance/) 是跨语言一致性检查和确定性测试夹具。
 - [`tools/`](tools/) 是验证、打包、多机编排和证据工具。
 - [`docs/current/`](docs/current/) 是当前架构、领域契约、运行手册和发布条件。
-- [`wrp/`](wrp/) 与 [`wrp_runtime/`](wrp_runtime/) 是被一致性检查和迁移工具使用的 Python 参考适配器。
+- [`conformance/python/`](conformance/python/) 保存仅供验证使用的 Python 模型与测试辅助模块。运行时实现由 Rust 工作区提供。
 - [`experiments/`](experiments/) 是隔离的 Link 与 replay 实验，不是生产运行时。
 
 从 [`docs/README.md`](docs/README.md) 开始。首读[分布式设计基线](docs/current/first-distributed-design.md)、[协议边界](docs/current/architecture/protocol.md)、[分布式写入语义](docs/current/runtime/distributed-write-semantics-v1.md)和[发布条件](docs/current/release-design/README.md)。
@@ -41,8 +41,9 @@ cargo +1.89.0 build --workspace --bins --locked
 cargo +1.89.0 test --workspace --locked
 cargo +1.89.0 clippy --workspace --all-targets --locked -- -D warnings
 python -m pip install ".[test]"
+python -m pytest -q
 python tools/verify_architecture.py
-python tools/verify.py --jobs 3
+python tools/verify.py --jobs 1
 ```
 
 门户验证请进入 [`WRP-Platform`](https://github.com/Chaos-Observer/WRP-Platform) 执行 `pnpm install --frozen-lockfile`、`pnpm check`、`pnpm verify:trial` 和 `pnpm verify:suite`。

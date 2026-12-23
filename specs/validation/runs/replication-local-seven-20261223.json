@@ -1,0 +1,160 @@
+{
+  "archive_sha256": "629fa4789c90c63642a14ced217726e261c41b8f245694ad64e819f96ee58374",
+  "attestation": "Unsigned controller observation. Hashes identify inputs and logs, without proving build origin or independent review.",
+  "changed_input_count": 0,
+  "checks_expected": 254,
+  "checks_passed": 254,
+  "cleanup_confirmed": true,
+  "completed_checks_sha256": "97ce7b9890d83b01823f4f7f3b694c6991374e432ca4890ff43eec51eb8ee15a",
+  "execution_mode": "local-processes",
+  "finished_utc": "2026-12-23T08:23:37.964283+00:00",
+  "groups": [
+    {
+      "checks_expected": 39,
+      "checks_passed": 39,
+      "journal_observations": [],
+      "leaders": [
+        1,
+        2,
+        2
+      ],
+      "quorum_observations": [],
+      "replica_profile": "wrp-raft-quic-alpha/2",
+      "service": "world"
+    },
+    {
+      "checks_expected": 29,
+      "checks_passed": 29,
+      "journal_observations": [],
+      "leaders": [
+        1,
+        3,
+        3
+      ],
+      "quorum_observations": [],
+      "replica_profile": "wrp-social-raft-quic-alpha/1",
+      "service": "social"
+    },
+    {
+      "checks_expected": 13,
+      "checks_passed": 13,
+      "journal_observations": [],
+      "leaders": [
+        1,
+        2,
+        2
+      ],
+      "quorum_observations": [],
+      "replica_profile": "wrp-alpine-raft-quic-alpha/1",
+      "service": "alpine"
+    },
+    {
+      "checks_expected": 32,
+      "checks_passed": 32,
+      "journal_observations": [],
+      "leaders": [
+        1,
+        2,
+        2
+      ],
+      "quorum_observations": [],
+      "replica_profile": "wrp-assets-raft-quic-alpha/1",
+      "service": "asset"
+    },
+    {
+      "checks_expected": 27,
+      "checks_passed": 27,
+      "journal_observations": [],
+      "leaders": [
+        1,
+        3,
+        3
+      ],
+      "quorum_observations": [],
+      "replica_profile": "wrp-account-pelagos-raft-quic-alpha/1",
+      "service": "account"
+    },
+    {
+      "checks_expected": 44,
+      "checks_passed": 44,
+      "journal_observations": [],
+      "leaders": [
+        1,
+        3,
+        3
+      ],
+      "quorum_observations": [],
+      "replica_profile": "wrp-workshop-raft-quic-alpha/1",
+      "service": "workshop"
+    },
+    {
+      "checks_expected": 70,
+      "checks_passed": 70,
+      "journal_observations": [],
+      "leaders": [
+        1,
+        2,
+        2
+      ],
+      "quorum_observations": [],
+      "replica_profile": "wrp-account-assets-raft-quic-alpha/1",
+      "service": "account-assets"
+    }
+  ],
+  "hash_representation": "exact file bytes; input inventories use sorted compact JSON encoded as ASCII",
+  "input_after": {
+    "files": 285,
+    "sha256": "856a7d0a25784d6de5bc28889487d569d196d8e9b26d568b320de5123e33470d"
+  },
+  "input_before": {
+    "files": 285,
+    "sha256": "856a7d0a25784d6de5bc28889487d569d196d8e9b26d568b320de5123e33470d"
+  },
+  "last_completed": [
+    "account-assets",
+    "supply-conserved-after-full-restart"
+  ],
+  "local_programs": {
+    "wrp-account-assets-client.exe": "7ded58d002764efc70d00a0753adb579ae67ec486ca8f4dc75469c819b6f6d1e",
+    "wrp-account-assets-replica.exe": "32c298f5d1994058a893b96c8e42355eaa8327f276baf10246f4cbf0821f496f",
+    "wrp-account-client.exe": "af9d0ef4632348f95ce9247a2c51a8e685c7e842642375261aaa054e02cb218c",
+    "wrp-account-replica.exe": "a9a42797ede3a6938f5fc67280d002d7b25735b51e6caa0ed9c8c97b21f74d6c",
+    "wrp-alpine-client.exe": "7f2e9f396f611a030242e68be8e09f30d2de85c1b121b37c0c405be9336a95c1",
+    "wrp-alpine-replica.exe": "9671b3bef778da04261d911b31906be1f9c780f4cfd3b156fbd4a0ebf1af0249",
+    "wrp-asset-client.exe": "7e6cc3a7b0768fdfbb802ac43190676ffd37d8287c9ed9b6f404ba8410e57f23",
+    "wrp-asset-replica.exe": "d24f2ca3cab358e29bed6684fc44d2ffb8c02f04f61d83dbfadd342041c5bc1e",
+    "wrp-social-client.exe": "8492204c04d00caae17353d31d03c3fb2a245fd447a76c2d3e22913a2d172d83",
+    "wrp-social-replica.exe": "c34d0862436c97e02ef46e5060ed7dcb3e8a24d7799a48a0dc2807f342542c6c",
+    "wrp-workshop-client.exe": "96b25e0154821ae2ea2ea73aecf05c79c999bd6dea24a115f89f685537f722e8",
+    "wrp-workshop-replica.exe": "873f2d8c2a528267faa3c44ee70081b558024f7074a437b835906767190cc389",
+    "wrp-world-client.exe": "924b1af728a2f473bb02907b9285625008d1908aaab07a48587c5e6d89ae1c26",
+    "wrp-world-replica.exe": "ed493ec6f27e1ec0d867c2408df38315b2836441b15959671cfb83b1aababd88"
+  },
+  "next_uncompleted": null,
+  "passed": true,
+  "raw_report_sha256": "f7f9d0b8dc07aa6ab64d1a04094dda382f82f8d911b09b56d7abbe1fd9bef2d9",
+  "remote_builds": [],
+  "scenario_contract_sha256": "13554fc781423659d7816ab4eb700665d82be60bb14c9d4867196d0b5b0407d4",
+  "schema": "wrp-replication-run/1",
+  "scope": {
+    "clients": "native Windows controller",
+    "groups": "sequential independent fixed-member CFT groups",
+    "independent_operators": false,
+    "malicious_voters": false,
+    "mutual_tls_and_pins": true,
+    "network": "loopback IPv4 QUIC",
+    "physical_hosts": 1,
+    "power_loss": false,
+    "public_network": false,
+    "release_acceptance": false,
+    "single_controller": true,
+    "ssh_first_use_independently_verified": false,
+    "voter_hosts": [
+      1,
+      1,
+      1
+    ]
+  },
+  "started_utc": "2026-12-23T08:19:33.128746+00:00",
+  "temporary_directories_removed": 1
+}

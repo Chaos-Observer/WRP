@@ -2,7 +2,7 @@
 from contextlib import ExitStack
 from pathlib import Path
 import sys,os,json,subprocess,tempfile,sysconfig
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[1]/'python'
 sys.path.insert(0,str(ROOT))
 from wrp_runtime.mesh import PROFILE,root
 from wrp_runtime.mesh_transport import Link,context,identity_pin

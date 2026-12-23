@@ -4,9 +4,11 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import platform
 import subprocess
-import time
 
 from .clients import ClientFailure, NativeClients
+from .election import ElectionFailure, wait_for_quorum
+
+
 from .relay import inspect
 from .inputs import identity
 from .hosts import LocalProcess, RemoteProcess, loopback_ports, free_port, remote_port
@@ -20,6 +22,7 @@ from . import (
     workshop as workshop_case,
     world as world_case,
 )
+
 
 SCENARIOS = {
     "world": world_case.run,
@@ -56,6 +59,8 @@ def run(
     report,
     unavailable_ipv6_address,
     relay=None,
+    scenario=None,
+    ready=None,
 ):
     local_only = report["physical_hosts"] == 1
     cohost = report["physical_hosts"] == 2
@@ -206,19 +211,23 @@ def run(
                 }
             (local / f"client-{i}-{actor}.json").write_text(json.dumps(c), encoding="utf-8")
 
-    def request(i, value, actor=1):
+    def request(i, value, actor=1, *, timeout=15):
         r = subprocess.run(
             [str(client_binary.resolve()), str(local / f"client-{i}-{actor}.json")],
             input=json.dumps(value).encode(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            timeout=15,
+            timeout=timeout,
         )
-        if pinned and r.returncode == 1 and json.loads(r.stderr).get("error") == quorum_error:
-            return "Unavailable"
         if r.returncode:
-            raise ClientFailure("direct", r, quorum_error)
-        return decode(r.stdout)
+            failure = ClientFailure("direct", r, quorum_error)
+            if pinned and r.returncode == 1 and failure.reason == "quorum-read-unavailable":
+                return "Unavailable"
+            raise failure
+        try:
+            return decode(r.stdout)
+        except (ValueError, TypeError, KeyError):
+            raise ClientFailure("direct", r, quorum_error) from None
 
     def configure_routes():
         for actor in actors:
@@ -248,47 +257,52 @@ def run(
                 config["alternate_bind"] = bind + ":0"
                 config["server_address"] = unavailable_ipv6_address
                 config["replica_group"]["alternates"].insert(0, primary_ipv4)
-            if relay and account_assets_case.PLACEMENTS[actor] != 1:
+            if relay and not relay.withdrawn and account_assets_case.PLACEMENTS[actor] != 1:
                 relay.add_route(native, actor, config)
             native.install_route(actor, config)
 
     def routed_request(value, actor=1, expect_unavailable=False):
         result = native.invoke(actor, value)
         if expect_unavailable:
-            error = json.loads(result.stderr)
-            return (
-                result.returncode == 1
-                and error.get("outcome") == "unknown_if_sent"
-                and error.get("error") == quorum_error
-            )
+            if result.returncode != 1 or result.stdout:
+                raise RuntimeError("minority returned data or an unexpected exit status")
+            failure = ClientFailure("group", result, quorum_error)
+            if failure.reason != "quorum-read-unavailable":
+                raise failure
+            return json.loads(result.stderr).get("outcome") == "unknown_if_sent"
         if result.returncode:
             raise ClientFailure("group", result, quorum_error)
         return decode(result.stdout)
 
-    def snapshot(i):
+    def snapshot(i, *, timeout=15):
         if workshop or controls:
-            return request(i, "Probe")
+            return request(i, "Probe", timeout=timeout)
         if asset:
-            return request(i, {"operation": [200] * 16, "request": {"Balance": {"item": "alloy"}}})
+            return request(i, {"operation": [200] * 16, "request": {"Balance": {"item": "alloy"}}}, timeout=timeout)
         if social:
-            return request(i, lookup)
-        return request(i, {"operation": [200] * 16, "request": "Snapshot"})
+            return request(i, lookup, timeout=timeout)
+        return request(i, {"operation": [200] * 16, "request": "Snapshot"}, timeout=timeout)
 
     def leader():
-        deadline = time.monotonic() + 45
-        while time.monotonic() < deadline:
-            for i in list(processes):
-                value = snapshot(i)
-                if (workshop or controls) and isinstance(value, dict) and "Leader" in value:
-                    return i, value["Leader"]
-                if social and isinstance(value, dict) and "Found" in value:
-                    return i, value
-                if asset and isinstance(value, dict) and "Balance" in value:
-                    return i, value["Balance"]
-                if "Snapshot" in value:
-                    return i, value["Snapshot"]
-            time.sleep(0.1)
-        raise RuntimeError("no quorum-readable leader before deadline")
+        def select(value):
+            if not isinstance(value, dict):
+                return None
+            if (workshop or controls) and "Leader" in value:
+                return value["Leader"]
+            if social and "Found" in value:
+                return value
+            if asset and "Balance" in value:
+                return value["Balance"]
+            return value.get("Snapshot")
+
+        def observe(record):
+            recent = report["checks"][-1:]
+            record["after_check"] = (
+                recent[0]["name"] if recent and recent[0]["service"] == service else None
+            )
+            evidence.setdefault("quorum_observations", []).append(record)
+
+        return wait_for_quorum(processes, snapshot, select, observe=observe)
 
     def check(name, value):
         if local_only:
@@ -372,7 +386,12 @@ def run(
         policy_ids=policy_ids,
         native=native,
     )
-    first, replacement, restored = SCENARIOS[service](trial)
+    if ready:
+        ready(service, trial)
+    if scenario:
+        first, replacement, restored = scenario(trial, relay)
+    else:
+        first, replacement, restored = SCENARIOS[service](trial)
     if service == "account-assets":
         evidence["client_placement"] = native.summary()
         if any(record["completed_calls"] < 1 for record in native.summary()):
