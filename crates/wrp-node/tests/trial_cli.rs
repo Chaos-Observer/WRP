@@ -138,33 +138,42 @@ fn suite_supervises_five_domains_and_cleans_up_after_launcher_exit() {
     }
     let manifest = serde_json::json!({
         "schema":"wrp-static-web-release/1",
-        "trialProfiles":["wrp-local-trial/1","wrp-local-suite/1"],
+        "trialProfiles":["wrp-local-trial/1","wrp-local-suite/2"],
         "sources":{"WRP":option_env!("WRP_SOURCE_REVISION")},
         "files":files
     });
+    let mut incompatible = manifest.clone();
+    incompatible["trialProfiles"][1] = serde_json::json!("wrp-local-suite/1");
     let mut partial = manifest.clone();
     partial["files"].as_array_mut().unwrap().pop();
-    fs::write(
-        web.path().join("release-manifest.json"),
-        partial.to_string(),
-    )
-    .unwrap();
-    let mut invalid = trial()
-        .arg("suite")
-        .arg(web.path())
-        .stdin(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+    for (fixture, reason) in [
+        (incompatible, "unsupported_suite_website"),
+        (partial, "missing_suite_route"),
+    ] {
+        fs::write(
+            web.path().join("release-manifest.json"),
+            fixture.to_string(),
+        )
         .unwrap();
-    let input = invalid.stdin.take().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(15);
-    while invalid.try_wait().unwrap().is_none() && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(100));
+        let mut invalid = trial()
+            .arg("suite")
+            .arg(web.path())
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Keep the parent alive until the manifest is checked. EOF would race
+        // the graceful-shutdown branch and hide a protocol mismatch.
+        let input = invalid.stdin.take().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while invalid.try_wait().unwrap().is_none() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(100));
+        }
+        drop(input);
+        let refused = invalid.wait_with_output().unwrap();
+        assert!(!refused.status.success());
+        assert!(String::from_utf8_lossy(&refused.stderr).contains(reason));
     }
-    drop(input);
-    let refused = invalid.wait_with_output().unwrap();
-    assert!(!refused.status.success());
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("missing_suite_route"));
     fs::write(
         web.path().join("release-manifest.json"),
         manifest.to_string(),

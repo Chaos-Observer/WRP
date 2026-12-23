@@ -25,6 +25,8 @@ use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 use wrp_core::OperationId;
 
+mod account_assets;
+
 pub const SESSION_SECONDS: u64 = 1800;
 pub const MAX_REQUEST_BYTES: usize = 8192;
 #[derive(Clone, Deserialize, Serialize)]
@@ -42,12 +44,14 @@ pub struct SocialBrowserRequest {
 #[derive(Clone, Copy)]
 enum Service {
     Account,
+    AccountAssets,
     Assets,
     Alpine,
     World,
     Social,
 }
 struct Bridge {
+    inventory: Option<account_assets::Binding>,
     survey_grant: Option<crate::account_region::View>,
     service: Service,
     client: Client,
@@ -203,6 +207,14 @@ pub async fn bind_assets(
 ) -> Result<(tokio::net::TcpListener, Router, String)> {
     bind_service(config, origin, address, Service::Assets).await
 }
+/// Device-authorized account inventory. Never exposes account administration.
+pub async fn bind_account_assets(
+    config: &Path,
+    origin: &str,
+    address: SocketAddr,
+) -> Result<(tokio::net::TcpListener, Router, String)> {
+    bind_service(config, origin, address, Service::AccountAssets).await
+}
 async fn bind_service(
     config: &Path,
     origin: &str,
@@ -216,6 +228,7 @@ async fn bind_service(
     let client = match service {
         Service::Account => crate::account_client::open_client(config)?,
         Service::Assets => crate::asset_service::open_client(config)?,
+        Service::AccountAssets => crate::clients::account_assets::open_client(config)?,
         Service::World => open_client(config)?,
         Service::Alpine => crate::alpine::open_client(config)?,
         Service::Social => crate::config::open_social_client(config)?,
@@ -245,7 +258,13 @@ async fn bind_service(
     } else {
         None
     };
+    let inventory = if matches!(service, Service::AccountAssets) {
+        Some(account_assets::Binding::pin(&client).await?)
+    } else {
+        None
+    };
     let state = Arc::new(Bridge {
+        inventory,
         survey_grant,
         service,
         client,
@@ -264,6 +283,7 @@ async fn bind_service(
             Service::World | Service::Alpine | Service::Assets | Service::Account => {
                 MAX_REQUEST_BYTES
             }
+            Service::AccountAssets => crate::services::account_assets::MAX_INPUT,
             Service::Social => crate::social_service::MAX_REQUEST_BYTES,
         }))
         .layer(axum::middleware::from_fn_with_state(state.clone(), protect))
@@ -388,6 +408,9 @@ async fn session(State(state): State<Arc<Bridge>>) -> Response {
     let Ok(_permit) = state.capacity.try_acquire() else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     };
+    if let Some(binding) = &state.inventory {
+        return binding.session(&state.client).await;
+    }
     if matches!(state.service, Service::Account) {
         return survey_request(&state, crate::account_region::Command::Snapshot).await;
     }
@@ -468,6 +491,9 @@ async fn forward(State(state): State<Arc<Bridge>>, bytes: Bytes) -> Response {
     let Ok(_permit) = state.capacity.try_acquire() else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     };
+    if let Some(binding) = &state.inventory {
+        return binding.forward(&state.client, &bytes).await;
+    }
     if matches!(state.service, Service::Account) {
         let Ok(command) = serde_json::from_slice(&bytes) else {
             return StatusCode::BAD_REQUEST.into_response();

@@ -10,7 +10,7 @@ from create_browser_node_fixture import create_identity
 
 def main():
     root = Path(sys.argv[1]).resolve(strict=True)
-    if len(sys.argv) == 4 and sys.argv[2] in ('--replica-group','--social-group','--alpine-group','--asset-group','--account-group'):
+    if len(sys.argv) == 4 and sys.argv[2] in ('--replica-group','--social-group','--alpine-group','--asset-group','--account-group','--account-assets-group'):
         endpoints = json.loads(sys.argv[3])
         if not isinstance(endpoints,list) or len(endpoints) != 3 or sorted(e.get('id') for e in endpoints) != [1,2,3]:
             raise SystemExit('expected exactly three fixture voters')
@@ -33,9 +33,12 @@ def main():
                 for e in endpoints if e['id'] != primary['id']]}
             if sys.argv[2] == '--asset-group':
                 config['replica_group']['host_profile'] = 'assets-raft-host/1'
-            if sys.argv[2] == '--account-group':
-                config['replica_group']['host_profile'] = 'account-pelagos-raft-host/1'
-                for role in ('controller', 'guardian'):
+            if sys.argv[2] in ('--account-group', '--account-assets-group'):
+                inventory = sys.argv[2] == '--account-assets-group'
+                config['replica_group']['host_profile'] = ('account-assets-raft-host/1' if inventory
+                                                           else 'account-pelagos-raft-host/1')
+                roles = ('controller', 'guardian', 'reader') if inventory else ('controller', 'guardian')
+                for role in roles:
                     principal = name + '-' + role
                     private = dict(config, certificate=principal+'.cert.der', private_key=principal+'.key.der')
                     private_path = root / (principal + '.json')
@@ -47,7 +50,7 @@ def main():
                 config['replica_group']['host_profile'] = 'social-raft-host/1'
             path.write_text(json.dumps(config),encoding='utf-8')
             os.chmod(path,0o600)
-            if sys.argv[2] in ('--asset-group','--account-group') and name == 'two':
+            if sys.argv[2] in ('--asset-group','--account-group','--account-assets-group') and name == 'two':
                 for endpoint in endpoints:
                     direct = dict(config, server_address=endpoint['address'],
                                   server_certificate=f"voter-{endpoint['id']}.cert.der",
@@ -68,14 +71,16 @@ def main():
     social = sys.argv[2:] == ['--social']
     alpine = sys.argv[2:] == ['--alpine']
     assets = sys.argv[2:] == ['--assets']
-    account = sys.argv[2:] == ['--account']
+    inventory = sys.argv[2:] == ['--account-assets']
+    account = inventory or sys.argv[2:] == ['--account']
     if (len(sys.argv)!=2 and not account and not social and not alpine and not assets) or any(root.iterdir()):
         raise SystemExit('expected fresh empty temporary directory')
     for name in ('voter-1','voter-2','voter-3','one','two'):
         create_identity(root,name)
     if account:
+        roles = ('controller', 'guardian', 'reader') if inventory else ('controller', 'guardian')
         for name in ('one', 'two'):
-            for role in ('controller','guardian'):
+            for role in roles:
                 create_identity(root, name + '-' + role)
         def pin(name):
             return list(sha256((root / (name+'.cert.der')).read_bytes()).digest())
@@ -93,11 +98,15 @@ def main():
                 c['host_profile']='account-pelagos-raft-host/1'
                 accounts=[]
                 for actor, name in enumerate(('one','two'),1):
-                    for role in ('controller','guardian'):
+                    for role in roles:
                         c['clients'].append({'certificate':name+'-'+role+'.cert.der','actor':[actor]*32})
                     accounts.append({'account':[actor]*32,'controller':pin(name+'-controller'),
                                      'recovery':{'threshold':1,'members':[pin(name+'-guardian')]}})
-                c['account_genesis']={'seed':42,'accounts':accounts}
+                if inventory:
+                    c['host_profile'] = 'account-assets-raft-host/1'
+                    c['account_assets_genesis'] = {'accounts': accounts, 'issuers': [[1]*32]}
+                else:
+                    c['account_genesis']={'seed':42,'accounts':accounts}
             if assets:
                 c['host_profile'] = 'assets-raft-host/1'
                 c['asset_issuers'] = [[1]*32]

@@ -19,7 +19,7 @@ from check_preview import TARGETS, TRIAL_PROFILES, check, require, scan, sha, va
 from native_inventory import inventory, programs
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = "0.1.0-alpha.12"
+VERSION = "0.1.0-alpha.13"
 TOOLCHAIN = "1.89.0"
 CARGO = ["cargo", "+" + TOOLCHAIN]
 

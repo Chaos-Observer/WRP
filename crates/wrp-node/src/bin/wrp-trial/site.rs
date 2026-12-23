@@ -97,7 +97,7 @@ fn load(root: &Path, suite: bool) -> Result<Files> {
     if manifest.schema != "wrp-static-web-release/1" || manifest.files.len() > 256 {
         return Err("unknown_web_manifest".into());
     }
-    if suite && manifest.trial_profiles != ["wrp-local-trial/1", "wrp-local-suite/1"] {
+    if suite && manifest.trial_profiles != ["wrp-local-trial/1", "wrp-local-suite/2"] {
         return Err("unsupported_suite_website".into());
     }
     if crate::source_revision().is_some_and(|revision| {
@@ -223,7 +223,7 @@ fn session(site: &Site, service: Service, actor: u8, suite: bool) -> Response {
         "address":format!("http://{address}"),"capability":capability
     });
     if suite {
-        data["profile"] = json!("wrp-local-suite/1");
+        data["profile"] = json!("wrp-local-suite/2");
         data["service"] = json!(service.name());
     }
     secure(Json(data).into_response())
@@ -273,7 +273,7 @@ async fn start_group(
             Service::Helios => companion::bind(&config, &site.origin, bind).await?,
             Service::Alpine => companion::bind_alpine(&config, &site.origin, bind).await?,
             Service::Pelagos => companion::bind_account(&config, &site.origin, bind).await?,
-            Service::Assets => companion::bind_assets(&config, &site.origin, bind).await?,
+            Service::Assets => companion::bind_account_assets(&config, &site.origin, bind).await?,
             Service::Social => companion::bind_social(&config, &site.origin, bind).await?,
         };
         site.players
@@ -438,7 +438,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(data["service"], "social");
-        assert_eq!(data["profile"], "wrp-local-suite/1");
+        assert_eq!(data["profile"], "wrp-local-suite/2");
         assert_eq!(data["player"], 2);
     }
 

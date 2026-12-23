@@ -47,6 +47,17 @@ printf '%s' '{"Inventory":{"limit":8,"cursor":null}}' | wrp-account-assets-clien
 
 `wrp-account-asset-recovery/1` 不携带端点、凭据、受信余额或重发许可。该实验要求私有磁盘和合成数据，SQLite 日志与导出文件没有额外加密。参见[客户端日志代码](../../../crates/wrp-node/src/clients/account_assets/journal.rs)和[服务端复核](../../../crates/wrp-replication/src/account_assets/views.rs)。
 
+## 浏览器接入与设备更换
+
+使用 `wrp-asset-companion --account-assets DEVICE.json EXACT_ALLOWED_WEB_ORIGIN`。启动时需要有效的读取权，伴随程序固定账户、资产域、策略、完整设备授权和能力集合。会话仅开放给配置的精确来源和本机短期口令。未带选项的命令仍服务于静态主体资产组。
+
+- `GET /session` 读取当前授权并返回 [browserSession](../../../specs/assets/account/messages.schema.json) 描述。网页仅在内存中持有会话口令。
+- `POST /request` 使用同一规约中的 `browserInput`。只允许 `Balance`、`Inventory`、`Lookup`、`Submit`。网页不能提交 `Control`、改写登记或指定目标节点。发行需要发行权，转移、预留和释放需要支配权。
+- 写入必须匹配启动时的授权。状态机按实际日志顺序复核。伴随程序在交付每个响应前再做一次当前授权读取。同一密钥重新登记也必须新开会话。出现超时或 403 时，保留原件，不能据此判定写入失败。
+- 当前获准的读设备可以用同一账户的历史原件发起只读查询。导入文件不会变成待重发记录。仅原标签页持有的完整原请求可显式重试，且当前授权必须与原登记一致。试验启动器结束后会删除临时组，导出文件无法重建该组。
+
+[共享用例](../../../specs/assets/account/vectors/browser.json)由 Rust、Python 与门户分别校验。独立客户端恢复步骤同上。组合试玩中，单个角色在资产域的权限与环礁等其他域隔离。
+
 ## 固定成员容量边界
 
 - 每个实验域至多 16 个登记账户、64 个客户证书、256 个含创世的已确认事件。状态预算 256 KiB，创世最多 16 KiB，单条内部事件最多 2 KiB。活动设备消耗预留的撤权空间，实际可接纳数量可能更少。容量耗尽应停止并保留原始状态，尚未提供在线扩容或历史轮换。

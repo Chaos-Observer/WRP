@@ -5,7 +5,7 @@ import re
 import stat
 from zipfile import ZipFile
 
-from check_preview import TARGETS, TRIAL_PROFILES, decode, require, safe_name, sha, valid_revision
+from check_preview import SUITE_PROGRAMS, TARGETS, TRIAL_PROFILES, decode, require, safe_name, sha, valid_revision
 
 
 def audit(path):
@@ -66,6 +66,7 @@ def compare_pair(native, combined, site, target, version):
     expected = {"revision": web_info["sources"]["WRP-Platform"], "version": web_info["version"]}
     if "trialProfiles" in web_info:
         require(web_info["trialProfiles"] == TRIAL_PROFILES, "unsupported website features")
+        require(SUITE_PROGRAMS <= set(native_info["programs"]), "missing suite programs")
         expected["trial_profiles"] = TRIAL_PROFILES
     require(app_info == {**native_info, "files": app_info["files"], "web": expected},
             "core source or website binding differs")

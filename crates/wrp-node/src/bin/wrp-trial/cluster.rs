@@ -247,7 +247,7 @@ impl Cluster {
         timeout(Duration::from_secs(45), wait)
             .await
             .map_err(|_| "quorum_read_timeout")?;
-        if self.service == Service::Pelagos {
+        if matches!(self.service, Service::Pelagos | Service::Assets) {
             for (index, config) in configs.iter().enumerate() {
                 let actor = index as u8 + 1;
                 let mut controller: Value = serde_json::from_slice(&fs::read(config)?)?;
@@ -255,11 +255,24 @@ impl Cluster {
                 controller["private_key"] = json!(format!("user-{actor}-controller.key.der"));
                 let path = self.folder.join(format!("controller-{actor}.json"));
                 fs::write(&path, serde_json::to_vec(&controller)?)?;
-                let grant = service::enroll_device(&self.folder, actor)?;
+                let grant = service::enroll_device(self.service, &self.folder, actor)?;
                 let reply = self.run_client(&path, &grant).await?;
-                if reply["Decision"]["Controlled"]["outcome"] != "DeviceAdded"
-                    || !self.run_client(config, &json!("Snapshot")).await?["Snapshot"].is_object()
-                {
+                let active = if self.service == Service::Assets {
+                    let live = self.run_client(config, &json!("Access")).await?;
+                    let access = &live["Access"];
+                    reply["Controlled"]["outcome"] == "DeviceAdded"
+                        && access["account"] == json!(vec![actor; 32])
+                        && access["grant"]["device"] == json!(vec![actor; 32])
+                        && access["grant"]["enrollment"] == json!(vec![actor; 16])
+                        && access["read"] == true
+                        && access["spend"] == true
+                        && access["issue"] == (actor == 1)
+                } else {
+                    reply["Decision"]["Controlled"]["outcome"] == "DeviceAdded"
+                        && self.run_client(config, &json!("Snapshot")).await?["Snapshot"]
+                            .is_object()
+                };
+                if !active {
                     return Err("device_enrollment_failed".into());
                 }
             }

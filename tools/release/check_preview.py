@@ -17,7 +17,9 @@ BASIC = {"LICENSE", "NOTICE", "README.md", "THIRD-PARTY-NOTICES.txt", "sbom.spdx
 META = {"preview.json", "SHA256SUMS.txt"}
 TARGETS = {"x86_64-pc-windows-msvc": "win-x64", "x86_64-unknown-linux-musl": "linux-x64",
            "aarch64-unknown-linux-musl": "linux-arm64"}
-TRIAL_PROFILES = ["wrp-local-trial/1", "wrp-local-suite/1"]
+TRIAL_PROFILES = ["wrp-local-trial/1", "wrp-local-suite/2"]
+SUITE_PROGRAMS = {f"wrp-{service}-{role}" for service in ("world", "alpine", "account", "account-assets", "social")
+                  for role in ("client", "replica")} | {"wrp-trial"}
 SUITE_PAGES = {"world/helios/index.html", "world/alpine/index.html", "world/pelagos/index.html",
                "inbox/index.html", "assets/index.html"}
 WEB_FILES = {"index.html", "404.html", "site.webmanifest", "robots.txt", "sitemap.xml",
@@ -130,9 +132,7 @@ def check(root, smoke=False):
                 expected.add("Suite.cmd")
     if manifest["web"] is not None:
         if manifest["web"].get("trial_profiles") == TRIAL_PROFILES:
-            required = {f"wrp-{service}-{role}" for service in ("world", "alpine", "account", "asset", "social")
-                        for role in ("client", "replica")}
-            require(required <= set(programs), "missing suite programs")
+            require(SUITE_PROGRAMS <= set(programs), "missing suite programs")
         web = {k[4:]: v for k, v in paths.items() if k.startswith("web/")}
         require(validate_web(web, manifest["revision"]) == manifest["web"], "web build mismatch")
         expected.update("web/" + k for k in web)

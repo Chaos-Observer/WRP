@@ -55,7 +55,7 @@ impl Service {
             Self::Helios => "world",
             Self::Alpine => "alpine",
             Self::Pelagos => "account",
-            Self::Assets => "asset",
+            Self::Assets => "account-assets",
             Self::Social => "social",
         }
     }
@@ -75,8 +75,8 @@ impl Service {
                 wrp_replication::account_region::AccountRegion::REPLICATION_PROFILE,
             ),
             Self::Assets => (
-                wrp_node::asset_service::PROFILE,
-                wrp_replication::assets::Assets::REPLICATION_PROFILE,
+                wrp_node::services::account_assets::PROFILE,
+                wrp_replication::account_assets::AccountAssets::REPLICATION_PROFILE,
             ),
             Self::Social => (
                 wrp_node::replicated_social::PROFILE,
@@ -98,7 +98,7 @@ impl Service {
             let name = format!("user-{actor}");
             identity(folder, &name)?;
             clients.push(json!({"certificate":format!("{name}.cert.der"),"actor":vec![actor;32]}));
-            if self == Self::Pelagos {
+            if matches!(self, Self::Pelagos | Self::Assets) {
                 for role in ["controller", "guardian"] {
                     let principal = format!("{name}-{role}");
                     identity(folder, &principal)?;
@@ -113,7 +113,8 @@ impl Service {
         }
         common["clients"] = json!(clients);
         if self == Self::Assets {
-            common["asset_issuers"] = json!([vec![1; 32]]);
+            common["account_assets_genesis"] =
+                json!({"accounts":accounts, "issuers":[vec![1; 32]]});
         } else if self == Self::Pelagos {
             common["account_genesis"] = json!({"seed":42,"accounts":accounts});
         }
@@ -124,8 +125,7 @@ impl Service {
         let request = match self {
             Self::Helios | Self::Alpine => json!("Snapshot"),
             Self::Social => json!({"Lookup":{"profile":self.profiles().0,"operation":vec![1;16]}}),
-            Self::Assets => json!({"Balance":{"item":"survey-alloy"}}),
-            Self::Pelagos => return json!("Probe"),
+            Self::Assets | Self::Pelagos => return json!("Probe"),
         };
         json!({"operation":vec![200;16],"request":request})
     }
@@ -133,7 +133,7 @@ impl Service {
     pub fn ready(self, reply: &Value) -> bool {
         match self {
             Self::Helios | Self::Alpine => reply["Snapshot"].is_object(),
-            Self::Assets => reply["Balance"]["available"] == "0",
+            Self::Assets => reply["Leader"]["profile"] == self.profiles().0,
             Self::Social => {
                 reply["profile"] == self.profiles().0 && reply["reply"]["Found"] == false
             }
@@ -142,7 +142,14 @@ impl Service {
     }
 }
 
-pub fn enroll_device(folder: &Path, actor: u8) -> Result<Value> {
+pub fn enroll_device(service: Service, folder: &Path, actor: u8) -> Result<Value> {
+    use wrp_replication::account_assets::{ISSUE, READ, SPEND};
+    let capabilities = match (service, actor) {
+        (Service::Pelagos, 1 | 2) => vec!["pelagos.submit"],
+        (Service::Assets, 1) => vec![READ, SPEND, ISSUE],
+        (Service::Assets, 2) => vec![READ, SPEND],
+        _ => return Err("invalid trial enrollment".into()),
+    };
     let key = pin(folder, &format!("user-{actor}"))?;
     let expires = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
@@ -152,7 +159,7 @@ pub fn enroll_device(folder: &Path, actor: u8) -> Result<Value> {
     Ok(json!({"Control":{"account":vec![actor;32],"intent":{
         "operation":vec![actor;16],"expected_epoch":0,
         "command":{"AddDevice":{"device":vec![actor;32],"key":key,
-                      "capabilities":["pelagos.submit"],"expires_at_unix":expires}}
+                      "capabilities":capabilities,"expires_at_unix":expires}}
     }}}))
 }
 
@@ -189,15 +196,36 @@ mod tests {
             assert_eq!(service == Service::Social, cfg.get("domain").is_some());
             assert_eq!(
                 service == Service::Assets,
-                cfg.get("asset_issuers").is_some()
+                cfg.get("account_assets_genesis").is_some()
             );
             assert_eq!(region, cfg.get("account_genesis").is_some());
             assert_eq!(
                 cfg["clients"].as_array().unwrap().len(),
-                if region { 6 } else { 2 }
+                if region || service == Service::Assets {
+                    6
+                } else {
+                    2
+                }
             );
+            if service == Service::Assets {
+                let genesis = &cfg["account_assets_genesis"];
+                assert_eq!(genesis["issuers"], json!([vec![1; 32]]));
+                for actor in [1, 2] {
+                    let grant = enroll_device(service, root.path(), actor).unwrap();
+                    let device = &grant["Control"]["intent"]["command"]["AddDevice"];
+                    let expected = if actor == 1 {
+                        json!(["assets.read", "assets.spend", "assets.issue"])
+                    } else {
+                        json!(["assets.read", "assets.spend"])
+                    };
+                    assert_eq!(device["capabilities"], expected);
+                    let account = &genesis["accounts"][usize::from(actor - 1)];
+                    assert_ne!(device["key"], account["controller"]);
+                    assert_ne!(device["key"], account["recovery"]["members"][0]);
+                }
+            }
             if region {
-                let grant = enroll_device(root.path(), 1).unwrap();
+                let grant = enroll_device(service, root.path(), 1).unwrap();
                 let device = &grant["Control"]["intent"]["command"]["AddDevice"];
                 assert_eq!(device["capabilities"], json!(["pelagos.submit"]));
                 assert_ne!(

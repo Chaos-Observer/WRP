@@ -85,7 +85,7 @@ if ($null -ne $manifest.web) {
         throw 'Web source mismatch'
     }
     $hasSuite = $null -ne $site.PSObject.Properties['trialProfiles']
-    $profiles = 'wrp-local-trial/1,wrp-local-suite/1'
+    $profiles = 'wrp-local-trial/1,wrp-local-suite/2'
     if ($listed.Contains('Suite.cmd') -ne $hasSuite -or
         ($null -ne $manifest.web.PSObject.Properties['trial_profiles']) -ne $hasSuite -or
         ($hasSuite -and ($site.trialProfiles -isnot [array] -or $manifest.web.trial_profiles -isnot [array] -or
@@ -97,7 +97,7 @@ if ($null -ne $manifest.web) {
     $pages = @('index.html','404.html','world/helios/index.html','sbom.cdx.json','THIRD-PARTY-NOTICES.txt')
     if ($hasSuite) {
         $pages += @('world/alpine/index.html','world/pelagos/index.html','assets/index.html','inbox/index.html')
-        foreach ($service in @('world','alpine','account','asset','social')) {
+        foreach ($service in @('world','alpine','account','account-assets','social')) {
             foreach ($role in @('client','replica')) {
                 if (-not $programs.Contains("wrp-$service-$role")) { throw 'Missing suite program' }
             }

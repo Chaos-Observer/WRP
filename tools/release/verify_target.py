@@ -17,6 +17,32 @@ class NoRedirect(HTTPRedirectHandler):
         raise ValueError("loopback must never redirect")
 
 
+def inventory_session(opener, origin, session, player):
+    """Check a fresh account inventory without writing or persisting its bearer."""
+    def read(path, body=None):
+        headers = {"Origin": origin, "Authorization": "Bearer " + session["capability"]}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        req = Request(session["address"] + path, data=body, headers=headers)
+        with opener.open(req, timeout=16) as response:
+            require(response.status == 200 and response.headers.get("Cache-Control") == "no-store"
+                    and response.headers.get("Access-Control-Allow-Origin") == origin, "inventory response headers")
+            raw = response.read(16385)
+            require(len(raw) <= 16384, "inventory reply too large")
+            return decode(raw)
+    view = read("/session")
+    require(view["host_profile"] == "account-assets-raft-host/1" and view["actor"] == [player] * 32
+            and view["grant"] == {"device": [player] * 32, "epoch": 0, "enrollment": [player] * 16}
+            and view["read"] is True and view["spend"] is True and view["issue"] is (player == 1),
+            "inventory device or role mismatch")
+    page = read("/request", json.dumps({
+        "profile": view["host_profile"], "enrollment_policy": view["enrollment_policy"],
+        "command": {"Inventory": {"limit": 1, "cursor": None}},
+    }).encode("utf8"))
+    require(page == {"Inventory": {"account": [player] * 32, "revision": "0", "items": [], "next": None}},
+            "unexpected initial account holdings")
+
+
 def launch(root, binary, suite):
     mode = "suite" if suite else "play"
     services = ["helios", "alpine", "pelagos", "assets", "social"] if suite else ["helios"]
@@ -53,10 +79,13 @@ def launch(root, binary, suite):
                             raw = response.read(1025)
                             require(len(raw) <= 1024, "session response too large")
                             session = decode(raw)
-                            require(session["player"] == player and (not suite or session["service"] == service)
+                            require(session["profile"] == TRIAL_PROFILES[int(suite)]
+                                    and session["player"] == player and (not suite or session["service"] == service)
                                     and re.fullmatch(r"[0-9a-f]{64}", session["capability"])
                                     and re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}", session["address"]),
                                     "wrong session binding")
+                            if service == "assets":
+                                inventory_session(opener, origin, session, player)
                             sessions.add(session["capability"])
                             addresses.add(session["address"])
                 require(len(addresses) == len(sessions) == 2 * len(services), "session reuse")

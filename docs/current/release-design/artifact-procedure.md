@@ -35,12 +35,12 @@ The [builder](../../../tools/release/preview.py) exports HEAD to a disposable so
 
 With `--web` and `--with-native`, the two ZIPs share one locked compilation. The builder verifies both extracted variants against the same in-memory executables before writing any output. Rust source, user home, Cargo and target paths use virtual prefixes. Residual private build paths block packaging.
 
-The default artifact is `WRP-0.1.0-alpha.12-controlled-preview-unsigned-win-x64.zip` on Windows x64 with the portal. Linux targets are `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`. Supply the matching Rust target and C compiler when cross-compiling, then pass `--target`. A cross-build records `smoke: false` until the archive is independently exercised on its target. Keep per-target observations separate.
+The default artifact is `WRP-0.1.0-alpha.13-controlled-preview-unsigned-win-x64.zip` on Windows x64 with the portal. Linux targets are `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`. Supply the matching Rust target and C compiler when cross-compiling, then pass `--target`. A cross-build records `smoke: false` until the archive is independently exercised on its target. Keep per-target observations separate.
 
 When all three pairs and one independently packaged website are available, collect exactly those seven ZIPs and their adjacent `.zip.sha256` files under a new version directory. Subdirectories are allowed. From the WRP checkout, run the [catalog verifier](../../../tools/release/catalog.py) to compare every pair, every embedded web file, and both revisions. The first invocation creates a checksum list exclusively. Omit `--write` on subsequent checks.
 
 ```powershell
-python -B tools/release/catalog.py ../WRP-Pilot-Release/0.1.0-alpha.12 --version 0.1.0-alpha.12 --write
+python -B tools/release/catalog.py ../WRP-Pilot-Release/0.1.0-alpha.13 --version 0.1.0-alpha.13 --write
 ```
 
 ## 3. Check the extracted artifact

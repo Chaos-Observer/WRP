@@ -10,7 +10,7 @@ WRP 是面向持续运行世界的开放协议与 Rust 参考运行时。一个�
 
 ## 体验三副本世界
 
-拿到未签名试用包时，先通过可信渠道核对 ZIP 摘要，再解压到新目录。Windows 用户可双击 `Check.cmd` 运行故障恢复试验。组合包中，`Play.cmd` 只启动海岸世界，`Suite.cmd` 同时启动海岸、雪山、环礁账户、资产和社交五个服务。用两个标签打开终端显示的本机地址，每人选择不同的探索者。按回车关闭本轮试验。Linux 的对应命令和注意事项见[试用指南](tools/release/preview-readme.md)。
+拿到未签名试用包时，先通过可信渠道核对 ZIP 摘要，再解压到新目录。Windows 用户可双击 `Check.cmd` 运行故障恢复试验。组合包中，`Play.cmd` 只启动海岸世界，`Suite.cmd` 同时启动海岸、雪山、环礁账户、账户资产和社交五个服务。用两个标签打开终端显示的本机地址，每人选择不同的探索者。按回车关闭本轮试验。Linux 的对应命令和注意事项见[试用指南](tools/release/preview-readme.md)。
 
 从源码运行只需要 Rust 1.89.0 及平台构建工具。以下命令创建三个独立副本，并通过原生客户端检验并发竞争、主节点切换、少数派隔离、全组重启和原操作恢复。
 
@@ -20,6 +20,8 @@ cargo +1.89.0 build --workspace --bins --locked
 ```
 
 可省略 `--report`。报告保存在本地，只允许写入新文件。此命令只使用本机回环。另见[三机验证步骤](tools/multihost/README.md)与[打包验收](docs/current/release-design/artifact-procedure.md)。
+
+从源码启动组合试玩时，在同级 `WRP-Platform` 中依次执行 `pnpm install --frozen-lockfile`、`pnpm build`、`pnpm release:manifest`，回到 WRP 执行 `./target/debug/wrp-trial suite ../WRP-Platform/dist`。启动器核验网站文件及 `wrp-local-suite/2` 版本。两名探索者各有获准设备，只有第一人可以发行测试合金。
 
 ## 仓库内容
 

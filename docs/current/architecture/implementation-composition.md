@@ -13,7 +13,7 @@
 
 ## 组合试验
 
-在同级 WRP-Platform 完成 `pnpm build` 后，从 WRP 根目录运行以下命令。Windows 使用同名的 .exe 文件。
+在同级 WRP-Platform 依次执行 `pnpm build` 和 `pnpm release:manifest` 后，从 WRP 根目录运行以下命令。Windows 使用同名的 .exe 文件。
 
 ```sh
 cargo +1.89.0 build --workspace --bins --locked
@@ -27,10 +27,12 @@ cargo +1.89.0 build --workspace --bins --locked
 | world · 赫利俄斯前哨 | World、Interaction、State。采样，在信标旁交接材料并建造 | 样本由场景计数，不进入资产账本 |
 | alpine · 北岭气象站 | World、Interaction、Replication。协作观测，上传中断后查询原操作 | 仪器为模拟对象，未接入真实设备 |
 | account · 沧海环礁 | Identity、Authorization、World。登记设备，在账户区域组内提交和恢复调查 | 岛屿生成与调查授权分开，未自动接入代理或资产库 |
-| asset · 实验合金 | Asset、State。受限发行、转交、查询原操作 | 合金与世界中的材料分别守恒 |
+| account-assets · 个人资产 | Identity、Authorization、Asset、State。登记设备、受限发行、转交、预留、分页盘点和跨设备只读复核 | 只结算本域的合金，世界材料单独计数 |
 | social · 社区 | Social、IM。按联系人和房间权限投递合成信封 | 仍需生产端到端加密与跨域账户绑定 |
 
-启动器只在一台机器上并行运行以上五组。相同角色编号不赋予其他组的权限。另有两个[独立试验](../../../tools/multihost/README.md)，工坊验证授权、额度和回执，账户资产组在同一日志内验证设备恢复与余额。三机七组按顺序运行，各组独立，不能据此推断跨域原子性、并发容量或公网可达性。
+`wrp-local-suite/2` 在一台机器上并行运行以上五组。两名探索者各有设备、控制者和守护者，资产组只准第一人发行，两人都可支配自己的持仓。环礁与资产组各自登记，相同角色编号不赋予其他组的权限。网页及启动器必须匹配同一组合版本。单世界 `play` 仍使用 `wrp-local-trial/1`。
+
+[三机试验](../../../tools/multihost/README.md)另含静态身份资产组与代理工坊。三机七组按顺序运行，各组独立，不能据此推断跨域原子性、并发容量或公网可达性。
 
 ## 扩展顺序与验收
 

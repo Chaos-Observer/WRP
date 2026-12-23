@@ -14,19 +14,24 @@ async fn main() {
 async fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && args[0] == "--help" {
-        println!("wrp-asset-companion CLIENT_CONFIG.json EXACT_ALLOWED_WEB_ORIGIN\nBinds loopback on an ephemeral port. The readiness capability is private, expires after 30 minutes and must not be captured in logs.");
+        println!("wrp-asset-companion [--account-assets] CLIENT_CONFIG.json EXACT_ALLOWED_WEB_ORIGIN\nUse --account-assets for device-authorized account inventory. Without it the profile is assets-raft-host/1.\nBinds loopback on an ephemeral port. The readiness capability is private, expires after 30 minutes and must not be captured in logs.");
         return Ok(());
     }
-    if args.len() != 2 {
-        return Err("expected client configuration and exact allowed web origin".into());
-    }
-    let origin = args[1].to_str().ok_or("invalid web origin")?;
-    let (listener, router, capability) = wrp_node::companion::bind_assets(
-        Path::new(&args[0]),
-        origin,
-        SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
-    )
-    .await?;
+    let (account, path, origin) = match args.as_slice() {
+        [flag, path, origin] if flag == "--account-assets" => (true, path, origin),
+        [path, origin] if path != "--account-assets" => (false, path, origin),
+        _ => return Err(
+            "expected optional --account-assets, client configuration and exact allowed web origin"
+                .into(),
+        ),
+    };
+    let origin = origin.to_str().ok_or("invalid web origin")?;
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+    let (listener, router, capability) = if account {
+        wrp_node::companion::bind_account_assets(Path::new(path), origin, address).await?
+    } else {
+        wrp_node::companion::bind_assets(Path::new(path), origin, address).await?
+    };
     println!(
         "{}",
         serde_json::json!({"ready":true,"address":listener.local_addr()?.to_string(),"capability":capability,"expires_in_seconds":wrp_node::companion::SESSION_SECONDS})

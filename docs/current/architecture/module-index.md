@@ -367,11 +367,11 @@
 
 个人资产库按许可聚合域签发的权利与来源，可导出与重建。索引不能直接批准消费。
 
-**当前边界**　部分三机证据限单域。原生客户端可按当前账户分页查看非空持仓，版本变化后重新读取。换设备后能复核原决定。未验证跨域索引、权利证明或跨域消费。
+**当前边界**　原生客户端有单域三机证据。浏览器仅在单机验证设备授权、分页盘点与跨设备只读复核。版本变化后重新读取。未验证跨域索引、权利证明或跨域消费。
 
 **下一项验收**　同一人换世界仍能重建索引，失效证明标过期，重复引用不叠加可花余额。
 
-[`crates/wrp-node/src/services/asset_service.rs`](../../../crates/wrp-node/src/services/asset_service.rs) · [`crates/wrp-node/src/clients/workshop_client/journal.rs`](../../../crates/wrp-node/src/clients/workshop_client/journal.rs) · [`crates/wrp-replication/src/account_assets/views.rs`](../../../crates/wrp-replication/src/account_assets/views.rs) · [`crates/wrp-node/src/clients/account_assets/verify.rs`](../../../crates/wrp-node/src/clients/account_assets/verify.rs) · [`crates/wrp-core/src/vault.rs`](../../../crates/wrp-core/src/vault.rs)
+[`crates/wrp-node/src/services/asset_service.rs`](../../../crates/wrp-node/src/services/asset_service.rs) · [`crates/wrp-node/src/clients/workshop_client/journal.rs`](../../../crates/wrp-node/src/clients/workshop_client/journal.rs) · [`crates/wrp-replication/src/account_assets/views.rs`](../../../crates/wrp-replication/src/account_assets/views.rs) · [`crates/wrp-node/src/clients/account_assets/verify.rs`](../../../crates/wrp-node/src/clients/account_assets/verify.rs) · [`crates/wrp-node/src/runtime/companion/account_assets.rs`](../../../crates/wrp-node/src/runtime/companion/account_assets.rs) · [`crates/wrp-core/src/vault.rs`](../../../crates/wrp-core/src/vault.rs)
 
 对应三机记录　[`account-assets/ordered-inventory-first-page`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/ordered-inventory-last-page`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/only-local-holdings-visible`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/stale-page-fenced`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/minority-inventory-fenced`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json)
 

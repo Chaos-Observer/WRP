@@ -10,7 +10,7 @@ The official web portal is [`WRP-Platform`](https://github.com/Chaos-Observer/WR
 
 ## Try a world
 
-**Using a verified preview ZIP** · Extract it to a new folder. Run `Check.cmd` for a crash recovery exercise. In a combined build, choose `Play.cmd` for Helios or `Suite.cmd` for three worlds, inventory and social messaging across five concurrent replica groups. On Linux use `./bin/wrp-trial check`, `play` or `suite`. Open the printed loopback URL in two tabs and choose a different pilot in each. Press Enter in the terminal to end the session. All identities are disposable. Read the [tester guide](tools/release/preview-readme.md) before running an unsigned build.
+**Using a verified preview ZIP** · Extract it to a new folder. Run `Check.cmd` for a crash recovery exercise. In a combined build, choose `Play.cmd` for Helios or `Suite.cmd` for three worlds, device-authorized inventory and social messaging across five concurrent replica groups. On Linux use `./bin/wrp-trial check`, `play` or `suite`. Open the printed loopback URL in two tabs and choose a different pilot in each. Press Enter in the terminal to end the session. All identities are disposable. Read the [tester guide](tools/release/preview-readme.md) before running an unsigned build.
 
 **Building from source** · With Rust 1.89.0, run these commands in this repository. The client and all three voters run as independent processes on one machine. No portal, SSH access or local network configuration is needed.
 
@@ -19,7 +19,9 @@ cargo +1.89.0 build --workspace --bins --locked
 ./target/debug/wrp-trial check --report ../wrp-trial-01.json
 ```
 
-The trial races two writers at one revision, interrupts the leader, fences the minority and verifies the original operation after a restart. A report is optional, never uploaded and never overwritten. See the [multi-host procedure](tools/multihost/README.md) for a separate experiment with three physical machines.
+**Build the five-service site from source.** In the sibling `WRP-Platform` checkout, run `pnpm install --frozen-lockfile`, `pnpm build` and `pnpm release:manifest` in order. From WRP, run `./target/debug/wrp-trial suite ../WRP-Platform/dist`. The launcher checks the file inventory and requires `wrp-local-suite/2`. Each pilot has a separate account device in the inventory group. Only pilot one can issue test alloy.
+
+The trial check races two writers at one revision, interrupts the leader, fences the minority and verifies the original operation after a restart. A report is optional, never uploaded and never overwritten. See the [multi-host procedure](tools/multihost/README.md) for a separate experiment with three physical machines.
 
 ## Repository map
 

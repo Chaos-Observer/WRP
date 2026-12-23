@@ -25,7 +25,7 @@ class PackageTests(unittest.TestCase):
         self.bundle = self.root / "bundle"
         self.bundle.mkdir()
         self.info = {
-            "schema": "wrp-preview/1", "version": "0.1.0-alpha.12", "signed": False,
+            "schema": "wrp-preview/1", "version": VERSION, "signed": False,
             "revision": "a" * 40, "target": "x86_64-pc-windows-msvc", "web": None,
             "profile": "release", "public_reachability_tested": False,
             "channel": "controlled-preview", "programs": ["wrp-trial", "wrp-world-client", "wrp-world-replica"],
@@ -198,7 +198,7 @@ class PackageTests(unittest.TestCase):
         target.write_text(json.dumps(manifest), "ascii")
         info = validate_web(web, self.info["revision"])
         self.assertEqual(info["trial_profiles"], TRIAL_PROFILES)
-        manifest["trialProfiles"] = ["wrp-local-suite/2"]
+        manifest["trialProfiles"] = ["wrp-local-trial/1", "wrp-local-suite/1"]
         target.write_text(json.dumps(manifest), "ascii")
         with self.assertRaises(ValueError):
             validate_web(web, self.info["revision"])
@@ -209,7 +209,7 @@ class PackageTests(unittest.TestCase):
         website = {"web/" + name: p.read_bytes() for name, p in web.items()}
         planned = variants(self.root, self.info["version"], self.info["target"], folder, False)
         config = dict(self.info, web=info)
-        services = ("world", "alpine", "account", "asset", "social")
+        services = ("world", "alpine", "account", "account-assets", "social")
         config["programs"] = sorted(["wrp-trial", *(f"wrp-{s}-{r}" for s in services for r in ("client", "replica"))])
         files.update({"bin/" + name + ".exe": b"never execute" for name in config["programs"]})
         with mock.patch("preview.host_target", return_value=None):
@@ -228,8 +228,8 @@ class PackageTests(unittest.TestCase):
             missing = self.root / ("missing-" + shell)
             missing.mkdir()
             incomplete = dict(files, **website, **{"Play.cmd": b"invalid", "Suite.cmd": b"invalid"})
-            del incomplete["bin/wrp-social-client.exe"]
-            config_bad = dict(config, programs=[n for n in config["programs"] if n != "wrp-social-client"])
+            del incomplete["bin/wrp-account-assets-client.exe"]
+            config_bad = dict(config, programs=[n for n in config["programs"] if n != "wrp-account-assets-client"])
             with ZipFile(archive) as zipped:
                 incomplete["Verify.ps1"] = zipped.read("Verify.ps1")
             sample = missing.with_suffix(".zip")

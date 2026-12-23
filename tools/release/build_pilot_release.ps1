@@ -1,7 +1,7 @@
 param(
     [string]$OutputRoot = (Join-Path $PSScriptRoot '..\..\..\WRP-Pilot-Release'),
     [string]$TargetDirectory,
-    [string]$Version = '0.1.0-alpha.12',
+    [string]$Version = '0.1.0-alpha.13',
     [string]$WebDirectory,
     [switch]$WithNative
 )

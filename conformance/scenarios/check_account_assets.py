@@ -243,6 +243,49 @@ def check_suites():
     return counts
 
 
+def check_browser():
+    """Check the HTTP projection independently of a running replica."""
+    from copy import deepcopy
+    schema = loads((BASE / "messages.schema.json").read_bytes())
+    def validator(name):
+        return Draft202012Validator({"$defs": schema["$defs"], "$ref": "#/$defs/" + name})
+    session_shape, input_shape = map(validator, ("browserSession", "browserInput"))
+    source = loads((BASE / "vectors" / "replies.json").read_bytes())
+    requests = {v["name"]: v["input"] for v in source["vectors"]}
+    suite = loads((BASE / "vectors" / "browser.json").read_bytes())
+    require(suite["profile"] == "wrp-account-asset-browser-conformance/1")
+    require(len(suite["vectors"]) == len({v["name"] for v in suite["vectors"]}) == 16)
+    require(session_shape.is_valid(suite["session"]))
+    for field in suite["session"]:
+        truncated = dict(suite["session"])
+        del truncated[field]
+        require(not session_shape.is_valid(truncated))
+    for case in suite["vectors"]:
+        session = deepcopy(suite["session"])
+        session.update({k: case[k] for k in session if k in case})
+        if case.get("rotate"):
+            session["grant"]["enrollment"] = [99] * 16
+        msg = deepcopy(requests[case["source"]])
+        if case.get("action") == "Issue":
+            action = msg["command"]["Submit"]["action"]
+            action["Issue"] = action.pop("Transfer")
+        try:
+            require(session_shape.is_valid(session) and input_shape.is_valid(msg))
+            ctx = dict(source["context"], world=session["world"], account=session["actor"],
+                       policy=session["enrollment_policy"])
+            name, body = request(msg, ctx)
+            require(name in ("Balance", "Inventory", "Submit", "Lookup"))
+            if name == "Submit":
+                require(body["grant"] == session["grant"])
+                require(session["issue" if "Issue" in body["action"] else "spend"])
+            allowed = True
+        except ValueError:
+            allowed = False
+        if allowed != case["allow"]:
+            raise AssertionError("unexpected companion outcome: " + case["name"])
+    return len(suite["vectors"])
+
+
 def check_raw_limits():
     for raw in (
         b'{"profile":1,"profile":2}',
@@ -270,6 +313,7 @@ def check_raw_limits():
 if __name__ == "__main__":
     check_raw_limits()
     summary = check_suites()
+    print(f'PASS {check_browser()} account inventory companion vectors')
     print(
         f"PASS {sum(summary.values())} public account asset vectors and raw JSON limits", dict(summary)
     )

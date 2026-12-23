@@ -2,9 +2,29 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:wrp:assets:account:1",
   "title": "WRP account assets domain, public JSON messages",
-  "description": "UTF-8 with unique keys. Select input, response or recovery as appropriate. Integer tokens only. Requires separate context, semantic, ordered authority and budget checks.",
+  "description": "UTF-8 with unique keys. Select input, response or recovery for native messages. Use browserSession and browserInput only at the loopback bridge. Integer tokens only. Requires separate context, semantic, ordered authority and budget checks.",
   "oneOf": [{"$ref":"#/$defs/input"},{"$ref":"#/$defs/response"},{"$ref":"#/$defs/recovery"}],
   "$defs": {
+    "browserSession": {
+      "description": "GET /session on the account inventory companion. Short-lived HTTP authorization is external to this message.",
+      "type": "object", "additionalProperties": false,
+      "required": ["host_profile","world","actor","enrollment_policy","grant","read","spend","issue","read_policy","maximum_encoded_state_bytes","maximum_events","maximum_page"],
+      "properties": {
+        "host_profile": {"const":"account-assets-raft-host/1"},
+        "world": {"$ref":"#/$defs/id"}, "actor": {"$ref":"#/$defs/id"},
+        "enrollment_policy": {"$ref":"#/$defs/bytes32"}, "grant": {"$ref":"#/$defs/grant"},
+        "read": {"const":true}, "spend": {"type":"boolean"}, "issue": {"type":"boolean"},
+        "read_policy": {"const":"quorum-read-index"}, "maximum_encoded_state_bytes": {"const":262144},
+        "maximum_events": {"const":256}, "maximum_page": {"const":16}
+      }
+    },
+    "browserInput": {
+      "description": "POST /request. In addition to this shape the bridge checks the pinned account, world, policy, grant and action permissions.",
+      "allOf": [
+        {"$ref":"#/$defs/input"},
+        {"properties":{"command":{"type":"object","anyOf":[{"required":["Balance"]},{"required":["Inventory"]},{"required":["Submit"]},{"required":["Lookup"]}]}}}
+      ]
+    },
     "bytes32": {"type":"array","items":{"type":"integer","minimum":0,"maximum":255},"minItems":32,"maxItems":32},
     "id": {
       "type": "array",
