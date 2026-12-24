@@ -481,16 +481,21 @@
         "crates/wrp-replication/src/im/views.rs",
         "crates/wrp-replication/tests/encrypted_mailbox.rs",
         "conformance/rust/im-interop/tests/openmls.rs",
-        "conformance/node/check_im_binding_v1.mjs"
+        "conformance/node/check_im_binding_v1.mjs",
+        "specs/im/device-key-backup.md",
+        "specs/im/device-key-backup-v1-vectors.json",
+        "crates/wrp-im/src/backup.rs",
+        "crates/wrp-im/src/backup/tests.rs",
+        "conformance/node/check_im_device_backup_v1.mjs"
       ],
-      "blocking_reason": "RFC 9420 MLS integration, encrypted mailbox QUIC stores and an independent OpenMLS interoperation test pass in scoped local CI. The module is experimental, ephemeral, controller-based and has no durable key backup, public federation, production deployment or independent-operator security evidence.",
+      "blocking_reason": "RFC 9420 MLS integration, encrypted mailbox QUIC stores and independent OpenMLS interoperability pass in scoped tests. A separately versioned experimental backup can encrypt and restore one signing key under the exact current enrollment. Group state, ratchets, history, receipts and pending outbox remain ephemeral. There is no production account/portal integration, public federation or independent-operator security evidence.",
       "acceptance_scenarios": [
         "AC-MLS-ADD-REMOVE",
         "AC-MLS-OFFLINE-REDELIVERY",
         "AC-MLS-DEVICE-RECOVERY",
         "AC-MLS-INTEROP"
       ],
-      "next_action": "Add durable device recovery with explicit key backup policy, complete account-integrated service admission, run multi-operator interoperation and obtain an external security review before production claims."
+      "next_action": "Persist MLS state, ratchets and original pending messages under a crash-safe journal. Design account-integrated multi-device recovery and revocation UX. Fault-inject restart and lost receipts, then run independent-operator interoperability and obtain external security review before production claims."
     },
     {
       "id": "AI-001",

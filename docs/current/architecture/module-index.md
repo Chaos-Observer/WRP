@@ -324,11 +324,11 @@
 
 私信、群组密钥、离线投递和设备游标。投递、到达与已读分开。
 
-**当前边界**　三机社交服务使用合成信封。独立实验版本已在本机验证 MLS 双向互通、三副本密文投递和按设备撤权。
+**当前边界**　三机社交服务使用合成信封。独立实验版经 MLS 双向互通、三副本密文投递、设备撤权和本机签名密钥备份向量验证。签名备份按授权登记绑定，不含 MLS 群组状态或旧消息。
 
-**下一项验收**　在独立设备上验证密钥持久化、离线补投、撤销与恢复，再做跨运营者测试和安全评审。
+**下一项验收**　实现持久且崩溃一致的 MLS 状态、离线补投和跨设备恢复。完成撤销恢复演练、独立运营者互操作和外部安全评审。现有备份仅是实验性设备签名密钥格式，不启用生产通信。
 
-[`crates/wrp-social/src/lib.rs`](../../../crates/wrp-social/src/lib.rs) · [`crates/wrp-node/src/services/social_service.rs`](../../../crates/wrp-node/src/services/social_service.rs) · [`crates/wrp-social-store/src/lib.rs`](../../../crates/wrp-social-store/src/lib.rs) · [`crates/wrp-im/src/lib.rs`](../../../crates/wrp-im/src/lib.rs) · [`crates/wrp-replication/src/im/mod.rs`](../../../crates/wrp-replication/src/im/mod.rs) · [`specs/im/README.md`](../../../specs/im/README.md) · [`conformance/rust/im-interop/tests/openmls.rs`](../../../conformance/rust/im-interop/tests/openmls.rs)
+[`crates/wrp-social/src/lib.rs`](../../../crates/wrp-social/src/lib.rs) · [`crates/wrp-node/src/services/social_service.rs`](../../../crates/wrp-node/src/services/social_service.rs) · [`crates/wrp-social-store/src/lib.rs`](../../../crates/wrp-social-store/src/lib.rs) · [`crates/wrp-im/src/lib.rs`](../../../crates/wrp-im/src/lib.rs) · [`crates/wrp-replication/src/im/mod.rs`](../../../crates/wrp-replication/src/im/mod.rs) · [`specs/im/README.md`](../../../specs/im/README.md) · [`conformance/rust/im-interop/tests/openmls.rs`](../../../conformance/rust/im-interop/tests/openmls.rs) · [`crates/wrp-im/src/backup.rs`](../../../crates/wrp-im/src/backup.rs) · [`crates/wrp-im/src/backup/tests.rs`](../../../crates/wrp-im/src/backup/tests.rs) · [`specs/im/device-key-backup.md`](../../../specs/im/device-key-backup.md) · [`specs/im/device-key-backup-v1-vectors.json`](../../../specs/im/device-key-backup-v1-vectors.json) · [`conformance/node/check_im_device_backup_v1.mjs`](../../../conformance/node/check_im_device_backup_v1.mjs)
 
 对应三机记录　[`social/one-direct-message`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`social/minority-mailbox-unavailable`](../../../specs/validation/runs/replica-comparison-20261222.json)
 

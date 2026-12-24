@@ -2,11 +2,13 @@
 //! Group keys and cleartext never belong in the domain's replicated log.
 
 mod admission;
+mod backup;
 mod client;
 mod membership;
 mod wire;
 
 pub use admission::{Channel, DeviceGrant, Roster, Scope};
+pub use backup::DeviceKeyBackup;
 pub use client::{Device, DeviceKey, Session};
 pub use wire::{Body, Ciphertext, EpochChange, Package, Profile};
 pub use wrp_core::{
@@ -33,6 +35,7 @@ pub enum Error {
     Duplicate,
     Capacity,
     Mls,
+    Backup,
 }
 
 impl From<mls_rs::error::MlsError> for Error {

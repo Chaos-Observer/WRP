@@ -28,10 +28,17 @@ Unknown scopes, zero identifiers, epoch zero for delivery, invalid sizes and reu
 3. Delivery nodes retain only the opaque message and bounded routing data. They authenticate the enrolled device, fence epochs and deduplicate the original operation. Neither delivery nodes nor portals receive the MLS signing or group secrets.
 4. Recipients bind the authenticated MLS sender to the approved enrollment. A recipient may process messages out of order within the retained epoch. A duplicate, an unexpected member, a different conversation, an unverified commit or a mismatched outer operation MUST NOT yield plaintext.
 5. An epoch transition with a removed device requires fresh group state. A removed device cannot read subsequent messages. Prior deliveries cannot be withdrawn. A missing epoch cannot be skipped by guessing the current roster.
-6. Device loss and account recovery are distinct from message history recovery. An ephemeral device without its keys must re-enroll. The prototype does not advertise durable key backup, post-crash delivery guarantees, audited production security or metadata anonymity.
+6. Device loss and account recovery are distinct from message history recovery. An ephemeral device without its keys must re-enroll. An opt-in experimental signing-key backup is defined in [device-key-backup.md](device-key-backup.md). It can restore only one device signing identity under an exactly matching current enrollment. It does not restore MLS group state, ratchets or messages, or advertise crash-safe delivery, audited production security or metadata anonymity.
 
 ## Acceptance
 
 Run `cargo +1.89.0 test --locked -p wrp-im -p wrp-replication` and `node conformance/node/check_im_binding_v1.mjs`. The independent [OpenMLS client](../../conformance/rust/im-interop/tests/openmls.rs) uses its own Cargo workspace and lockfile. Run `cargo +stable test --locked --manifest-path conformance/rust/im-interop/Cargo.toml` with Rust 1.94 or newer. It joins the group, verifies a private application, processes a commit and sends an encrypted reply.
 
 Use synthetic fixtures only. Exercise independently instantiated devices, consent, message reordering, deduplication, key-package binding, membership addition and removal, epoch convergence, incorrect routing and receipt recovery. Verify unchanged legacy profiles and an independent client path with the portal absent. Record local, private multihost and independent-operator results separately.
+
+
+## Experimental local signing-key backup
+
+The standalone [device-key-backup profile](device-key-backup.md) binds an encrypted device signing key to an account, device, enrollment operation, account control epoch and public key. It uses Argon2id and ChaCha20-Poly1305 with a fixed 236-byte v1 binary encoding. The [synthetic test vector](device-key-backup-v1-vectors.json) is deliberately public, and its secret must never be used for deployment. Rust exercises the export and restore API. An independent [Node.js checker](../../conformance/node/check_im_device_backup_v1.mjs) reconstructs the wire bytes, checks the same fixture, and rejects wrong bindings, truncation and modification.
+
+This narrows the previous no-backup gap to device signing identity only. Group state, message keys, history, receipts, cursors and pending outbox are still not durable. A lost device cannot pick up the old MLS session or regenerate an unresolved message. Re-enrollment or a fresh channel remains necessary. Exporting a backup does not prevent its owner from copying it, and no user-facing portal flow or storage integration is enabled. The profile remains experimental pending device-level lifecycle work, account-integrated admission, multihost testing and independent review.

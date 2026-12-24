@@ -44,6 +44,36 @@ impl DeviceKey {
         self.public
     }
 
+    /// Encrypt this signing key for offline backup under the exact approved
+    /// enrollment. MLS group state and pending operations are excluded.
+    pub fn create_backup(
+        &self,
+        grant: DeviceGrant,
+        passphrase: &[u8],
+    ) -> Result<super::DeviceKeyBackup> {
+        super::DeviceKeyBackup::seal(&self.secret, self.public, grant, passphrase)
+    }
+
+    pub(super) fn from_backup_secret(
+        secret: SignatureSecretKey,
+        grant: DeviceGrant,
+    ) -> Result<Self> {
+        let suite = provider()
+            .cipher_suite_provider(SUITE)
+            .ok_or(Error::Backup)?;
+        let public = suite
+            .signature_key_derive_public(&secret)
+            .map_err(|_| Error::InvalidMessage)?;
+        let public: [u8; 32] = public
+            .as_ref()
+            .try_into()
+            .map_err(|_| Error::InvalidMessage)?;
+        if public != grant.verification_key {
+            return Err(Error::InvalidMessage);
+        }
+        Ok(Self { secret, public })
+    }
+
     pub fn activate(self, grant: DeviceGrant) -> Result<Device> {
         if self.public != grant.verification_key {
             return Err(Error::Authorization);
