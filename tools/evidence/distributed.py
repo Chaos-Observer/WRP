@@ -13,13 +13,14 @@ import sys
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from evidence.replica import ACCOUNT_PROFILES, PROFILES, TARGETS, check_placement, fingerprint
+from evidence.replica import ACCOUNT_PROFILES, PROFILES, TARGETS, check_paths, check_placement, fingerprint
 from multihost.window import SERVICES, inventories
 from release.check_preview import decode, require, sha, valid_revision
 from verify_distributed_preview import WINDOWS, inputs
 
 
 NETWORK = (21, "942817ae69addda947bccc20985b0eeddba334d3d96ba55246d5aab3da10e8d9")
+AUTOMATIC = (44, "7cfe9ebad3eac1c9bd94dec43740673bfc4290a53edc55361f59b1be228e7e7a")
 CUTOVER = (31, "7c6490f0e45b131b340fdae4ca4d1ee2f502cc2b77289e2c95ad1cc7c93c2bb0")
 PROTOCOLS = {**PROFILES, **ACCOUNT_PROFILES}
 SCOPE = {
@@ -142,10 +143,33 @@ def probes(rows, adapter, length):
     return [p["status"] for p in rows]
 
 
-def cutover(report, local, programs):
+def automatic_observations(info, history):
+    """Require the unchanged route set through election. Reboot may change the bound ports."""
+    require(history[0] == 1 and history[1] in (2, 3) and history[2] in (2, 3),
+            "unconfirmed automatic cutover")
+    expected = {
+        "paired": (2, ["quorum_read", "quorum_read", "unavailable", "unavailable"]),
+        "standby": (1, ["quorum_read", "unavailable", "unavailable"]),
+        "isolated": (0, ["unavailable", "unavailable"]),
+        "direct": (0, ["quorum_read" if i == history[1] else "unavailable" for i in (2, 3)]),
+    }
+    observed = {}
+    for key, (tunnels, statuses) in expected.items():
+        rows = info[key]
+        require(isinstance(rows, list) and len(rows) == len(statuses), "missing route observations")
+        for i, row in enumerate(rows):
+            require(isinstance(row, dict) and type(row.get("index")) is int and row == {
+                "index": i, "family": "ipv4", "adapter": "tunnel" if i < tunnels else "direct",
+                "status": statuses[i]}, "wrong route availability or order")
+        observed[key] = statuses
+    return observed
+
+
+def cutover(report, local, programs, *, automatic=False):
     placements(report, local)
     time_range(report)
-    require(report["schema"] == "wrp-account-asset-cutover/2" and report["passed"] is True
+    schema = "wrp-account-asset-auto-cutover/1" if automatic else "wrp-account-asset-cutover/2"
+    require(report["schema"] == schema and report["passed"] is True
             and report["services"] == ["account-assets"] and not report["changed_inputs"]
             and report["source_before"] == report["source_after"] and report["source_before"]
             and report["account_relay_host"] == (1 if local else 3)
@@ -153,7 +177,7 @@ def cutover(report, local, programs):
             and report.get("distributed_account_clients", False) is (not local)
             and report["public_network"] is False and report["independent_operators"] is False
             and "error" not in report, "incomplete cutover")
-    checks = checked_names(report["checks"], CUTOVER, local, True)
+    checks = checked_names(report["checks"], AUTOMATIC if automatic else CUTOVER, local, True)
     expected = [] if local else [{"architecture": arch, "removed_temporary_directory": True}
                                  for arch in ("aarch64", "x86_64")]
     expected.append({"member": 1, "removed_temporary_directory": True})
@@ -165,6 +189,10 @@ def cutover(report, local, programs):
     info = report["account-assets"]
     check_placement(info["client_placement"], local)
     history = leaders(info, "account-assets", local)
+    if automatic:
+        check_paths(info["paths"], local)
+        return {"passed": len(checks), "sha256": AUTOMATIC[1], "elections": history,
+                "routes": automatic_observations(info, history), "directories_removed": len(expected)}
     before = probes(info["before_election"], "direct", 3)
     after = probes(info["direct_only"], "direct", 3)
     require(history[0] == 1 and history[2] != 1 and after[history[1] - 1] == "quorum_read"

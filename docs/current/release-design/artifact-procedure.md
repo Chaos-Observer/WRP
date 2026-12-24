@@ -56,6 +56,8 @@ The second command applies to Windows. Both checkers verify the inventory before
 
 The [native target check](../../../tools/release/verify_target.py) performs the same inventory and help checks, then exercises both loopback families and each available launcher. It uses a fresh temporary directory and checks session separation and normal shutdown. On each combined target, the two synthetic devices must demonstrate issuer restrictions, one ten-unit issuance, a four-unit transfer, exact read-only recovery, reservation and release. Both inventories must end at the same revision with six and four available units. On a trusted extracted build, run `python -B tools/release/verify_target.py ../extracted --execute`.
 
+The exact alpha.13 Windows, Linux x64 and Linux ARM64 combined and native archives were also checked on their matching physical machines. Each retained inventory, smoke, IPv4-loopback and IPv6-loopback results. The three combined packages also passed local browser play and five-service suite checks. A separate matched run started seven service groups together, each with three voters, both on one Windows host and across Windows plus the two enrolled Linux hosts. The private run used fixed private IPv4 paths and recorded 258 ordered scenarios. It did not test public reachability, independent operators, Byzantine behavior, power loss or throughput. See the [scoped hosted-package evidence](../../../specs/validation/runs/hosted-preview-alpha13-20261224.json). Rebuild the public summary from a trusted checkout and the retained private reports with `python -B tools/release/hosted_evidence.py --audit-root AUDIT --reports TARGET_REPORTS --native EXTRACTED_NATIVE --local LOCAL_JOINT_REPORT --physical THREE_HOST_JOINT_REPORT --output NEW_SUMMARY.json`. It rechecks the previously verified audit and exact package bytes. The target-machine `target_check.py` helper is not part of this repository, so its recorded digest is compared across all six reports while the three tracked verifier files are checked against the reviewed source commit.
+
 ## 4. Publish a controlled prerelease
 
 The tag workflow runs only for a newly created annotated tag named `wrp-preview-v<VERSION>` that points directly at the current `wrp-v1-alpha` commit. The annotation must contain exactly `WRP-Platform <40-character SHA>`. The portal's verified integration workflow must pin that same runtime commit. Branch pushes, pull requests, moved tags and manual verification runs cannot publish.
@@ -63,6 +65,16 @@ The tag workflow runs only for a newly created annotated tag named `wrp-preview-
 Before tagging, review the two source revisions, local release set, native three-host results and the successful CI run in each repository. A tag push requests a public GitHub **prerelease** for controlled testing. It leaves the latest stable release unchanged. Never reuse a tag or overwrite a published asset.
 
 The read-only build jobs run the normal protocol and Rust suites, build the pinned portal once, compile on three native runners and verify seven ZIPs. The Linux x64 combined ZIP also runs both browser trials. A separate job downloads the verified artifact by ID, checks the tag and hashes, attests the files and creates the prerelease. Verify downloaded files with `gh attestation verify FILE --repo Chaos-Observer/WRP` and compare the release checksums. GitHub provenance identifies the build workflow. The programs lack platform code signatures. Local builds and hosted builds require separate digests and physical-host evidence.
+
+### Verify the hosted release before running it
+
+Install GitHub CLI 2.108.0 or later with attestation support. Public release metadata and provenance bundles are fetched over HTTPS without a GitHub account or token. From a trusted checkout, enter the two **previously reviewed** commit IDs. Obtain these values through your source review before checking a delivered file.
+
+```powershell
+python -B tools/release/audit_github.py ../WRP-hosted-audit --version 0.1.0-alpha.13 --core $ReviewedCore --portal $ReviewedPortal
+```
+
+The [audit](../../../tools/release/audit_github.py) checks the annotated tag and the prerelease, downloads the 16 named assets, delegates bundle verification to GitHub CLI, and rechecks the seven archives and verification report. Verification binds the exact workflow, source ref, source revision and hosted runner policy. The authenticated certificate must also identify the current repository and owner by their immutable GitHub IDs. Downloaded bytes are read with bounded memory. On a transparent file encryption filesystem, logical byte counts and hashes are used, and a temporary copy gives the external verifier the same logical bytes. It writes `audit.json` only after a final inventory comparison. Interrupted downloads can resume in the same directory if every retained file still matches. A failed check, changed tag or changed file stops the audit. Use a fresh directory to audit again after success. Only after the audit succeeds should operators execute the native target checks on the downloaded packages.
 
 ## 5. Collect evidence and decide scope
 

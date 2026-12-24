@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/wrp-core", "crates/wrp-store", "crates/wrp-social", "crates/wrp-social-store", "crates/wrp-protocol", "crates/wrp-world", "crates/wrp-world-store", "crates/wrp-transport-quic", "crates/wrp-node", "crates/wrp-replication"]
+members = ["crates/wrp-core", "crates/wrp-store", "crates/wrp-social", "crates/wrp-im", "crates/wrp-social-store", "crates/wrp-protocol", "crates/wrp-world", "crates/wrp-world-store", "crates/wrp-transport-quic", "crates/wrp-node", "crates/wrp-replication"]
 
 [workspace.package]
 edition = "2021"

@@ -1,0 +1,431 @@
+{
+  "application_signed": false,
+  "audit_receipt_sha256": "074a056a93e6c209b9ef3ac194f925df70cb7b28616b2442669b549023984798",
+  "independent_operators": false,
+  "joint_trials": {
+    "local": {
+      "checks": {
+        "account-assets": {
+          "passed": 74,
+          "sha256": "cd8fe5da707b46fa3772258de6c21bd3838e6ae9efb5bdf6e45a8ba63517f2c4"
+        },
+        "six": {
+          "passed": 184,
+          "sha256": "d283fd3450402c9bec6263db43f9d13ccee683947ada5a8ac7d3b19589f0fe68"
+        }
+      },
+      "common_read_interval_ns": 745383600,
+      "directories_removed": 7,
+      "elections": {
+        "account": [
+          1,
+          2,
+          2
+        ],
+        "account-assets": [
+          1,
+          3,
+          3
+        ],
+        "alpine": [
+          1,
+          3,
+          3
+        ],
+        "asset": [
+          1,
+          2,
+          2
+        ],
+        "social": [
+          1,
+          3,
+          3
+        ],
+        "workshop": [
+          1,
+          3,
+          3
+        ],
+        "world": [
+          1,
+          2,
+          2
+        ]
+      },
+      "read_start_end_leader": {
+        "account": [
+          445400,
+          769686300,
+          1
+        ],
+        "account-assets": [
+          16400,
+          758966200,
+          1
+        ],
+        "alpine": [
+          47100,
+          745965900,
+          1
+        ],
+        "asset": [
+          582300,
+          749487300,
+          1
+        ],
+        "social": [
+          116900,
+          765997900,
+          1
+        ],
+        "workshop": [
+          78300,
+          788313400,
+          1
+        ],
+        "world": [
+          178900,
+          784962200,
+          1
+        ]
+      },
+      "report_sha256": "495d9fff9e14cd25a4465b67280aee6c8cc91b505af809e492875b0d5c9e7106",
+      "voters": 21,
+      "window_ns": 788380000
+    },
+    "physical": {
+      "checks": {
+        "account-assets": {
+          "passed": 74,
+          "sha256": "cd8fe5da707b46fa3772258de6c21bd3838e6ae9efb5bdf6e45a8ba63517f2c4"
+        },
+        "six": {
+          "passed": 184,
+          "sha256": "d283fd3450402c9bec6263db43f9d13ccee683947ada5a8ac7d3b19589f0fe68"
+        }
+      },
+      "common_read_interval_ns": 1075700000,
+      "directories_removed": 21,
+      "elections": {
+        "account": [
+          1,
+          2,
+          2
+        ],
+        "account-assets": [
+          1,
+          3,
+          3
+        ],
+        "alpine": [
+          1,
+          3,
+          3
+        ],
+        "asset": [
+          1,
+          3,
+          3
+        ],
+        "social": [
+          1,
+          3,
+          3
+        ],
+        "workshop": [
+          1,
+          2,
+          2
+        ],
+        "world": [
+          1,
+          3,
+          3
+        ]
+      },
+      "read_start_end_leader": {
+        "account": [
+          698300,
+          1335778100,
+          1
+        ],
+        "account-assets": [
+          22700,
+          1406277900,
+          1
+        ],
+        "alpine": [
+          205900,
+          1255101200,
+          1
+        ],
+        "asset": [
+          154300,
+          1411628900,
+          1
+        ],
+        "social": [
+          517400,
+          1091176900,
+          1
+        ],
+        "workshop": [
+          303900,
+          1076398300,
+          1
+        ],
+        "world": [
+          86700,
+          1349695400,
+          1
+        ]
+      },
+      "report_sha256": "048f3e719fe6d4f1f5618874bd7933c9d3716144044adc2dc71171fc5d817f30",
+      "voters": 21,
+      "window_ns": 1411732000
+    }
+  },
+  "origin_audit": {
+    "application_signed": false,
+    "assets": {
+      "SHA256SUMS.txt": {
+        "bytes": 912,
+        "sha256": "9442aae466381d3b1eb613c8353a22c005a7eaa09b98e79a68d40cdcf26e19b7"
+      },
+      "WRP-0.1.0-alpha.13-controlled-preview-unsigned-linux-arm64-native.zip": {
+        "bytes": 87200311,
+        "sha256": "e03fd1c133edc5b6a4c11b78e9c3c3bfa4a0f35d5f7a76978a9842f72e94508f"
+      },
+      "WRP-0.1.0-alpha.13-controlled-preview-unsigned-linux-arm64-native.zip.sha256": {
+        "bytes": 136,
+        "sha256": "f28da6b60a27fdcf3f9948906fe2bbf89fefa1d041c6c57af8fcf8dd573ad695"
+      },
+      "WRP-0.1.0-alpha.13-controlled-preview-unsigned-linux-arm64.zip": {
+        "bytes": 87650715,
+        "sha256": "185a37b93c078fa4c9ebc70965b2e183bed7f28e94f93f3adcb36c12d2162847"
+      },
+      "WRP-0.1.0-alpha.13-controlled-preview-unsigned-linux-arm64.zip.sha256": {
+        "bytes": 129,
+        "sha256": "15ee512aede350e7cf0978f8732041a40d57afb3b5376400fc216b21d0f4b8c0"
+      },
+      "WRP-0.1.0-alpha.13-controlled-preview-unsigned-linux-x64-native.zip": {
+        "bytes": 90388674,
+        "sha256": "6d3b37df93021184b2354039e6d1af13da4368440deb77e5d868f5d47bcaa4e4"
+      },
+      "WRP-0.1.0-alpha.13-controlled-preview-unsigned-linux-x64-native.zip.sha256": {
+        "bytes": 134,
+        "sha256": "914075b6d0bff03e4f76275065c7ff0d0a941416d2051d7157cd021164146be2"
+      },
+      "WRP-0.1.0-alpha.13-controlled-preview-unsigned-linux-x64.zip": {
+        "bytes": 90839085,
+        "sha256": "c16f143ba358f65a847fc6767e8d0e5393488164480eea660a68d85b4d55ca29"
+      },
+      "WRP-0.1.0-alpha.13-controlled-preview-unsigned-linux-x64.zip.sha256": {
+        "bytes": 127,
+        "sha256": "4ef6d0a40a25a62c52b6063fbf790474580840d89b5df271daa730aecb8bd011"
+      },
+      "WRP-0.1.0-alpha.13-controlled-preview-unsigned-win-x64-native.zip": {
+        "bytes": 82319768,
+        "sha256": "9f42b59f48bd700c086bd0f6dc1d8112df8e2e09555d978e9abe14f6c4f84434"
+      },
+      "WRP-0.1.0-alpha.13-controlled-preview-unsigned-win-x64-native.zip.sha256": {
+        "bytes": 132,
+        "sha256": "dd70d64e39eb038c691deb4d2f49c70b7c27896a33b67a14ef6997b39e5d02ea"
+      },
+      "WRP-0.1.0-alpha.13-controlled-preview-unsigned-win-x64.zip": {
+        "bytes": 82770901,
+        "sha256": "3a6a515c9438cc87ec67a49d4b9abe6d3f9789b80b191f0f78f65eadfec74edc"
+      },
+      "WRP-0.1.0-alpha.13-controlled-preview-unsigned-win-x64.zip.sha256": {
+        "bytes": 125,
+        "sha256": "937677b38aeb602ea566054a9c81575fdd2a85cb4ec03351fa6bcc3c66442494"
+      },
+      "WRP-Platform-0.1.0-alpha.7-controlled-preview-unsigned-web.zip": {
+        "bytes": 443813,
+        "sha256": "6c483515d32c76f7a025f339ef84609b153071165cf146dd12062cc55c8971d0"
+      },
+      "WRP-Platform-0.1.0-alpha.7-controlled-preview-unsigned-web.zip.sha256": {
+        "bytes": 129,
+        "sha256": "529e58ec60ac34cc15bc3da32b16a884f843092ff8f79cf2cb41cfdaceb4272d"
+      },
+      "verification.json": {
+        "bytes": 2340,
+        "sha256": "566567555500d7fdeb407f1570ea7f06f4c04e3e0b97e300f9f252da4eb5e323"
+      }
+    },
+    "github_build_provenance": true,
+    "release": "https://github.com/Chaos-Observer/WRP/releases/tag/wrp-preview-v0.1.0-alpha.13",
+    "repository_identity": {
+      "owner_id": "49436314",
+      "repository_id": "1487831628"
+    },
+    "schema": "wrp-github-preview-audit/1",
+    "sources": {
+      "WRP": "3b25a1cedb797ed21e9cd586e2123f0ab033d5d3",
+      "WRP-Platform": "8d76a98cbc16f9958479c36aa39a4b609a1007fc"
+    },
+    "tag": "wrp-preview-v0.1.0-alpha.13",
+    "tag_object": "580d901ff52a48febcdc9217b8610624f26c3e88",
+    "verifier": "gh version 2.108.0 (2026-12-16)",
+    "version": "0.1.0-alpha.13",
+    "workflow": "Chaos-Observer/WRP/.github/workflows/preview.yml"
+  },
+  "public_network": false,
+  "release": "https://github.com/Chaos-Observer/WRP/releases/tag/wrp-preview-v0.1.0-alpha.13",
+  "release_acceptance": false,
+  "schema": "wrp-hosted-preview-evidence/1",
+  "scope": "Trusted lab controller. Six exact hosted archives on three enrolled target machines. Per-target dual-stack loopback is separate from the 21-voter private IPv4 joint trial. Three tracked verifier digests match the reviewed Git source. The external target_check helper is bound by the same recorded digest on all six reports, but its source is not in this repository. This report trusts the prior GitHub audit and controller. It does not attest machine identity, prove global reachability or grant production acceptance.",
+  "sources": {
+    "WRP": "3b25a1cedb797ed21e9cd586e2123f0ab033d5d3",
+    "WRP-Platform": "8d76a98cbc16f9958479c36aa39a4b609a1007fc"
+  },
+  "target_report_sha256": {
+    "WRP-0.1.0-alpha.13-controlled-preview-unsigned-linux-arm64-native.physical.json": "d8a130b1b9b9e8db2bbe2032655abd37f0810652a945df50cc05a8ee5a2c3930",
+    "WRP-0.1.0-alpha.13-controlled-preview-unsigned-linux-arm64.physical.json": "d5184b4938f21bf1cb4d9ab1f0a685c7d8a4630e649cc74ee8b7f21f677ef72c",
+    "WRP-0.1.0-alpha.13-controlled-preview-unsigned-linux-x64-native.physical.json": "79ce5226687bc33f5d2ba6948183371dfbf166653efe912401b55552f7e0206d",
+    "WRP-0.1.0-alpha.13-controlled-preview-unsigned-linux-x64.physical.json": "860d1beaafcb148b506ca06e843d1aa3e9cadb4e3aff2fbfa2d9a56c807c5a14",
+    "WRP-0.1.0-alpha.13-controlled-preview-unsigned-win-x64-native.physical.json": "f27395dbbe1813b18896bc5f430bbd35940ef75248b92404a604ef57a18e532b",
+    "WRP-0.1.0-alpha.13-controlled-preview-unsigned-win-x64.physical.json": "08bfa1ebe6f74ce80409501c1d7695d834081485bf327df506d6aeecf9438c66"
+  },
+  "target_verifier_sha256": {
+    "catalog.py": "55bde628f096395c007a18ed7e777d573c5581a8a43a522dca90c1d2b69d8c0e",
+    "check_preview.py": "27df8a4dd7a6e22442c7f467a9d0fd9fabf1e35ee026516a152046e7b295ef8f",
+    "target_check.py": "cfa98f3438d40845425a5c4f3c25f7602b7046820215cfdf0f6952a27ef7421c",
+    "verify_target.py": "5e353bd1c5fdd3085f77c97b0f1dc1f9eb7c0df9903a124ea1d7148eb3d8491d"
+  },
+  "targets": [
+    {
+      "archive_sha256": "3a6a515c9438cc87ec67a49d4b9abe6d3f9789b80b191f0f78f65eadfec74edc",
+      "bundled_site_tested": true,
+      "programs": 26,
+      "remote_temporary_directory_removed": null,
+      "target": "x86_64-pc-windows-msvc",
+      "tested_utc": "2026-12-24T03:20:46Z",
+      "trial_temporary_directories_removed": true,
+      "trials": {
+        "IPv4": {
+          "checks": 12,
+          "duration_ms": 10464,
+          "family": "IPv4"
+        },
+        "IPv6": {
+          "checks": 12,
+          "duration_ms": 12054,
+          "family": "IPv6"
+        }
+      },
+      "variant": "combined"
+    },
+    {
+      "archive_sha256": "9f42b59f48bd700c086bd0f6dc1d8112df8e2e09555d978e9abe14f6c4f84434",
+      "bundled_site_tested": false,
+      "programs": 26,
+      "remote_temporary_directory_removed": null,
+      "target": "x86_64-pc-windows-msvc",
+      "tested_utc": "2026-12-24T03:21:25Z",
+      "trial_temporary_directories_removed": true,
+      "trials": {
+        "IPv4": {
+          "checks": 12,
+          "duration_ms": 10690,
+          "family": "IPv4"
+        },
+        "IPv6": {
+          "checks": 12,
+          "duration_ms": 10707,
+          "family": "IPv6"
+        }
+      },
+      "variant": "native"
+    },
+    {
+      "archive_sha256": "c16f143ba358f65a847fc6767e8d0e5393488164480eea660a68d85b4d55ca29",
+      "bundled_site_tested": true,
+      "programs": 26,
+      "remote_temporary_directory_removed": true,
+      "target": "x86_64-unknown-linux-musl",
+      "tested_utc": "2026-12-24T03:10:46Z",
+      "trial_temporary_directories_removed": true,
+      "trials": {
+        "IPv4": {
+          "checks": 12,
+          "duration_ms": 8153,
+          "family": "IPv4"
+        },
+        "IPv6": {
+          "checks": 12,
+          "duration_ms": 8137,
+          "family": "IPv6"
+        }
+      },
+      "variant": "combined"
+    },
+    {
+      "archive_sha256": "6d3b37df93021184b2354039e6d1af13da4368440deb77e5d868f5d47bcaa4e4",
+      "bundled_site_tested": false,
+      "programs": 26,
+      "remote_temporary_directory_removed": true,
+      "target": "x86_64-unknown-linux-musl",
+      "tested_utc": "2026-12-24T03:12:24Z",
+      "trial_temporary_directories_removed": true,
+      "trials": {
+        "IPv4": {
+          "checks": 12,
+          "duration_ms": 7862,
+          "family": "IPv4"
+        },
+        "IPv6": {
+          "checks": 12,
+          "duration_ms": 8109,
+          "family": "IPv6"
+        }
+      },
+      "variant": "native"
+    },
+    {
+      "archive_sha256": "185a37b93c078fa4c9ebc70965b2e183bed7f28e94f93f3adcb36c12d2162847",
+      "bundled_site_tested": true,
+      "programs": 26,
+      "remote_temporary_directory_removed": true,
+      "target": "aarch64-unknown-linux-musl",
+      "tested_utc": "2026-12-24T03:16:59Z",
+      "trial_temporary_directories_removed": true,
+      "trials": {
+        "IPv4": {
+          "checks": 12,
+          "duration_ms": 9478,
+          "family": "IPv4"
+        },
+        "IPv6": {
+          "checks": 12,
+          "duration_ms": 9506,
+          "family": "IPv6"
+        }
+      },
+      "variant": "combined"
+    },
+    {
+      "archive_sha256": "e03fd1c133edc5b6a4c11b78e9c3c3bfa4a0f35d5f7a76978a9842f72e94508f",
+      "bundled_site_tested": false,
+      "programs": 26,
+      "remote_temporary_directory_removed": true,
+      "target": "aarch64-unknown-linux-musl",
+      "tested_utc": "2026-12-24T03:18:42Z",
+      "trial_temporary_directories_removed": true,
+      "trials": {
+        "IPv4": {
+          "checks": 12,
+          "duration_ms": 8926,
+          "family": "IPv4"
+        },
+        "IPv6": {
+          "checks": 12,
+          "duration_ms": 9960,
+          "family": "IPv6"
+        }
+      },
+      "variant": "native"
+    }
+  ]
+}

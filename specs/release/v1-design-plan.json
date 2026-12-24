@@ -1,8 +1,8 @@
 {
   "document": "wrp-release-design",
-  "revision": 9,
+  "revision": 10,
   "status": "design-candidate",
-  "last_reviewed": "2026-12-23",
+  "last_reviewed": "2026-12-24",
   "normative_status": "candidate-design; not a frozen public wire profile",
   "baseline": [
     "docs/current/first-distributed-design.md",
@@ -464,20 +464,33 @@
       ],
       "owner_component": "wrp-social; client crypto adapter",
       "design_status": "specified",
-      "implementation_status": "candidate",
-      "test_status": "candidate",
+      "implementation_status": "implemented_unverified",
+      "test_status": "verified_scoped",
       "evidence": [
         "docs/current/domains/social.md",
-        "docs/current/architecture/worlds.md"
+        "specs/im/README.md",
+        "specs/im/binding-v1-vectors.json",
+        "crates/wrp-im/src/lib.rs",
+        "crates/wrp-im/src/admission.rs",
+        "crates/wrp-im/src/client.rs",
+        "crates/wrp-im/src/membership.rs",
+        "crates/wrp-im/src/wire.rs",
+        "crates/wrp-im/src/tests.rs",
+        "crates/wrp-replication/src/im/mod.rs",
+        "crates/wrp-replication/src/im/policy.rs",
+        "crates/wrp-replication/src/im/views.rs",
+        "crates/wrp-replication/tests/encrypted_mailbox.rs",
+        "conformance/rust/im-interop/tests/openmls.rs",
+        "conformance/node/check_im_binding_v1.mjs"
       ],
-      "blocking_reason": "No integrated MLS library/profile, durable multi-device group state or release interoperability evidence.",
+      "blocking_reason": "RFC 9420 MLS integration, encrypted mailbox QUIC stores and an independent OpenMLS interoperation test pass in scoped local CI. The module is experimental, ephemeral, controller-based and has no durable key backup, public federation, production deployment or independent-operator security evidence.",
       "acceptance_scenarios": [
         "AC-MLS-ADD-REMOVE",
         "AC-MLS-OFFLINE-REDELIVERY",
         "AC-MLS-DEVICE-RECOVERY",
         "AC-MLS-INTEROP"
       ],
-      "next_action": "Evaluate maintained MLS libraries and freeze credential, persistence, device and wire profiles."
+      "next_action": "Add durable device recovery with explicit key backup policy, complete account-integrated service admission, run multi-operator interoperation and obtain an external security review before production claims."
     },
     {
       "id": "AI-001",
@@ -730,22 +743,24 @@
       ],
       "owner_component": "release engineering",
       "design_status": "specified",
-      "implementation_status": "implemented_unverified",
-      "test_status": "candidate",
+      "implementation_status": "verified_scoped",
+      "test_status": "verified_scoped",
       "evidence": [
         "docs/current/release-design/artifact-procedure.md",
-        "docs/current/operations/real-machine-validation-and-observability-v1.md",
-        "specs/validation/real-machine-run-v1.json",
-        "tools/evidence/collect_real_machine_preflight.ps1"
+        "tools/release/audit_github.py",
+        "tools/release/test_audit_github.py",
+        "tools/release/hosted_evidence.py",
+        "tools/release/test_hosted_evidence.py",
+        "specs/validation/runs/hosted-preview-alpha13-20261224.json"
       ],
-      "blocking_reason": "alpha.12 含三个架构目标的未签名原生包、依赖清单、门户与源码绑定，以及受控发布 provenance 流程。GitHub 构建和应用签名尚未实际验收。",
+      "blocking_reason": "alpha.13 provenance, all six exact hosted application archives, their target machines, and matched 258-case loopback/private three-host service runs are bound in a scoped report. Platform signing, independent rebuild byte equality, public network, independent-operator security and upgrade/recovery acceptance remain open.",
       "acceptance_scenarios": [
         "AC-REPRO-BUILD",
         "AC-SIGNATURE-VERIFY",
         "AC-UPGRADE-RECOVERY",
         "AC-PORTAL-OFFLINE"
       ],
-      "next_action": "完成预发布后，从 GitHub 独立下载构建，验证 provenance、源码目标和每个包的实际 SHA-256，再按对应架构和三机路径复跑。"
+      "next_action": "Add platform signatures and signed installer metadata, prove reproducible rebuild equality, and complete public-network, independent-operator, upgrade and cold-recovery drills before production claims."
     }
   ],
   "acceptance_scenarios": [

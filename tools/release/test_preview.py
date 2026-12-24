@@ -12,7 +12,7 @@ from unittest import mock
 from zipfile import ZipFile
 
 from catalog import audit, compare_pair
-from check_preview import BASIC, SUITE_PAGES, TRIAL_PROFILES, check, safe_name, validate_web
+from check_preview import BASIC, SUITE_PAGES, TRIAL_PROFILES, check, digest_reader, safe_name, validate_web
 from preview_ci import parse_tag, VERSION
 from verify_target import inventory_roundtrip, launch_error
 from preview import build_paths, check_build_paths, pack, prepare_variant, remap_flags, variants
@@ -41,6 +41,31 @@ class PackageTests(unittest.TestCase):
         else:
             with ZipFile(self.zip_path) as f:
                 f.extractall(self.bundle)
+
+    def powershell_inventory(self, shell, folder):
+        # Read logical source bytes before handing the verifier to either PowerShell engine.
+        script = self.root / "verify-pilot.bin"
+        script.write_bytes(Path(__file__).with_name("verify_pilot_release.ps1").read_bytes())
+        quote = lambda value: "'" + str(value).replace("'", "''") + "'"
+        command = ("& ([scriptblock]::Create([IO.File]::ReadAllText(" + quote(script)
+                   + "))) -ReleaseDirectory " + quote(folder))
+        return subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", command],
+                              capture_output=True, timeout=30)
+
+    def test_file_verification_streams_and_counts_bytes(self):
+        class Input:
+            def __init__(self):
+                self.blocks = iter([b"a" * 128, b"b" * 65536, b"c" * 3, b""])
+
+            def read(self, size):
+                if not 0 < size <= 256 * 1024:
+                    raise AssertionError("unbounded read")
+                return next(self.blocks)
+
+        data = b"a"*128 + b"b"*65536 + b"c"*3
+        self.assertEqual(digest_reader(Input(), len(data)), (len(data), hashlib.sha256(data).hexdigest()))
+        with self.assertRaisesRegex(ValueError, "exceeds verification limit"):
+            digest_reader(Input(), len(data) - 1)
 
     def test_preview_requires_an_annotated_tag_matching_branch_head_and_one_portal_commit(self):
         core, portal = "a"*40, "b"*40
@@ -244,9 +269,7 @@ class PackageTests(unittest.TestCase):
         for shell in ("pwsh", "powershell"):
             if not shutil.which(shell):
                 continue
-            args = [shell, "-NoProfile", "-File", str(Path(__file__).with_name("verify_pilot_release.ps1")),
-                    "-ReleaseDirectory", str(self.root / "verify-web")]
-            result = subprocess.run(args, capture_output=True, timeout=30)
+            result = self.powershell_inventory(shell, self.root / "verify-web")
             self.assertEqual(result.returncode, 0, result.stderr)
             missing = self.root / ("missing-" + shell)
             missing.mkdir()
@@ -261,7 +284,7 @@ class PackageTests(unittest.TestCase):
                 zipped.extractall(missing)
             with self.assertRaisesRegex(ValueError, "missing suite programs"):
                 check(missing)
-            result = subprocess.run([*args[:-1], str(missing)], capture_output=True, timeout=30)
+            result = self.powershell_inventory(shell, missing)
             self.assertNotEqual(result.returncode, 0, result.stdout)
         (self.root / "verify-web/Suite.cmd").unlink()
         with self.assertRaisesRegex(ValueError, "file set mismatch"):
@@ -269,12 +292,10 @@ class PackageTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell Core not installed")
     def test_powershell_inventory_and_failure_exit(self):
-        script = Path(__file__).with_name("verify_pilot_release.ps1")
-        args = ["pwsh", "-NoProfile", "-File", str(script), "-ReleaseDirectory", str(self.bundle)]
-        accepted = subprocess.run(args, capture_output=True, timeout=30)
+        accepted = self.powershell_inventory("pwsh", self.bundle)
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
         (self.bundle / "bin/untracked.exe").write_bytes(b"unexpected")
-        rejected = subprocess.run(args, capture_output=True, timeout=30)
+        rejected = self.powershell_inventory("pwsh", self.bundle)
         self.assertNotEqual(rejected.returncode, 0)
 
 

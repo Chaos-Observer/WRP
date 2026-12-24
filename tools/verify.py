@@ -44,7 +44,9 @@ def plan(quick, node):
             raise ValueError(f"missing paired check {peer} or {driver}")
     for script in ("verify_module_map.py", "test_module_map.py", "verify_release_design.py",
                    "models/test_simulate_region_capacity.py", "test_prebuilt_replicas.py", "test_replica_diagnostics.py",
-                   "evidence/test_trial.py", "evidence/test_replication_run.py", "release/test_preview.py"):
+                   "evidence/test_trial.py", "evidence/test_replication_run.py", "evidence/test_preview.py",
+                   "release/test_preview.py",
+                   "release/test_audit_github.py", "release/test_hosted_evidence.py"):
         add(ROOT / "tools" / script)
     add(ROOT / "tools/verify_asset_contract.py", "--check-only")
     add(SUITE / "peer_recovery.py")

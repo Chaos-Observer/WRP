@@ -16,13 +16,14 @@
 | [wrp-core](../../../crates/wrp-core/Cargo.toml) | 无 |
 | [wrp-store](../../../crates/wrp-store/Cargo.toml) | wrp-core |
 | [wrp-social](../../../crates/wrp-social/Cargo.toml) | wrp-core |
+| [wrp-im](../../../crates/wrp-im/Cargo.toml) | wrp-core |
 | [wrp-social-store](../../../crates/wrp-social-store/Cargo.toml) | wrp-core, wrp-social |
 | [wrp-protocol](../../../crates/wrp-protocol/Cargo.toml) | wrp-core |
 | [wrp-world](../../../crates/wrp-world/Cargo.toml) | wrp-core |
 | [wrp-world-store](../../../crates/wrp-world-store/Cargo.toml) | wrp-core, wrp-world |
 | [wrp-transport-quic](../../../crates/wrp-transport-quic/Cargo.toml) | wrp-protocol |
 | [wrp-node](../../../crates/wrp-node/Cargo.toml) | wrp-core, wrp-protocol, wrp-replication, wrp-social, wrp-social-store, wrp-store, wrp-transport-quic, wrp-world, wrp-world-store |
-| [wrp-replication](../../../crates/wrp-replication/Cargo.toml) | wrp-core, wrp-protocol, wrp-social, wrp-transport-quic, wrp-world |
+| [wrp-replication](../../../crates/wrp-replication/Cargo.toml) | wrp-core, wrp-im, wrp-protocol, wrp-social, wrp-transport-quic, wrp-world |
 | [wrp-link](../../../experiments/wrp-link/Cargo.toml) | wrp-core, wrp-world |
 
 ## 建议的责任分工
@@ -49,7 +50,7 @@
 | WRP-Things | [WRP-Things](#wrp-things) | 局部验证 | State | C08 C11 I08 I13 | R18 |
 | WRP-Interact | [WRP-Interaction](#wrp-interaction) | 部分三机 | Authorization, State, Event, Things | C03 C08 C11 I03 I04 I08 I13 | R29 |
 | WRP-Society | [WRP-Social](#wrp-social) | 部分三机 | Identity, Authorization, Event | C09 I03 I10 I14 | R21 SOCIAL-001 |
-| WRP-IM | [WRP-IM](#wrp-im) | 部分三机 | Social, Security, Event | C09 C02 I02 I05 I10 I14 | R22 R23 IM-001 |
+| WRP-IM | [WRP-IM](#wrp-im) | 部分三机 | Social, Security, Event, Identity | C09 C02 I02 I05 I10 I14 | R22 R23 IM-001 |
 | WRP-Agent | [WRP-Agent](#wrp-agent) | 局部验证 | Authorization, Event | C03 C10 I03 I12 | R25 R26 AI-001 |
 | WRP-Arbitrament | [WRP-Arbitration](#wrp-arbitration) | 仅设计 | Domain, Authorization, Event | C03 C04 C16 I03 I04 I09 | 协作验收 |
 | WRP-World | [WRP-World](#wrp-world) | 部分三机 | State, Interaction, Content | C11 I11 I13 I15 | R28 R30 R31 WORLD-001 WORLD-002 |
@@ -61,7 +62,7 @@
 
 ## 发布依赖与验证范围
 
-按[发布清单](../../../specs/release/v1-design-plan.json)第 9 版的依赖去重计算。统一账户影响 14 项后续工作，严格写入影响 14 项。两者共有 10 项，合计影响 18 个不同事项。数量不含自身，也不代表必须串行开发或已通过验收。
+按[发布清单](../../../specs/release/v1-design-plan.json)第 10 版的依赖去重计算。统一账户影响 14 项后续工作，严格写入影响 14 项。两者共有 10 项，合计影响 18 个不同事项。数量不含自身，也不代表必须串行开发或已通过验收。
 
 每行列出直接前置项与所有直接、间接下游。试验状态沿用原清单。verified_scoped 表示已在限定范围内验证，candidate 表示仍待验证，blocked_external 表示缺少外部条件。REL-001 只跟踪发行工件，不包含所有产品验收。
 
@@ -81,7 +82,7 @@
 | ASSET-002 | [Vault](#wrp-vault) | candidate | ASSET-001, AUTH-001 | 0 | 无 |
 | TRANSFER-001 | [Asset](#wrp-asset) | verified_scoped | ASSET-001, WRITE-001 | 0 | 无 |
 | SOCIAL-001 | [Social](#wrp-social) | verified_scoped | AUTH-001, WIRE-001 | 1 | IM-001 |
-| IM-001 | [IM](#wrp-im) | candidate | AUTH-001, SOCIAL-001 | 0 | 无 |
+| IM-001 | [IM](#wrp-im) | verified_scoped | AUTH-001, SOCIAL-001 | 0 | 无 |
 | AI-001 | [Agent](#wrp-agent) | verified_scoped | AUTH-002, WRITE-001, ASSET-001 | 0 | 无 |
 | CONTENT-001 | [Content](#wrp-content) | verified_scoped | WIRE-001 | 3 | WORLD-001, WORLD-002, WORLD-003 |
 | WORLD-001 | [World](#wrp-world) | verified_scoped | ASSET-001, WRITE-001, CONTENT-001 | 2 | WORLD-002, WORLD-003 |
@@ -91,7 +92,7 @@
 | OPS-001 | [Ops](#wrp-ops) | candidate | WRITE-001, STORE-001 | 1 | REL-001 |
 | EVOL-001 | [Evolution](#wrp-evolution) | candidate | WIRE-001, STORE-001 | 1 | REL-001 |
 | SEC-001 | [Security](#wrp-security) | candidate | AUTH-001, WRITE-001, NET-001 | 1 | REL-001 |
-| REL-001 | [Ops](#wrp-ops) | candidate | WIRE-001, OPS-001, EVOL-001, SEC-001 | 0 | 无 |
+| REL-001 | [Ops](#wrp-ops) | verified_scoped | WIRE-001, OPS-001, EVOL-001, SEC-001 | 0 | 无 |
 
 ## 基础
 
@@ -323,11 +324,11 @@
 
 私信、群组密钥、离线投递和设备游标。投递、到达与已读分开。
 
-**当前边界**　三机验证的是合成信封、去重和邮箱权限。生产级端到端加密未实现。
+**当前边界**　三机社交服务使用合成信封。独立实验版本已在本机验证 MLS 双向互通、三副本密文投递和按设备撤权。
 
-**下一项验收**　采用成熟 MLS 实现做跨客户端互操作，离线移除设备不得获新密钥，补投不重复。
+**下一项验收**　在独立设备上验证密钥持久化、离线补投、撤销与恢复，再做跨运营者测试和安全评审。
 
-[`crates/wrp-social/src/lib.rs`](../../../crates/wrp-social/src/lib.rs) · [`crates/wrp-node/src/services/social_service.rs`](../../../crates/wrp-node/src/services/social_service.rs) · [`crates/wrp-social-store/src/lib.rs`](../../../crates/wrp-social-store/src/lib.rs)
+[`crates/wrp-social/src/lib.rs`](../../../crates/wrp-social/src/lib.rs) · [`crates/wrp-node/src/services/social_service.rs`](../../../crates/wrp-node/src/services/social_service.rs) · [`crates/wrp-social-store/src/lib.rs`](../../../crates/wrp-social-store/src/lib.rs) · [`crates/wrp-im/src/lib.rs`](../../../crates/wrp-im/src/lib.rs) · [`crates/wrp-replication/src/im/mod.rs`](../../../crates/wrp-replication/src/im/mod.rs) · [`specs/im/README.md`](../../../specs/im/README.md) · [`conformance/rust/im-interop/tests/openmls.rs`](../../../conformance/rust/im-interop/tests/openmls.rs)
 
 对应三机记录　[`social/one-direct-message`](../../../specs/validation/runs/replica-comparison-20261222.json) · [`social/minority-mailbox-unavailable`](../../../specs/validation/runs/replica-comparison-20261222.json)
 
@@ -395,11 +396,11 @@
 
 健康、资源、隐私诊断、演练与供应链记录。观测不授予节点管理权。
 
-**当前边界**　两份对照分别记录六组和账户资产组的输入、程序、切主和清理。三机只读诊断只披露路径编号、适配器、地址族和结果，不能据此推断每笔写入的路径。缺长稳、介质损坏和多运营者证据。
+**当前边界**　alpha.13 的六个精确原生包已在对应 Windows x64、Linux x64 和 Linux ARM64 机器验证。匹配的三机七服务同时运行七组固定成员副本，共 21 个投票者与 258 项有序检查。摘要绑定已审核资产和源码。结论仍是单控制者、授权私网试验，不能推断公网可达、独立运营者安全、吞吐、电源故障恢复或 24 小时稳定性。
 
 **下一项验收**　区分监听就绪、能取得多数派、能安全写入。低磁盘时停写并恢复，发行物可复核。
 
-[`experiments/wrp-link/src/diagnostics.rs`](../../../experiments/wrp-link/src/diagnostics.rs) · [`tools/verify_rust_replica_multihost.py`](../../../tools/verify_rust_replica_multihost.py) · [`tools/evidence/replica.py`](../../../tools/evidence/replica.py) · [`tools/multihost/cluster.py`](../../../tools/multihost/cluster.py) · [`crates/wrp-node/src/clients/account_assets/diagnostics.rs`](../../../crates/wrp-node/src/clients/account_assets/diagnostics.rs) · [`tools/multihost/clients.py`](../../../tools/multihost/clients.py)
+[`experiments/wrp-link/src/diagnostics.rs`](../../../experiments/wrp-link/src/diagnostics.rs) · [`tools/verify_rust_replica_multihost.py`](../../../tools/verify_rust_replica_multihost.py) · [`tools/evidence/replica.py`](../../../tools/evidence/replica.py) · [`tools/multihost/cluster.py`](../../../tools/multihost/cluster.py) · [`crates/wrp-node/src/clients/account_assets/diagnostics.rs`](../../../crates/wrp-node/src/clients/account_assets/diagnostics.rs) · [`tools/multihost/clients.py`](../../../tools/multihost/clients.py) · [`tools/release/hosted_evidence.py`](../../../tools/release/hosted_evidence.py) · [`tools/release/test_hosted_evidence.py`](../../../tools/release/test_hosted_evidence.py)
 
 对应三机记录　[`account-assets/device-7-pinned-quorum-route`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json) · [`account-assets/device-8-pinned-quorum-route`](../../../specs/validation/runs/account-assets-comparison-20261222-v4.json)
 

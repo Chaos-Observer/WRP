@@ -1,0 +1,16 @@
+[workspace]
+
+[package]
+name = "wrp-im-interop"
+version = "0.1.0"
+license = "Apache-2.0"
+edition = "2021"
+rust-version = "1.94"
+publish = false
+
+[dev-dependencies]
+wrp-im = { path = "../../../crates/wrp-im" }
+wrp-core = { path = "../../../crates/wrp-core" }
+openmls = "=0.10.0"
+openmls_basic_credential = "=0.7.0"
+openmls_rust_crypto = "=0.7.0"

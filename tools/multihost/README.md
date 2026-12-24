@@ -58,6 +58,18 @@ python -B tools/verify_rust_replica_multihost.py --local-processes --primary-ser
 
 [inputs.py](inputs.py) 管理合成证书和源码清单，[hosts.py](hosts.py) 管理进程和上传，[cluster.py](cluster.py) 建立复制组、登记策略和路由。[Trial](__init__.py) 向场景提供受控的操作。使用 `python -B tools/test_prebuilt_replicas.py` 单独复核拓扑隔离、输入变更、上传和清理路径。
 
+## 核验同一组发布程序的切换结果
+
+七组顺序执行时每个账户客户端都在控制机上，共 254 项。七组并行时账户资产的两个客户端增加了私网路径检查，共 258 项。不能合并这两个计数。手动切换使用 `--account-relay --relay-cutover`，自动切换再加 `--automatic-cutover`。物理切换两种模式都需要 `--distributed-account-clients`。
+
+用[发布验证工具](../evidence/preview.py)同时比对单机和三机原始记录。程序逐个核验本地和远程二进制、Git 源文件、254 项有序场景、44 项自动切换场景、换主后能读取多数派的路径和清理结果。每条参数都指向对应轮次的 `verification.json`。另用 [distributed.py](../evidence/distributed.py) 验证并行运行、手动切换和私网发现。
+
+```sh
+python tools/evidence/preview.py --root DIR --revision FULL_COMMIT --local LOCAL_SEVEN --physical THREE_SEVEN --local-auto LOCAL_AUTO --physical-auto THREE_AUTO --output artifacts/preview-recovery.json
+```
+
+自动切换测试保持预配置的两条中继和两个候选副本地址，直到选举完成。测试逐次发起新请求，模拟首笔转账已写入客户端日志而调用方丢失结果。两条中继都退出且旧主不可达时，客户端不得确认。副本完整重启会重新登记临时端口。测试没有覆盖任意网络的自动发现或公网穿透。
+
 ## 复核两类对照摘要
 
 在两种拓扑使用同一组输入、Windows 原生程序和场景。运行结束后，下面的工具按 Git 提交核对每份输入的字节和换行方式，比较两轮场景名称、顺序与完整性。新摘要先写入本地 `artifacts`，人工复核公开字段后才归档。

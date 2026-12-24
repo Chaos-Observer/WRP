@@ -14,6 +14,7 @@ pub mod alpine;
 mod alpine_tests;
 pub mod application;
 pub mod assets;
+pub mod im;
 pub mod instances;
 pub mod pelagos;
 pub mod quic;

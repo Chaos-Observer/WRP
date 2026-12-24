@@ -1,7 +1,7 @@
 {
   "schema": "wrp-module-map/1",
   "baseline": "1.2-candidate",
-  "release_revision": 9,
+  "release_revision": 10,
   "components": [
     {
       "id": "Protocol",
@@ -774,7 +774,8 @@
       "requires": [
         "Social",
         "Security",
-        "Event"
+        "Event",
+        "Identity"
       ],
       "components": [
         "C09",
@@ -796,12 +797,16 @@
       "code": [
         "crates/wrp-social/src/lib.rs",
         "crates/wrp-node/src/services/social_service.rs",
-        "crates/wrp-social-store/src/lib.rs"
+        "crates/wrp-social-store/src/lib.rs",
+        "crates/wrp-im/src/lib.rs",
+        "crates/wrp-replication/src/im/mod.rs",
+        "specs/im/README.md",
+        "conformance/rust/im-interop/tests/openmls.rs"
       ],
       "status": "physical",
       "contract": "私信、群组密钥、离线投递和设备游标。投递、到达与已读分开。",
-      "current": "三机验证的是合成信封、去重和邮箱权限。生产级端到端加密未实现。",
-      "gate": "采用成熟 MLS 实现做跨客户端互操作，离线移除设备不得获新密钥，补投不重复。",
+      "current": "三机社交服务使用合成信封。独立实验版本已在本机验证 MLS 双向互通、三副本密文投递和按设备撤权。",
+      "gate": "在独立设备上验证密钥持久化、离线补投、撤销与恢复，再做跨运营者测试和安全评审。",
       "physical": [
         "social/one-direct-message",
         "social/minority-mailbox-unavailable"
@@ -1062,11 +1067,13 @@
         "tools/evidence/replica.py",
         "tools/multihost/cluster.py",
         "crates/wrp-node/src/clients/account_assets/diagnostics.rs",
-        "tools/multihost/clients.py"
+        "tools/multihost/clients.py",
+        "tools/release/hosted_evidence.py",
+        "tools/release/test_hosted_evidence.py"
       ],
       "status": "physical",
       "contract": "健康、资源、隐私诊断、演练与供应链记录。观测不授予节点管理权。",
-      "current": "两份对照分别记录六组和账户资产组的输入、程序、切主和清理。三机只读诊断只披露路径编号、适配器、地址族和结果，不能据此推断每笔写入的路径。缺长稳、介质损坏和多运营者证据。",
+      "current": "alpha.13 的六个精确原生包已在对应 Windows x64、Linux x64 和 Linux ARM64 机器验证。匹配的三机七服务同时运行七组固定成员副本，共 21 个投票者与 258 项有序检查。摘要绑定已审核资产和源码。结论仍是单控制者、授权私网试验，不能推断公网可达、独立运营者安全、吞吐、电源故障恢复或 24 小时稳定性。",
       "gate": "区分监听就绪、能取得多数派、能安全写入。低磁盘时停写并恢复，发行物可复核。",
       "physical": [
         "account-assets/device-7-pinned-quorum-route",

@@ -36,6 +36,22 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def digest_reader(reader, maximum):
+    """Bound memory and count the bytes actually observed, even on a short read."""
+    value = hashlib.sha256()
+    size = 0
+    while block := reader.read(256 * 1024):
+        size += len(block)
+        require(size <= maximum, "file exceeds verification limit")
+        value.update(block)
+    return size, value.hexdigest()
+
+
+def file_digest(path, maximum=128 * 1024**2):
+    with path.open("rb") as reader:
+        return digest_reader(reader, maximum)
+
+
 def decode(data):
     def unique(pairs):
         result = dict(pairs)
@@ -95,9 +111,8 @@ def validate_web(paths, revision):
         require(name in paths and name not in names and safe_name(name) and (
             name in WEB_FILES or re.fullmatch(r"static/[\w.-]+-[\w-]{8,}\.(?:js|css)", name)
             or re.fullmatch(r"(?:[a-z0-9-]+/){1,2}index\.html", name)), "unexpected web file")
-        data = paths[name].read_bytes()
-        require(len(data) <= 2 * 1024**2 and len(data) == item["bytes"]
-                and sha(data) == item["sha256"], "web digest mismatch")
+        size, checksum = file_digest(paths[name], 2 * 1024**2)
+        require(size == item["bytes"] and checksum == item["sha256"], "web digest mismatch")
         names.add(name)
     require({"index.html", "404.html", "world/helios/index.html", "THIRD-PARTY-NOTICES.txt",
              "sbom.cdx.json"} <= names and set(paths) == names | {"release-manifest.json"},
@@ -141,11 +156,10 @@ def check(root, smoke=False):
     inventory = []
     entries = []
     for name in sorted(expected - {"SHA256SUMS.txt"}):
-        data = paths[name].read_bytes()
-        checksum = sha(data)
+        size, checksum = file_digest(paths[name])
         entries.append(checksum + "  " + name)
         if name != "preview.json":
-            inventory.append({"path": name, "bytes": len(data), "sha256": checksum})
+            inventory.append({"path": name, "bytes": size, "sha256": checksum})
     require(entries == lines and manifest["files"] == inventory, "content mismatch")
     report = {"schema": "wrp-preview-check/1", "integrity": True, "signed": False,
               "revision": manifest["revision"], "target": manifest["target"],

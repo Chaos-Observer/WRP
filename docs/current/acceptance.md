@@ -9,6 +9,7 @@
 | [本机七服务复验](../../specs/validation/runs/replication-local-seven-20261223.json) | 七组独立副本在一台 Windows 主机运行，覆盖世界、社交、Alpine、资产、账户、工坊与账户资产。254 项检查通过，摘要包含输入指纹与场景契约哈希 | 多个独立故障域、广域网和独立运营者 |
 | [三机资产复验](../../specs/validation/runs/replication-physical-asset-20261223.json) | Windows、Linux ARM64、Linux x86_64 三个投票者通过私有 IPv4 QUIC 和双向 TLS 运行资产组。32 项检查通过，包含并发转账、供应守恒、主节点切换、少数派隔离、完整重启和未确认操作的只读恢复 | 公网 IPv6、全球零配置互联、恶意节点、断电与介质损坏恢复 |
 | [三机七服务复验](../../specs/validation/runs/replication-physical-seven-20261223.json) | 同一轮受控试验在三台主机上依次运行世界、社交、Alpine、资产、账户、工坊和账户资产七组独立固定成员副本。254 项检查通过，包含并发写入、原键恢复、权限撤销、少数派拒绝、全组重启、账户资产客户端放置和清理 | 公网 IPv6、全球零配置互联、多个独立运营者、恶意节点、断电与介质损坏恢复 |
+| [alpha.13 精确发布包联测](../../specs/validation/runs/hosted-preview-alpha13-20261224.json) | GitHub 审计绑定的六个原生压缩包在对应 Windows x64、Linux x64 与 Linux ARM64 机器运行。六包通过库存与启动检查，各自通过 IPv4、IPv6 回环。三种合并包验证浏览器与五服务套件。21 个固定投票者在同一观察窗口提供七组多数派读。单机与私有三机联合对照各 258 项检查通过 | 公网 IPv6、独立运营者、真实账户或用户、多区域广域网、恶意节点、断电恢复、吞吐及长稳。平台代码仍未签名 |
 | [三机七服务失败摘要](../../specs/validation/runs/replication-failed-seven-20261223.json) | 记录七服务三机运行在资产场景第 94 项检查处失败，保留最后通过的顺序和脱敏故障分类 | 不能把部分成功提升为七服务整体通过 |
 | [早先七服务失败摘要](../../specs/validation/runs/replication-failed-asset-recovery-20261223.json) | 记录资产恢复路径第 109 项检查后的失败，保留失败边界供回归比较 | 该失败尚未作为运行时根因的证明 |
 | [WRP-Platform 联合验证](https://github.com/Chaos-Observer/WRP-Platform/blob/main/docs/verification.md) | 浏览器、静态门户和 Rust 独立客户端的受控协作，门户关闭后可继续使用独立客户端 | 公网 DNS、正式发布签名、生产端到端加密消息 |

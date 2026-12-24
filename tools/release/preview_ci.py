@@ -7,7 +7,7 @@ import re
 from zipfile import ZipFile
 
 from catalog import audit, catalog
-from check_preview import TARGETS, decode, require, sha, valid_revision
+from check_preview import TARGETS, decode, file_digest, require, valid_revision
 from preview import VERSION, git, host_target
 from verify_target import exercise
 
@@ -44,7 +44,7 @@ def sources():
 
 
 def unpack(archive, directory):
-    digest = sha(archive.read_bytes())
+    _, digest = file_digest(archive, 768 * 1024**2)
     require(archive.with_suffix(".zip.sha256").read_text("ascii").split() == [digest, archive.name],
             "archive digest mismatch")
     info, _ = audit(archive)
@@ -80,7 +80,7 @@ def smoke(folder, dest):
         data = decode((folder / (variant + ".check.json")).read_bytes())
         require(data["integrity"] is True and data["smoke"] is True and data["trial"]["passed"] is True
                 and data["trial"]["cleaned"] is True and data["target"] == target
-                and data["archive_sha256"] == sha((folder / (variant + ".zip")).read_bytes()),
+                and data["archive_sha256"] == file_digest(folder / (variant + ".zip"), 768 * 1024**2)[1],
                 "missing native smoke result")
     print("PASS", target, report["check"]["programs"], "programs, IPv4 + IPv6 loopback, play, suite, cleanup")
 

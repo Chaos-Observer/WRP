@@ -15,7 +15,7 @@ import subprocess
 import tempfile
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
-from check_preview import TARGETS, TRIAL_PROFILES, check, require, scan, sha, valid_revision, validate_web
+from check_preview import TARGETS, TRIAL_PROFILES, check, file_digest, require, scan, sha, valid_revision, validate_web
 from native_inventory import inventory, programs
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -171,7 +171,7 @@ def prepare_variant(temp, destinations, created, files, config, website):
     result = check(unpacked, smoke=(host_target() == config["target"]))
     require(all((unpacked / name).read_bytes() == data for name, data in files.items()),
             "extracted bytes differ from build inputs")
-    result["archive_sha256"] = sha(archive.read_bytes())
+    result["archive_sha256"] = file_digest(archive, 768 * 1024**2)[1]
     return destinations, archive, result
 
 
@@ -179,7 +179,7 @@ def publish(destinations, archive, result):
     digest = result["archive_sha256"]
     with destinations[0].open("xb") as dest, archive.open("rb") as src:
         shutil.copyfileobj(src, dest)
-    require(sha(destinations[0].read_bytes()) == digest, "published archive mismatch")
+    require(file_digest(destinations[0], 768 * 1024**2)[1] == digest, "published archive mismatch")
     with destinations[1].open("xb") as dest:
         dest.write((digest + "  " + archive.name + "\n").encode("ascii"))
     with destinations[2].open("xb") as dest:
@@ -234,7 +234,7 @@ def build(args):
         config = {
             "schema": "wrp-preview/1", "version": args.version, "channel": "controlled-preview",
             "signed": False, "target": target, "revision": revision, "cargo_lock_sha256": lock,
-            "source_tar_sha256": sha(source.read_bytes()), "web": web_info, "programs": names,
+            "source_tar_sha256": file_digest(source, 768 * 1024**2)[1], "web": web_info, "programs": names,
             "toolchain": TOOLCHAIN, "profile": "release", "public_reachability_tested": False,
         }
         verified = [

@@ -37,6 +37,8 @@ The trial check races two writers at one revision, interrupts the leader, fences
 
 The current design is indexed in [`docs/README.md`](docs/README.md). Start with the [first distributed design](docs/current/first-distributed-design.md), then read the [protocol boundary](docs/current/architecture/protocol.md), [distributed write semantics](docs/current/runtime/distributed-write-semantics-v1.md), and [release criteria](docs/current/release-design/README.md).
 
+The [experimental encrypted mailbox](specs/im/README.md) has a separate interoperation test against OpenMLS. The social service in the alpha preview still accepts synthetic messages only. Do not send private correspondence.
+
 ## Verify a checkout
 
 Use Rust 1.89.0, Python 3.10+ and Node.js 24. Run Python tools in a virtual environment. The optional web project additionally uses pnpm 11.

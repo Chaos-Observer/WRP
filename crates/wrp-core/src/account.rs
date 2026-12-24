@@ -205,6 +205,20 @@ impl AccountState {
         self.devices.get(&device)
     }
 
+    /// Return the operation that installed the currently active device.
+    /// Revoking and adding the same key again creates a distinct enrollment.
+    /// Call `authorize_device` separately for capability, time and key checks.
+    pub fn active_enrollment(&self, device: DeviceId) -> Option<OperationId> {
+        let current = self.device(device)?;
+        if current.status != DeviceStatus::Active || current.enrolled_epoch != self.control_epoch {
+            return None;
+        }
+        self.history.iter().rev().find_map(|(_, intent, _)| {
+            matches!(intent.command, AccountCommand::AddDevice { device: id, .. } if id == device)
+                .then_some(intent.operation)
+        })
+    }
+
     /// The caller supplies committed time and verifies the request signature
     /// against `key`. This check only establishes current device authorization.
     pub fn authorize_device(

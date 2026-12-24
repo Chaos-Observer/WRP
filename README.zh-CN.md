@@ -10,6 +10,8 @@ WRP 是面向持续运行世界的开放协议与 Rust 参考运行时。一个�
 
 ## 体验三副本世界
 
+alpha.13 的 Windows x64、Linux x64 与 Linux ARM64 合并包和原生包均已在对应机器通过双栈回环验证。七服务、21 个投票者的私有 IPv4 联测通过 258 项有序场景。详见[精确发布包验证记录](specs/validation/runs/hosted-preview-alpha13-20261224.json)。
+
 拿到未签名试用包时，先通过可信渠道核对 ZIP 摘要，再解压到新目录。Windows 用户可双击 `Check.cmd` 运行故障恢复试验。组合包中，`Play.cmd` 只启动海岸世界，`Suite.cmd` 同时启动海岸、雪山、环礁账户、账户资产和社交五个服务。用两个标签打开终端显示的本机地址，每人选择不同的探索者。按回车关闭本轮试验。Linux 的对应命令和注意事项见[试用指南](tools/release/preview-readme.md)。
 
 从源码运行只需要 Rust 1.89.0 及平台构建工具。以下命令创建三个独立副本，并通过原生客户端检验并发竞争、主节点切换、少数派隔离、全组重启和原操作恢复。
@@ -34,6 +36,8 @@ cargo +1.89.0 build --workspace --bins --locked
 - [`experiments/`](experiments/) 是隔离的 Link 与 replay 实验，不是生产运行时。
 
 从 [`docs/README.md`](docs/README.md) 开始。首读[分布式设计基线](docs/current/first-distributed-design.md)、[协议边界](docs/current/architecture/protocol.md)、[分布式写入语义](docs/current/runtime/distributed-write-semantics-v1.md)和[发布条件](docs/current/release-design/README.md)。
+
+[实验性加密消息](specs/im/README.md)单独验证与 OpenMLS 的互通。Alpha 预览包内的社交服务仍使用合成信封，请勿输入真实私信。
 
 ## 快速验证
 

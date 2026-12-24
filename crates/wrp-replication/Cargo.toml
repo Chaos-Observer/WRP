@@ -20,6 +20,7 @@ getrandom = "0.2"
 wrp-protocol = { path = "../wrp-protocol" }
 wrp-transport-quic = { path = "../wrp-transport-quic" }
 wrp-core = { path = "../wrp-core" }
+wrp-im = { path = "../wrp-im" }
 wrp-social = { path = "../wrp-social" }
 wrp-world = { path = "../wrp-world" }
 

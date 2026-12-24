@@ -27,6 +27,17 @@ jobs:
         run: cargo +1.89.0 clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo +1.89.0 test --workspace --locked
+  im-interop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: stable
+      - name: Exchange synthetic messages with OpenMLS
+        run: cargo +stable test --locked --manifest-path conformance/rust/im-interop/Cargo.toml
   protocol:
     runs-on: ubuntu-latest
     steps:
