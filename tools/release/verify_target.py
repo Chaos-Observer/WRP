@@ -7,6 +7,7 @@ import re
 import subprocess
 import tempfile
 from threading import Timer
+from urllib.error import HTTPError
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
 
 from check_preview import check, decode, require, TRIAL_PROFILES
@@ -18,7 +19,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def inventory_session(opener, origin, session, player):
-    """Check a fresh account inventory without writing or persisting its bearer."""
+    """Bind the fresh account's request function, keeping its bearer in memory only."""
     def read(path, body=None):
         headers = {"Origin": origin, "Authorization": "Bearer " + session["capability"]}
         if body is not None:
@@ -35,12 +36,77 @@ def inventory_session(opener, origin, session, player):
             and view["grant"] == {"device": [player] * 32, "epoch": 0, "enrollment": [player] * 16}
             and view["read"] is True and view["spend"] is True and view["issue"] is (player == 1),
             "inventory device or role mismatch")
-    page = read("/request", json.dumps({
-        "profile": view["host_profile"], "enrollment_policy": view["enrollment_policy"],
-        "command": {"Inventory": {"limit": 1, "cursor": None}},
-    }).encode("utf8"))
-    require(page == {"Inventory": {"account": [player] * 32, "revision": "0", "items": [], "next": None}},
-            "unexpected initial account holdings")
+
+    def request(command):
+        return read("/request", json.dumps({
+            "profile": view["host_profile"], "enrollment_policy": view["enrollment_policy"],
+            "command": command,
+        }).encode("utf8"))
+
+    require(view["read_policy"] == "quorum-read-index", "unexpected inventory read policy")
+    return view, request
+
+
+def inventory_roundtrip(devices):
+    """Use only this fresh suite's volatile identities. Never export requests or capabilities."""
+    require(len(devices) == 2, "expected two asset devices")
+    (first, send), (second, receive) = devices
+    require(first["world"] == second["world"] and first["enrollment_policy"] == second["enrollment_policy"]
+            and first["actor"] != second["actor"], "asset device domain mismatch")
+    item = "trial-alloy"
+
+    def holdings(revision, amounts):
+        for (view, request), (available, reserved) in zip(devices, amounts, strict=True):
+            rows = [{"item": item, "available": str(available), "reserved": str(reserved)}]
+            expected = {"account": view["actor"], "revision": str(revision),
+                        "items": rows if available + reserved else [], "next": None}
+            require(request({"Inventory": {"limit": 1, "cursor": None}}) == {"Inventory": expected},
+                    "unexpected account inventory or revision")
+
+    def original(view, revision, action):
+        return {"world": view["world"], "account": view["actor"], "grant": view["grant"],
+                "operation": [revision + 17] * 16, "expected_revision": str(revision), "action": action}
+
+    def confirm(request, intent, outcome, lookup=False):
+        reply = request({"Lookup" if lookup else "Submit": intent})
+        decision = {"operation": intent["operation"], "revision": str(int(intent["expected_revision"]) + 1),
+                    "outcome": outcome, "replayed": lookup}
+        require(reply == {"Confirmed": {"original": intent, "decision": decision}},
+                "asset decision differs from the exact original")
+
+    holdings(0, [(0, 0), (0, 0)])
+    issue = {"Issue": {"item": item, "to": first["actor"], "quantity": "10"}}
+    try:
+        receive({"Submit": original(second, 0, issue)})
+    except HTTPError as error:
+        error.close()
+        require(error.code == 403, "expected device issue refusal")
+    else:
+        raise ValueError("asset portal allowed issue without grant")
+    confirm(send, original(first, 0, issue), "Issued")
+    transfer = original(first, 1, {"Transfer": {"item": item, "to": second["actor"], "quantity": "4"}})
+    confirm(send, transfer, "Transferred")
+    confirm(send, transfer, "Transferred", lookup=True)
+    holdings(2, [(6, 0), (4, 0)])
+    one = {"item": item, "quantity": "1"}
+    confirm(receive, original(second, 2, {"Reserve": one}), "Reserved")
+    holdings(3, [(6, 0), (3, 1)])
+    confirm(receive, original(second, 3, {"Release": one}), "Released")
+    holdings(4, [(6, 0), (4, 0)])
+
+
+def launch_error(raw):
+    # Only share known error codes. A failed process can also write file paths
+    # or other private configuration to stderr.
+    known = {b"replica_port_in_use", b"replica_port_unavailable", b"replica_stack_exhausted",
+             b"replica_panic", b"replica_memory_exhausted", b"replica_initialization_failed",
+             b"replica_closed_before_ready", b"incomplete_startup_reply", b"quorum_read_timeout",
+             b"unsupported_suite_website", b"web_source_revision_mismatch", b"web_inventory_mismatch",
+             b"device_enrollment_failed", b"unexpected_replica"}
+    match = re.search(rb"(?m)^Trial stopped \(([a-z_]{1,48})\)\.", raw[:8192])
+    if match and match[1] in known:
+        return "launcher did not become ready (" + match[1].decode("ascii") + ")"
+    return "launcher did not become ready"
 
 
 def launch(root, binary, suite):
@@ -52,14 +118,17 @@ def launch(root, binary, suite):
     with tempfile.TemporaryDirectory(prefix="wrp-trial-check-") as tmp:
         env = dict(os.environ, TEMP=tmp, TMP=tmp, TMPDIR=tmp)
         with subprocess.Popen([binary, mode], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, env=env) as child:
+                              stderr=subprocess.PIPE, env=env) as child:
             deadline = Timer(180, child.kill)
             deadline.daemon = True
             deadline.start()
             try:
                 url = child.stdout.readline(200).decode("ascii").strip()
                 match = re.fullmatch(r"(http://127\.0\.0\.1:[1-9][0-9]{0,4})" + suffix, url)
-                require(match, "launcher did not become ready")
+                if not match:
+                    if not url:
+                        raise ValueError(launch_error(child.stderr.read(8192)))
+                    raise ValueError("unexpected launcher URL")
                 origin = match[1]
                 routes = ["/world/helios", "/account", "/world/pelagos", "/world/alpine", "/assets", "/inbox"]
                 for page in routes:
@@ -67,7 +136,7 @@ def launch(root, binary, suite):
                         require(response.geturl() == origin + page and response.status == 200
                                 and response.read(2**21) == (root / "web" / page[1:] / "index.html").read_bytes(),
                                 "different static route")
-                sessions, addresses = set(), set()
+                sessions, addresses, devices = set(), set(), []
                 for service in services:
                     for player in (1, 2):
                         body = f"{service}:{player}" if suite else str(player)
@@ -85,10 +154,12 @@ def launch(root, binary, suite):
                                     and re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}", session["address"]),
                                     "wrong session binding")
                             if service == "assets":
-                                inventory_session(opener, origin, session, player)
+                                devices.append(inventory_session(opener, origin, session, player))
                             sessions.add(session["capability"])
                             addresses.add(session["address"])
                 require(len(addresses) == len(sessions) == 2 * len(services), "session reuse")
+                if suite:
+                    inventory_roundtrip(devices)
             finally:
                 try:
                     child.stdin.close()
@@ -100,7 +171,10 @@ def launch(root, binary, suite):
                 finally:
                     deadline.cancel()
             require(child.returncode == 0 and not list(Path(tmp).iterdir()), "incomplete trial shutdown")
-    return {"services": len(services), "sessions": len(sessions), "routes": len(routes), "cleaned": True}
+    result = {"services": len(services), "sessions": len(sessions), "routes": len(routes), "cleaned": True}
+    if suite:
+        result["asset_conservation"] = True
+    return result
 
 
 def exercise(root):

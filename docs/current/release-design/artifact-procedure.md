@@ -54,7 +54,7 @@ powershell -NoProfile -File tools/release/verify_pilot_release.ps1 -ReleaseDirec
 
 The second command applies to Windows. Both checkers verify the inventory before executing help checks and the synthetic three-voter trial. Any unexpected file, missing program, changed byte or startup failure blocks acceptance. Keep reports outside the extracted directory. To test the exact combined build, set the portal's `WRP_NODE_BIN_DIR` to its `bin/` and `WRP_TRIAL_SITE` to its `web/` before running `pnpm verify:trial` and `pnpm verify:suite`. The latter starts five independent groups, three voters each, on one machine.
 
-The [native target check](../../../tools/release/verify_target.py) performs the same inventory and help checks, then exercises both loopback families and each available launcher. It uses a fresh temporary directory and checks session separation and normal shutdown. On a trusted extracted build, run `python -B tools/release/verify_target.py ../extracted --execute`.
+The [native target check](../../../tools/release/verify_target.py) performs the same inventory and help checks, then exercises both loopback families and each available launcher. It uses a fresh temporary directory and checks session separation and normal shutdown. On each combined target, the two synthetic devices must demonstrate issuer restrictions, one ten-unit issuance, a four-unit transfer, exact read-only recovery, reservation and release. Both inventories must end at the same revision with six and four available units. On a trusted extracted build, run `python -B tools/release/verify_target.py ../extracted --execute`.
 
 ## 4. Publish a controlled prerelease
 

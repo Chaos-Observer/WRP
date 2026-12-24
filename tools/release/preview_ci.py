@@ -75,6 +75,7 @@ def smoke(folder, dest):
     report = exercise(dest)
     require(report["suite"]["sessions"] == 10 and report["play"]["sessions"] == 2,
             "wrong number of synthetic sessions")
+    require(report["suite"].get("asset_conservation") is True, "missing account asset round trip")
     for variant in (stem, stem + "-native"):
         data = decode((folder / (variant + ".check.json")).read_bytes())
         require(data["integrity"] is True and data["smoke"] is True and data["trial"]["passed"] is True
@@ -99,7 +100,8 @@ def collect(folder):
         "scope": "per-target-loopback", "application_signed": False, "public_reachability_tested": False,
         "physical_network_tested": False, "programs_per_target": names[0], "archives": entries,
         "targets": sorted(programs), "checks": ["inventory", "help", "ipv4-loopback", "ipv6-loopback",
-                                                  "play", "suite", "shutdown", "web-and-program-parity"],
+                                                  "play", "suite", "account-asset-conservation",
+                                                  "shutdown", "web-and-program-parity"],
     }
     with (folder / "verification.json").open("x", encoding="ascii", newline="\n") as dest:
         json.dump(result, dest, indent=2, sort_keys=True)

@@ -26,6 +26,10 @@ pub struct Cluster {
     programs: PathBuf,
     bind: SocketAddr,
     world: [u8; 32],
+    // Keep every not-yet-started member's UDP port unavailable to the OS
+    // ephemeral allocator, including during startup of other suite groups.
+    reservations: BTreeMap<u8, UdpSocket>,
+    replica_addresses: BTreeMap<u8, SocketAddr>,
     processes: BTreeMap<u8, Child>,
     endpoints: BTreeMap<u8, SocketAddr>,
     enrollment: Option<[u8; 32]>,
@@ -45,6 +49,32 @@ pub fn choose_interface(ip: Option<IpAddr>) -> Result<SocketAddr> {
     Err("loopback_unavailable".into())
 }
 
+// Child diagnostics can contain local paths or addresses. Forward only fixed
+// categories. Drain any excess so even a verbose child cannot block on stderr.
+async fn redacted_failure(mut stderr: impl tokio::io::AsyncRead + Unpin) -> &'static str {
+    let mut bytes = Vec::new();
+    let _ = (&mut stderr).take(4096).read_to_end(&mut bytes).await;
+    let failure = String::from_utf8_lossy(&bytes);
+    let reason = if failure.contains("Address already in use")
+        || failure.contains("os error 10048")
+        || failure.contains("os error 98")
+    {
+        "replica_port_in_use"
+    } else if failure.contains("stack overflow") || failure.contains("overflowed its stack") {
+        "replica_stack_exhausted"
+    } else if failure.contains("panicked at") {
+        "replica_panic"
+    } else if failure.contains("memory allocation") {
+        "replica_memory_exhausted"
+    } else if failure.contains("\"error\"") {
+        "replica_initialization_failed"
+    } else {
+        "replica_closed_before_ready"
+    };
+    let _ = tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await;
+    reason
+}
+
 impl Cluster {
     pub fn prepare(folder: &Path, bind: SocketAddr, service: Service, race: bool) -> Result<Self> {
         if race && service != Service::Helios {
@@ -55,7 +85,8 @@ impl Cluster {
         }
         let mut world = [0_u8; 32];
         getrandom::getrandom(&mut world).map_err(|_| "randomness_unavailable")?;
-        let mut reservations = Vec::new();
+        let mut reservations = BTreeMap::new();
+        let mut replica_addresses = BTreeMap::new();
         let mut members = Vec::new();
         let mut common = service.configure(folder, world)?;
         if race {
@@ -72,7 +103,8 @@ impl Cluster {
                 "id":id, "certificate":format!("voter-{id}.cert.der"),
                 "address":socket.local_addr()?, "server_name":"localhost"
             }));
-            reservations.push(socket);
+            replica_addresses.insert(id, socket.local_addr()?);
+            reservations.insert(id, socket);
         }
         for id in 1..=MEMBER_COUNT {
             let mut config = json!({
@@ -101,6 +133,8 @@ impl Cluster {
             programs,
             bind,
             world,
+            reservations,
+            replica_addresses,
             processes: BTreeMap::new(),
             endpoints: BTreeMap::new(),
             enrollment: None,
@@ -122,10 +156,22 @@ impl Cluster {
         command
     }
 
+    fn reserve_members(&mut self) -> Result<()> {
+        // A restart must use the enrolled ports. Never silently rewrite a
+        // persisted policy when a port is unavailable.
+        for (&id, &address) in &self.replica_addresses {
+            if let std::collections::btree_map::Entry::Vacant(entry) = self.reservations.entry(id) {
+                entry.insert(UdpSocket::bind(address).map_err(|_| "replica_port_unavailable")?);
+            }
+        }
+        Ok(())
+    }
+
     pub async fn start(&mut self, initialize: bool) -> Result<()> {
         if !self.processes.is_empty() {
             return Err("cluster_still_running".into());
         }
+        self.reserve_members()?;
         self.endpoints.clear();
         for id in [2, 3, 1] {
             let mut command = self.program(&format!("wrp-{}-replica", self.service.program()));
@@ -133,23 +179,39 @@ impl Cluster {
             if initialize && id == 1 {
                 command.arg("--initialize");
             }
-            let mut child = command.arg("--supervised").spawn()?;
+            command.arg("--supervised").stderr(Stdio::piped());
+            // Only this child's port is released. Its ready reply must match
+            // the enrollment before the next port can be handed off.
+            drop(self.reservations.remove(&id).ok_or("missing_reservation")?);
+            let mut child = command.spawn()?;
+            let stderr = child.stderr.take().ok_or("missing_error_pipe")?;
+            let failure = tokio::spawn(redacted_failure(stderr));
             let stdout = child.stdout.take().ok_or("missing_startup_pipe")?;
             self.processes.insert(id, child);
             let mut reader = BufReader::new(stdout.take(8193));
             let mut line = String::new();
             timeout(DEADLINE, reader.read_line(&mut line)).await??;
+            if line.is_empty() {
+                let code = match timeout(Duration::from_secs(1), failure).await {
+                    Ok(Ok(reason)) => reason,
+                    _ => "replica_closed_before_ready",
+                };
+                return Err(code.into());
+            }
             if line.len() > 8192 || !line.ends_with('\n') {
                 return Err("incomplete_startup_reply".into());
             }
             let ready: Value = serde_json::from_str(&line)?;
             let address: SocketAddr = serde_json::from_value(ready["client_address"].clone())?;
+            let replica: SocketAddr = serde_json::from_value(ready["replica_address"].clone())?;
             let policy: [u8; 32] = serde_json::from_value(ready["enrollment_policy"].clone())?;
             if ready["ready"] != true
                 || ready["readiness"] != "listeners_bound"
                 || ready["profile"] != self.service.profiles().0
                 || ready["replica_profile"] != self.service.profiles().1
                 || ready["member"] != id
+                || self.replica_addresses.get(&id) != Some(&replica)
+                || address == replica
                 || self.enrollment.is_some_and(|expected| expected != policy)
                 || address.ip() != self.bind.ip()
                 || address.port() == 0
@@ -327,5 +389,82 @@ impl Cluster {
             return Err("stop_voter_failed".into());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn ports_remain_reserved_across_groups_and_restarts() {
+        let root = tempfile::tempdir().unwrap();
+        let bind = choose_interface(Some(std::net::Ipv4Addr::LOCALHOST.into())).unwrap();
+        let mut groups = Vec::new();
+        let mut endpoints = BTreeSet::new();
+        for service in service::SUITE {
+            let folder = root.path().join(service.name());
+            fs::create_dir(&folder).unwrap();
+            let cluster = Cluster::prepare(&folder, bind, service, false).unwrap();
+            for id in 1..=MEMBER_COUNT {
+                let addr = cluster.replica_addresses[&id];
+                assert!(endpoints.insert(addr));
+                assert_eq!(cluster.reservations[&id].local_addr().unwrap(), addr);
+                let config: Value = serde_json::from_slice(
+                    &fs::read(folder.join(format!("member-{id}.json"))).unwrap(),
+                )
+                .unwrap();
+                assert_eq!(config["replica_bind"], json!(addr));
+            }
+            groups.push(cluster);
+        }
+        assert_eq!(endpoints.len(), 15);
+        for &addr in &endpoints {
+            assert!(UdpSocket::bind(addr).is_err());
+        }
+        let group = &mut groups[3];
+        let member = group.replica_addresses[&2];
+        let busy = group.reservations.remove(&2).unwrap();
+        assert_eq!(
+            group.reserve_members().unwrap_err().to_string(),
+            "replica_port_unavailable"
+        );
+        assert_eq!(group.replica_addresses[&2], member);
+        drop(busy);
+        group.reserve_members().unwrap();
+        assert_eq!(group.reservations[&2].local_addr().unwrap(), member);
+    }
+
+    #[tokio::test]
+    async fn child_failures_only_expose_fixed_categories() {
+        for (input, expected) in [
+            (
+                "Address already in use (os error 98)",
+                "replica_port_in_use",
+            ),
+            ("private path (os error 10048)", "replica_port_in_use"),
+            (
+                "thread 'main' has overflowed its stack",
+                "replica_stack_exhausted",
+            ),
+            ("panicked at <private data>", "replica_panic"),
+            (
+                "memory allocation of <bytes> failed",
+                "replica_memory_exhausted",
+            ),
+            (
+                r#"{"error":"private identifier"}"#,
+                "replica_initialization_failed",
+            ),
+            ("", "replica_closed_before_ready"),
+        ] {
+            assert_eq!(redacted_failure(input.as_bytes()).await, expected);
+        }
+        let excess = "a".repeat(65536) + "stack overflow";
+        assert_eq!(
+            redacted_failure(excess.as_bytes()).await,
+            "replica_closed_before_ready"
+        );
     }
 }

@@ -14,6 +14,7 @@ from zipfile import ZipFile
 from catalog import audit, compare_pair
 from check_preview import BASIC, SUITE_PAGES, TRIAL_PROFILES, check, safe_name, validate_web
 from preview_ci import parse_tag, VERSION
+from verify_target import inventory_roundtrip, launch_error
 from preview import build_paths, check_build_paths, pack, prepare_variant, remap_flags, variants
 
 
@@ -55,6 +56,28 @@ class PackageTests(unittest.TestCase):
                      (name, tag + body, core, core), (name, tag.replace(name, "other"), core, core)]:
             with self.subTest(args=args), self.assertRaises(ValueError):
                 parse_tag(*args)
+
+    def test_launcher_errors_are_bounded_and_redacted(self):
+        safe = b"Trial stopped (replica_port_in_use). Extra local paths must not escape."
+        self.assertEqual(launch_error(safe), "launcher did not become ready (replica_port_in_use)")
+        for data in [b"", b"Trial stopped (private_data).", b"untrusted " + safe, b"x"*8192 + b"\n" + safe]:
+            self.assertEqual(launch_error(data), "launcher did not become ready")
+
+    def test_native_inventory_gate_requires_independent_devices_and_enforced_issuance(self):
+        def echo(view):
+            def request(command):
+                if "Inventory" in command:
+                    return {"Inventory": {"account": view["actor"], "revision": "0", "items": [], "next": None}}
+                return {"Confirmed": command}
+            return request
+
+        first = {"actor": [1]*32, "world": [3]*32, "enrollment_policy": [4]*32, "grant": {}}
+        second = {**first, "actor": [2]*32}
+        for other in [first, {**second, "world": [8]*32}, {**second, "enrollment_policy": [5]*32}]:
+            with self.assertRaisesRegex(ValueError, "domain mismatch"):
+                inventory_roundtrip([(first, echo(first)), (other, echo(other))])
+        with self.assertRaisesRegex(ValueError, "issue without grant"):
+            inventory_roundtrip([(first, echo(first)), (second, echo(second))])
 
     def test_cargo_flags_keep_arguments_and_remap_more_specific_prefixes_last(self):
         folder = self.root / "build with spaces"
