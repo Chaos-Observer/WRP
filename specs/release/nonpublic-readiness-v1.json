@@ -104,9 +104,14 @@
       "blocker_class": "local-implementation",
       "local_required": true,
       "evidence": [
-        "docs/current/architecture/system-gap-register.md"
+        "docs/current/architecture/system-gap-register.md",
+        "crates/wrp-protocol/src/equivocation.rs",
+        "specs/replication/equivocation-v1-vectors.json",
+        "specs/replication/equivocation-v1-negative-vectors.json",
+        "docs/current/runtime/replication-equivocation-v1.md"
       ],
-      "verification": "local simulation must cover equivocation, stale double-sign, revoked member and evidence retention"
+      "verification": "local simulation must cover equivocation, stale double-sign, revoked member and evidence retention",
+      "local_evidence": "wrp-protocol equivocation tests passed 2 tests, including forged/nonconflicting refusal and idempotent quarantine; transport of evidence, independent operator retention, revoked-member integration and governed replacement remain open"
     },
     {
       "id": "membership-lifecycle",

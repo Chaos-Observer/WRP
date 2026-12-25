@@ -1,0 +1,11 @@
+{
+  "profile": "wrp.replication.equivocation/1.0.0",
+  "reject": [
+    {"name": "forged-signature", "reason": "either statement does not verify under its public key"},
+    {"name": "different-member", "reason": "statements are not from the same replica"},
+    {"name": "different-boundary", "reason": "term, index, domain or configuration differs"},
+    {"name": "same-state-root", "reason": "identical statements are not equivocation"},
+    {"name": "zero-boundary", "reason": "zero domain, member, configuration or state root"},
+    {"name": "evidence-capacity", "reason": "bounded evidence store is full"}
+  ]
+}

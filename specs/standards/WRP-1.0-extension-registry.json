@@ -326,6 +326,22 @@
         "crates/wrp-store/src/lib.rs"
       ],
       "migration": "backup receipts bind the source schema, logical anchor and file digest; incompatible stores require an explicit migration profile"
+    },
+    {
+      "id": "wrp.replication.equivocation/1.0.0",
+      "kind": "replication-security-evidence",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/replication/equivocation-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/replication/equivocation-v1-negative-vectors.json"
+      ],
+      "implementations": [
+        "crates/wrp-protocol/src/equivocation.rs"
+      ],
+      "migration": "evidence profile changes require retained verification and a governance-defined quarantine migration"
     }
   ],
   "capabilities": [

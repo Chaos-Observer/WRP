@@ -14,6 +14,7 @@ use wrp_core::{Intent, OperationId};
 
 pub mod connectivity;
 pub mod content;
+pub mod equivocation;
 pub mod interop;
 pub mod membership;
 pub mod transfer_proof;

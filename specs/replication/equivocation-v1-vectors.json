@@ -1,0 +1,14 @@
+{
+  "profile": "wrp.replication.equivocation/1.0.0",
+  "boundary": {
+    "domain": "0101010101010101010101010101010101010101010101010101010101010101",
+    "member": 7,
+    "term": 2,
+    "index": 19,
+    "configuration": "0303030303030303030303030303030303030303030303030303030303030303"
+  },
+  "definition": "two Ed25519-signed statements from the same member at the same domain, term, index and configuration with different nonzero state roots",
+  "local_effect": "retain evidence and quarantine the member for this node",
+  "global_effect": "none until a governance or arbitration profile decides replacement or revocation",
+  "fault_model": "evidence improves detection and recovery for Byzantine behavior; it does not claim Byzantine consensus"
+}
