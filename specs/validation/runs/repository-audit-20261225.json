@@ -1,0 +1,58 @@
+{
+  "schema": "wrp.repository.audit/1",
+  "audit_id": "repository-audit-20261225",
+  "created_utc": "2026-12-25T08:02:00Z",
+  "repositories": {
+    "WRP": {
+      "path": "E:/other/WRP/WRP",
+      "branch": "wrp-v1-alpha",
+      "commit": "4ab49f6",
+      "tracked_files": 923,
+      "logical_modules": 27,
+      "rust_crates": 12,
+      "git_clean": true
+    },
+    "WRP-Platform": {
+      "path": "E:/other/WRP/WRP-Platform",
+      "branch": "main",
+      "commit": "e447489",
+      "tracked_files": 230,
+      "git_clean": true
+    }
+  },
+  "checks": {
+    "module_boundaries": "pass",
+    "module_map": "pass",
+    "module_contracts": "pass",
+    "standard_baseline": "pass",
+    "nonpublic_readiness": {
+      "done_scoped": 6,
+      "partial_local": 14,
+      "blocked_external": 3,
+      "deferred_product": 0
+    },
+    "platform_vitest": "26 files, 190 tests passed",
+    "platform_build": "pass",
+    "platform_dist": "13 routes, 29 hashed assets",
+    "alpha13_sha256": "pass"
+  },
+  "cleanup": {
+    "removed_rebuildable_caches": true,
+    "removed_failed_and_obsolete_preview_directories": [
+      "alpha1",
+      "distribute",
+      "rc2",
+      "FAILED-BUILD.do-not-distribute",
+      "FAILED-checksums.txt",
+      "WRP-Pilot-0.1.0-alpha.10-win-x64.zip"
+    ],
+    "retained_preview": "WRP-Pilot-Release/0.1.0-alpha.13",
+    "encrypted_or_non_utf8_source_modified": false
+  },
+  "release_boundary": {
+    "current_source_is_newer_than_alpha13_artifact": true,
+    "production_ready": false,
+    "public_ipv6_verified": false,
+    "next_artifact_requires_rebuild": true
+  }
+}

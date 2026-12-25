@@ -183,4 +183,5 @@ browser acceptance      19 passed
 - [工作区边界](workspace-boundaries.md)
 - [非公网 readiness](nonpublic-readiness.md)
 - [发布流程](../release-design/artifact-procedure.md)
+- [机器可读审计记录](../../../specs/validation/runs/repository-audit-20261225.json)
 - [Platform 文档入口](https://github.com/Chaos-Observer/WRP-Platform/tree/main/docs)
