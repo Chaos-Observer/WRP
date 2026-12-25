@@ -14,6 +14,8 @@ request unless an operator has explicitly loaded a valid Ed25519 PKCS#8 key and
 non-zero publishing `DomainId` with `with_document_signer`. The key never
 appears in JSON or in the response.
 
+Before calling the service, a transport adapter can construct `SessionBinding` from an already authenticated device enrollment. `handle_bound_session` rejects a request that names another account, rejects writes whose expected control epoch differs from the session epoch, and never accepts an actor or account from the JSON body. This is an adapter boundary only. It does not itself authenticate QUIC/TLS or prove that the enrollment was replicated.
+
 The service checkpoint is the SHA-256 digest of a deterministic JSON envelope
 containing the profile, the directory revision and every account record in
 ascending `AccountId` order. This digest is a local commitment for the adapter.
@@ -32,7 +34,7 @@ that it has durably confirmed before publishing a document to another domain.
    expected durable checkpoint.
 
 The service tests cover signature verification, checkpoint changes after a
-directory update and the no-key failure path. The protocol vectors remain the
+directory update, the no-key failure path, and account/control-epoch fencing for an authenticated session. The protocol vectors remain the
 portable conformance source for independent implementations.
 
 ## Boundary

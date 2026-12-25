@@ -50,7 +50,7 @@
         "specs/identity/account-document-v1-negative-vectors.json"
       ],
       "verification": "transport-neutral bounded CRUD wire service passes create/read/update/close, controller binding, idempotence, paging, malformed-input and signed-document tests; authenticated QUIC/session mounting, durable publisher keys, replicated checkpoint freshness and independent implementation remain open",
-      "local_evidence": "transport-neutral bounded CRUD wire service and signed account-document generation/verification pass focused tests; the service fails closed without a publisher key and refreshes the checkpoint after updates; authenticated QUIC/session mounting, durable key custody and replicated checkpoint binding remain open"
+      "local_evidence": "transport-neutral bounded CRUD wire service and signed account-document generation/verification pass focused tests; an authenticated session adapter now binds account scope and control epoch and rejects payload substitution or stale writes; the service fails closed without a publisher key and refreshes the checkpoint after updates; authenticated QUIC/session mounting, durable key custody and replicated checkpoint binding remain open"
     },
     {
       "id": "account-recovery-migration",

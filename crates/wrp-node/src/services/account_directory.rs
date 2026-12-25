@@ -16,7 +16,7 @@ use wrp_core::{
         AccountDirectory, AccountRecord, DirectoryDecision, DirectoryError, DirectoryIntent,
     },
     asset_instance::DomainId,
-    IdentityId,
+    IdentityId, OperationId,
 };
 use wrp_protocol::{identity_document::SignedAccountDocument, Frame, MessageKind};
 
@@ -24,6 +24,37 @@ pub const PROFILE: &str = "wrp.identity.account-directory/1.0.0";
 pub const MAX_INPUT: usize = 16 * 1024;
 pub const MAX_OUTPUT: usize = 32 * 1024;
 pub const MAX_PAGE: u16 = 256;
+
+/// Transport adapters create this value only after authenticating a device
+/// enrollment. The directory service uses it to keep one QUIC session scoped
+/// to one stable account and control epoch. It does not accept these fields
+/// from the JSON request body.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SessionBinding {
+    pub actor: IdentityId,
+    pub account: AccountId,
+    pub control_epoch: u64,
+    pub enrollment: OperationId,
+}
+
+impl SessionBinding {
+    pub fn new(
+        actor: IdentityId,
+        account: AccountId,
+        control_epoch: u64,
+        enrollment: OperationId,
+    ) -> Result<Self, ErrorCode> {
+        if actor.0 == [0; 32] || account.0 == [0; 32] || enrollment.0 == [0; 16] {
+            return Err(ErrorCode::SessionBinding);
+        }
+        Ok(Self {
+            actor,
+            account,
+            control_epoch,
+            enrollment,
+        })
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -102,6 +133,7 @@ pub enum ErrorCode {
     InvariantViolation,
     DocumentUnavailable,
     InvalidSigner,
+    SessionBinding,
 }
 
 impl From<DirectoryError> for ErrorCode {
@@ -284,6 +316,58 @@ impl Service {
         let envelope = decode(&frame.payload)?;
         Ok(self.handle(actor, envelope.request))
     }
+
+    /// Serve a request through a session that has already been authenticated
+    /// by the QUIC/TLS adapter and account-control enrollment layer. Account
+    /// references in the payload must match the bound account. For writes,
+    /// the expected control epoch must also match the session epoch, so a
+    /// replaced or revoked device cannot continue an old session silently.
+    pub fn handle_bound_session(
+        &mut self,
+        binding: SessionBinding,
+        frame: &Frame,
+    ) -> Result<Response, ErrorCode> {
+        if frame.header.kind != MessageKind::Intent || frame.payload.len() > MAX_INPUT {
+            return Err(ErrorCode::InvalidRequest);
+        }
+        let envelope = decode(&frame.payload)?;
+        match &envelope.request {
+            Request::Get { account } | Request::GetSigned { account }
+                if *account != binding.account =>
+            {
+                return Err(ErrorCode::SessionBinding);
+            }
+            Request::Get { .. } | Request::GetSigned { .. } => {}
+            Request::Apply { intent } => {
+                let account = match &intent.command {
+                    wrp_core::account_directory::DirectoryCommand::Create { account, .. }
+                    | wrp_core::account_directory::DirectoryCommand::Update { account, .. }
+                    | wrp_core::account_directory::DirectoryCommand::Close { account, .. } => {
+                        *account
+                    }
+                };
+                if account != binding.account {
+                    return Err(ErrorCode::SessionBinding);
+                }
+                let epoch = match &intent.command {
+                    wrp_core::account_directory::DirectoryCommand::Create { .. } => 0,
+                    wrp_core::account_directory::DirectoryCommand::Update {
+                        expected_control_epoch,
+                        ..
+                    }
+                    | wrp_core::account_directory::DirectoryCommand::Close {
+                        expected_control_epoch,
+                        ..
+                    } => *expected_control_epoch,
+                };
+                if epoch != binding.control_epoch {
+                    return Err(ErrorCode::SessionBinding);
+                }
+            }
+            Request::Probe | Request::Page { .. } => {}
+        }
+        Ok(self.handle(binding.actor, envelope.request))
+    }
 }
 
 #[cfg(test)]
@@ -305,6 +389,9 @@ mod tests {
     }
     fn domain(byte: u8) -> DomainId {
         DomainId([byte; 32])
+    }
+    fn binding(byte: u8, epoch: u64) -> SessionBinding {
+        SessionBinding::new(id(byte), account(byte), epoch, operation(byte)).unwrap()
     }
     fn frame(payload: Vec<u8>) -> Frame {
         Frame::new(
@@ -576,6 +663,49 @@ mod tests {
             Response::Rejected {
                 code: ErrorCode::DocumentUnavailable
             }
+        );
+    }
+
+    #[test]
+    fn bound_session_fences_account_scope_and_control_epoch() {
+        let mut service = Service::default();
+        let valid = serde_json::to_vec(&Envelope {
+            profile: PROFILE.to_owned(),
+            request: Request::Apply {
+                intent: create(14, 0, 6),
+            },
+        })
+        .unwrap();
+        assert!(matches!(
+            service.handle_bound_session(binding(6, 0), &frame(valid)),
+            Ok(Response::Decision(_))
+        ));
+        let wrong_account = serde_json::to_vec(&Envelope {
+            profile: PROFILE.to_owned(),
+            request: Request::Get { account: account(7) },
+        })
+        .unwrap();
+        assert_eq!(
+            service.handle_bound_session(binding(6, 0), &frame(wrong_account)),
+            Err(ErrorCode::SessionBinding)
+        );
+        let stale_write = serde_json::to_vec(&Envelope {
+            profile: PROFILE.to_owned(),
+            request: Request::Apply {
+                intent: DirectoryIntent {
+                    operation: operation(15),
+                    expected_revision: 1,
+                    command: wrp_core::account_directory::DirectoryCommand::Close {
+                        account: account(6),
+                        expected_control_epoch: 1,
+                    },
+                },
+            },
+        })
+        .unwrap();
+        assert_eq!(
+            service.handle_bound_session(binding(6, 0), &frame(stale_write)),
+            Err(ErrorCode::SessionBinding)
         );
     }
 }
