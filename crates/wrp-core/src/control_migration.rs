@@ -215,7 +215,10 @@ impl ControlMigration {
         Ok(())
     }
     pub fn validate(&self) -> Result<(), Error> {
-        if self.history.len() > MAX_EVENTS || self.records.len() > MAX_MIGRATIONS {
+        if self.domain.0 == [0; 32]
+            || self.history.len() > MAX_EVENTS
+            || self.records.len() > MAX_MIGRATIONS
+        {
             return Err(Error::Capacity);
         }
         let mut rebuilt = Self::new(self.domain);
@@ -228,6 +231,23 @@ impl ControlMigration {
             return Err(Error::History);
         }
         Ok(())
+    }
+
+    /// Return whether `self` is a valid history extension of `previous`.
+    /// Replication adapters use this before installing a checkpoint so a
+    /// migration journal cannot silently fork or roll back.
+    pub fn extends_history(&self, previous: &Self) -> bool {
+        self.domain == previous.domain
+            && self.history.len() >= previous.history.len()
+            && self.history[..previous.history.len()] == previous.history[..]
+            && self.revision >= previous.revision
+            && self.validate().is_ok()
+    }
+}
+
+impl Default for ControlMigration {
+    fn default() -> Self {
+        Self::new(DomainId([0; 32]))
     }
 }
 

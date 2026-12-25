@@ -133,8 +133,8 @@ impl SignedAccountDocument {
             public_key,
             signature: Vec::new(),
         };
-        document.validate_shape()?;
         document.signature = key.sign(&document.signed_bytes()?).as_ref().to_vec();
+        document.validate_shape()?;
         Ok(document)
     }
 

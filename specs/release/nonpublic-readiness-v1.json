@@ -44,11 +44,13 @@
         "crates/wrp-node/src/services/account_region.rs",
         "crates/wrp-node/src/services/account_assets/wire.rs",
         "crates/wrp-protocol/src/identity_document.rs",
+        "crates/wrp-node/src/services/account_directory.rs",
+        "docs/current/runtime/account-document-v1.md",
         "specs/identity/account-document-v1-vectors.json",
         "specs/identity/account-document-v1-negative-vectors.json"
       ],
-      "verification": "transport-neutral bounded CRUD wire service passes create/read/update/close, controller binding, idempotence, paging and malformed-input tests; authenticated QUIC/session mounting and signed identity-document responses remain open",
-      "local_evidence": "transport-neutral bounded CRUD wire service and signed account-document verification pass focused tests; authenticated QUIC/session mounting, durable publisher keys, checkpoint freshness and replicated responses remain open"
+      "verification": "transport-neutral bounded CRUD wire service passes create/read/update/close, controller binding, idempotence, paging, malformed-input and signed-document tests; authenticated QUIC/session mounting, durable publisher keys, replicated checkpoint freshness and independent implementation remain open",
+      "local_evidence": "transport-neutral bounded CRUD wire service and signed account-document generation/verification pass focused tests; the service fails closed without a publisher key and refreshes the checkpoint after updates; authenticated QUIC/session mounting, durable key custody and replicated checkpoint binding remain open"
     },
     {
       "id": "account-recovery-migration",
@@ -78,10 +80,11 @@
         "docs/current/runtime/control-migration-v1.md",
         "crates/wrp-protocol/src/control_migration_proof.rs",
         "specs/identity/control-migration-receipt-v1-vectors.json",
-        "specs/identity/control-migration-receipt-v1-negative-vectors.json"
+        "specs/identity/control-migration-receipt-v1-negative-vectors.json",
+        "crates/wrp-replication/src/control_migration.rs"
       ],
-      "verification": "bilateral source lock, target accept, source relinquish, target activate and pre-relinquish cancel preserve one active side, generation fencing and exact replay",
-      "local_evidence": "wrp-core control_migration tests passed 3 tests and wrp-protocol signed control-migration receipt tests passed 2 tests in the decoded verification workspace; durable quorum receipts, authenticated transport and independent implementation remain open"
+      "verification": "bilateral source lock, target accept, source relinquish, target activate and pre-relinquish cancel preserve one active side, generation fencing and exact replay; the replicated application preserves canonical checkpoints and maps only verified signed receipts to the next local command",
+      "local_evidence": "wrp-core and wrp-protocol tests pass in the decoded verification workspace, and the wrp-replication application passes cargo check with initialization, replay, checkpoint restore and signed-receipt admission tests; durable quorum receipts, authenticated transport and independent implementation remain open"
     },
     {
       "id": "authorization-core",

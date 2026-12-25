@@ -14,6 +14,7 @@ pub mod application;
 pub mod arbitration;
 pub mod assets;
 pub mod community;
+pub mod control_migration;
 pub mod compute;
 pub mod im;
 pub mod instances;

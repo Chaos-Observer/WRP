@@ -7,7 +7,6 @@
 //! the corresponding transport-neutral state-machine command.
 
 use crate::ProtocolError;
-#[cfg(test)]
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use ring::signature::{UnparsedPublicKey, ED25519};
 use wrp_core::{
@@ -17,7 +16,7 @@ use wrp_core::{
     IdentityId,
 };
 
-pub const CONTROL_MIGRATION_RECEIPT_PROFILE: &str = "wrp.identity.control-migration.receipt/1";
+pub const CONTROL_MIGRATION_RECEIPT_PROFILE: &str = "wrp.identity.control-migration.receipt/1.0.0";
 pub const MAX_CONTROL_MIGRATION_RECEIPT_JSON_BYTES: usize = 8 * 1024;
 
 /// A locally configured attestor enrollment. It is deliberately not
@@ -138,6 +137,31 @@ mod receipt_json {
 }
 
 impl SignedControlMigrationReceipt {
+    /// Sign a receipt after the local migration journal has durably advanced
+    /// to the supplied checkpoint. The caller owns key custody and policy.
+    pub fn sign(
+        receipt: Receipt,
+        signer_domain: DomainId,
+        checkpoint: [u8; 32],
+        key: &Ed25519KeyPair,
+    ) -> Result<Self, ProtocolError> {
+        let public_key = key
+            .public_key()
+            .as_ref()
+            .try_into()
+            .map_err(|_| ProtocolError::ControlReceiptBinding)?;
+        let mut signed = Self {
+            receipt,
+            signer_domain,
+            checkpoint,
+            public_key,
+            signature: Vec::new(),
+        };
+        signed.signature = key.sign(&signed.signed_bytes()?).as_ref().to_vec();
+        signed.validate_shape()?;
+        Ok(signed)
+    }
+
     /// Canonical CBOR bytes covered by the Ed25519 signature. Controllers are
     /// encoded in their sorted `BTreeSet` order, so every implementation signs
     /// the same bytes independently of JSON property order.
@@ -252,15 +276,7 @@ impl SignedControlMigrationReceipt {
         checkpoint: [u8; 32],
         key: &Ed25519KeyPair,
     ) -> Self {
-        let mut signed = Self {
-            receipt,
-            signer_domain,
-            checkpoint,
-            public_key: key.public_key().as_ref().try_into().unwrap(),
-            signature: Vec::new(),
-        };
-        signed.signature = key.sign(&signed.signed_bytes().unwrap()).as_ref().to_vec();
-        signed
+        Self::sign(receipt, signer_domain, checkpoint, key).unwrap()
     }
 }
 
@@ -321,7 +337,9 @@ mod tests {
         proof.verify(&anchor, checkpoint).unwrap();
         assert_eq!(proof.signed_bytes().unwrap()[0], 0x8f);
         let json = serde_json::to_vec(&proof).unwrap();
-        assert!(String::from_utf8(json).unwrap().contains("\"generation\":\"1\""));
+        assert!(String::from_utf8(json)
+            .unwrap()
+            .contains("\"generation\":\"1\""));
 
         let mut changed = proof.clone();
         changed.receipt.revision += 1;

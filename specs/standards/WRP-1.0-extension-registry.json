@@ -258,7 +258,8 @@
         "specs/identity/account-document-v1-negative-vectors.json"
       ],
       "implementations": [
-        "crates/wrp-protocol/src/identity_document.rs"
+        "crates/wrp-protocol/src/identity_document.rs",
+        "crates/wrp-node/src/services/account_directory.rs"
       ],
       "migration": "document field or signing binding changes require a new major profile and retained verification for the announced window"
     },
@@ -290,7 +291,8 @@
         "specs/identity/control-migration-receipt-v1-negative-vectors.json"
       ],
       "implementations": [
-        "crates/wrp-protocol/src/control_migration_proof.rs"
+        "crates/wrp-protocol/src/control_migration_proof.rs",
+        "crates/wrp-replication/src/control_migration.rs"
       ],
       "migration": "receipt encoding or binding changes require a new major profile and retained verification for the announced window"
     },

@@ -467,6 +467,9 @@
       "code": [
         "crates/wrp-core/src/account.rs",
         "crates/wrp-core/src/account_directory.rs",
+        "crates/wrp-protocol/src/identity_document.rs",
+        "crates/wrp-protocol/src/control_migration_proof.rs",
+        "crates/wrp-replication/src/control_migration.rs",
         "crates/wrp-node/src/services/account_region.rs",
         "crates/wrp-node/src/services/workshop.rs",
         "crates/wrp-node/src/clients/account_client.rs",

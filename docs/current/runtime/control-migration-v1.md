@@ -34,4 +34,4 @@ Machine-readable signed-receipt cases are in [control-migration-receipt-v1-vecto
 
 ## Current implementation boundary
 
-The Rust core reference state machine and its local unit tests are implemented. The Rust protocol crate also implements the bounded signed-receipt envelope with checkpoint and trust-anchor verification. The profile is still a candidate. Signed cross-domain receipts, durable replicated decisions, authenticated node transport, a second independent implementation and public-network migration drills remain open before this profile can be promoted to stable or used as proof of global account mobility.
+The Rust core reference state machine and its local unit tests are implemented. The Rust protocol crate also implements the bounded signed-receipt envelope, production signing constructor, checkpoint binding and trust-anchor verification. The profile is still a candidate. Durable replicated decisions, authenticated node transport, a second independent implementation and public-network migration drills remain open before this profile can be promoted to stable or used as proof of global account mobility.
