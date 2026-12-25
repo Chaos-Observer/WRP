@@ -378,7 +378,10 @@ impl DeviceEnrollmentProof {
                 Ok((binding.key_id, *binding))
             })
             .collect::<Result<_, ProtocolError>>()?;
-        if current.recovery.members.contains(&current.controller.key_id)
+        if current
+            .recovery
+            .members
+            .contains(&current.controller.key_id)
             || recovery_keys.len() != current.recovery_keys.len()
             || recovery_keys
                 .keys()
@@ -769,9 +772,7 @@ mod tests {
             .recovery
             .members
             .insert(context.controller.key_id);
-        overlapping_authority
-            .recovery_keys
-            .push(context.controller);
+        overlapping_authority.recovery_keys.push(context.controller);
         assert_eq!(
             proof.verify(&overlapping_authority, 1_900_000_000),
             Err(ProtocolError::DeviceEnrollmentBinding)
