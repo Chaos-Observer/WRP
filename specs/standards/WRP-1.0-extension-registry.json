@@ -278,6 +278,22 @@
         "crates/wrp-protocol/src/content.rs"
       ],
       "migration": "publisher evidence and signed withdrawal receipts remain required before promotion"
+    },
+    {
+      "id": "wrp.release.signature/1.0.0",
+      "kind": "release-evidence",
+      "status": "candidate",
+      "schema": "specs/release/signed-manifest-v1.schema.json",
+      "positive_vectors": [
+        "specs/release/signed-manifest-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/release/signed-manifest-v1-negative-vectors.json"
+      ],
+      "implementations": [
+        "tools/release/sign_manifest.py"
+      ],
+      "migration": "signature profile changes require a new major profile and a retained verifier for the announced window"
     }
   ],
   "capabilities": [

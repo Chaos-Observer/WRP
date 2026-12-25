@@ -1,0 +1,11 @@
+{
+  "profile": "wrp.release.signature/1.0.0",
+  "reject": [
+    {"name": "unknown-profile", "profile": "wrp.release.signature/2.0.0"},
+    {"name": "inventory-drift", "reason": "a signed artifact changes after manifest creation"},
+    {"name": "publisher-key-mismatch", "reason": "verification key differs from publisher_key"},
+    {"name": "signature-tamper", "reason": "signature bytes are changed"},
+    {"name": "unsafe-path", "reason": "artifact path escapes the release root"},
+    {"name": "oversized-manifest", "reason": "manifest exceeds 16 MiB"}
+  ]
+}

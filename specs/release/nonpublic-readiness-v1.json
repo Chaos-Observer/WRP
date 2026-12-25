@@ -262,9 +262,14 @@
       "local_required": true,
       "evidence": [
         "WRP-Pilot-Release/0.1.0-alpha.13",
-        "WRP-Platform/tools/create-release-manifest.mjs"
+        "WRP-Platform/tools/create-release-manifest.mjs",
+        "tools/release/sign_manifest.py",
+        "specs/release/signed-manifest-v1.schema.json",
+        "specs/release/signed-manifest-v1-vectors.json",
+        "specs/release/signed-manifest-v1-negative-vectors.json"
       ],
-      "verification": "reproducible build, signed SBOM, signed archives, provenance and rollback catalog"
+      "verification": "reproducible build, signed SBOM, signed archives, provenance and rollback catalog",
+      "local_evidence": "python -m unittest tools.release.test_sign_manifest -v passed 2 tests; production publisher-key custody, signed SBOM, reproducible native build record and rollback catalog remain open"
     },
     {
       "id": "legal-privacy",
@@ -283,6 +288,7 @@
     "role_directory_core_and_wire": "implemented_and_tested_transport_neutral",
     "remaining_boundary": "node transport authentication, durable signatures, quorum evidence and signed identity documents are still required before either service is called a complete network endpoint",
     "build_note": "full wrp-node test builds require low-debug settings on the current Windows host because the default page file is insufficient",
-    "content_provenance": "implemented_and_tested_bounded_manifest_binding"
+    "content_provenance": "implemented_and_tested_bounded_manifest_binding",
+    "release_signing": "implemented_and_tested_offline_ed25519_manifest_tooling"
   }
 }

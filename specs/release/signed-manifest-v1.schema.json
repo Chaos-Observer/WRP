@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wrp-release-signature/1.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["profile", "release", "source_commit", "build_epoch", "artifacts", "publisher_key", "signature"],
+  "properties": {
+    "profile": {"const": "wrp.release.signature/1.0.0"},
+    "release": {"type": "string", "minLength": 1, "maxLength": 128},
+    "source_commit": {"type": "string", "pattern": "^[0-9a-f]{40,64}$"},
+    "build_epoch": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+    "publisher_key": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "signature": {"type": "string", "pattern": "^[A-Za-z0-9+/]{86}==$"},
+    "artifacts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "size", "sha256"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "^(?!/)(?!.*\\.\\.).+$"},
+          "size": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        }
+      }
+    }
+  }
+}
