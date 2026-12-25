@@ -1,0 +1,13 @@
+{
+  "profile": "wrp.compute.sandbox/1.0.0",
+  "reject": [
+    {"name": "wrong-model-digest", "stage": "admission"},
+    {"name": "tool-not-allowlisted", "stage": "admission"},
+    {"name": "window-exceeds-policy", "stage": "admission"},
+    {"name": "zero-input-digest", "stage": "admission"},
+    {"name": "memory-quota-exceeded", "stage": "settlement"},
+    {"name": "operation-substitution", "stage": "settlement"},
+    {"name": "late-settlement", "stage": "settlement"},
+    {"name": "unsorted-capabilities", "stage": "policy"}
+  ]
+}

@@ -294,6 +294,22 @@
         "tools/release/sign_manifest.py"
       ],
       "migration": "signature profile changes require a new major profile and a retained verifier for the announced window"
+    },
+    {
+      "id": "wrp.compute.sandbox/1.0.0",
+      "kind": "compute-execution",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/compute/sandbox-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/compute/sandbox-v1-negative-vectors.json"
+      ],
+      "implementations": [
+        "crates/wrp-core/src/sandbox.rs"
+      ],
+      "migration": "policy, model or tool digest changes require a new admitted policy; node sandbox adapters may migrate only through a signed checkpoint"
     }
   ],
   "capabilities": [

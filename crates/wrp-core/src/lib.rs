@@ -14,6 +14,7 @@ pub mod authorization;
 pub mod compute;
 pub mod operation;
 pub mod role_directory;
+pub mod sandbox;
 pub mod transfer;
 pub mod vault;
 

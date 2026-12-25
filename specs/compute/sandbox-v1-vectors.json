@@ -1,0 +1,42 @@
+{
+  "profile": "wrp.compute.sandbox/1.0.0",
+  "policy": {
+    "policy_id": "01010101010101010101010101010101",
+    "model_digest": "0202020202020202020202020202020202020202020202020202020202020202",
+    "tools": [
+      {
+        "name": "planner",
+        "package_digest": "0303030303030303030303030303030303030303030303030303030303030303",
+        "capabilities": ["world.read", "world.write"]
+      }
+    ],
+    "quota": {
+      "cpu_millis": 500,
+      "memory_bytes": 1048576,
+      "wall_time_seconds": 30,
+      "io_bytes": 4096,
+      "network_bytes": 0
+    },
+    "network": "Deny",
+    "filesystem": "Ephemeral",
+    "deterministic": true
+  },
+  "admission": {
+    "operation": "04040404040404040404040404040404",
+    "actor": "0505050505050505050505050505050505050505050505050505050505050505",
+    "input_digest": "0606060606060606060606060606060606060606060606060606060606060606",
+    "requested_at_unix": 100,
+    "expires_at_unix": 120,
+    "result": "admitted"
+  },
+  "settlement": {
+    "result_digest": "0707070707070707070707070707070707070707070707070707070707070707",
+    "cpu_millis": 100,
+    "memory_bytes_peak": 1024,
+    "wall_time_seconds": 3,
+    "io_bytes": 20,
+    "network_bytes": 0,
+    "settled_at_unix": 110,
+    "result": "accepted"
+  }
+}

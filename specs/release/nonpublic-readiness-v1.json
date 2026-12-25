@@ -199,9 +199,13 @@
       "local_required": true,
       "evidence": [
         "crates/wrp-core/src/agent",
-        "crates/wrp-core/src/compute.rs"
+        "crates/wrp-core/src/compute.rs",
+        "crates/wrp-core/src/sandbox.rs",
+        "specs/compute/sandbox-v1-vectors.json",
+        "specs/compute/sandbox-v1-negative-vectors.json"
       ],
-      "verification": "tool allowlist, process/resource sandbox, model version pin, cancellation and post-revocation recovery"
+      "verification": "tool allowlist, process/resource sandbox, model version pin, cancellation and post-revocation recovery",
+      "local_evidence": "wrp-core sandbox contract tests passed 3 tests in decoded verification workspace; actual OS process/resource enforcement, model supply-chain proof and post-revocation adapter recovery remain open"
     },
     {
       "id": "content-provenance",
