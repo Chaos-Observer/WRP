@@ -31,7 +31,7 @@
 | Store | preview | recovery prefix、effects、maintenance | 可替换持久化后端、迁移工具和长期保留策略 |
 | Replication | preview | quorum、membership、failover、seam | 独立运营者共识、拜占庭证据和跨区域容量测试 |
 | Runtime | ready | `wrp-framework` + `wrp-node/runtime` | 进程级沙箱、资源配额和第三方 Runtime 适配 |
-| Content | preview | manifest、digest、publication | 大型资产 CDN、内容撤回和版权元数据策略 |
+| Content | preview | manifest、digest、bounded provenance、publication/withdrawal state | 签名发布证据、大型资产 CDN、跨语言证明和版权元数据治理 |
 | Calc | preview | deterministic compute、AI budget | 可信执行、模型版本固定和外部 GPU 任务调度 |
 | Asset | preview | holdings、transfer、reserve、proof | 真实跨世界转移、长期索引和高并发冲突测试 |
 | Things | preview | thing identity、version、ownership | 复杂物品组合、批量操作和跨域锁定 |

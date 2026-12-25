@@ -211,9 +211,12 @@
       "local_required": true,
       "evidence": [
         "crates/wrp-protocol/src/content.rs",
+        "specs/content/provenance-v1-vectors.json",
+        "specs/content/provenance-v1-negative-vectors.json",
         "WRP-Platform/src/worlds/manifest.ts"
       ],
-      "verification": "generator version, source license, asset digest, publication and withdrawal metadata are exportable"
+      "verification": "bounded provenance records validate generator identity/version/algorithm, source licenses and digests, publisher reference, publication time, manifest binding and withdrawal state; signed publisher evidence and cross-language verification remain open",
+      "local_evidence": "cargo test -p wrp-protocol --lib content --locked -j 1 passed 7 tests in the decoded verification workspace"
     },
     {
       "id": "store-recovery",
@@ -279,6 +282,7 @@
     "account_directory_wire": "implemented_and_tested_transport_neutral",
     "role_directory_core_and_wire": "implemented_and_tested_transport_neutral",
     "remaining_boundary": "node transport authentication, durable signatures, quorum evidence and signed identity documents are still required before either service is called a complete network endpoint",
-    "build_note": "full wrp-node test builds require low-debug settings on the current Windows host because the default page file is insufficient"
+    "build_note": "full wrp-node test builds require low-debug settings on the current Windows host because the default page file is insufficient",
+    "content_provenance": "implemented_and_tested_bounded_manifest_binding"
   }
 }

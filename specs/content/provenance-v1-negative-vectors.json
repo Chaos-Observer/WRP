@@ -1,0 +1,23 @@
+{
+  "schema": "wrp-content-provenance-negative-vectors/1",
+  "profile": "wrp-content-provenance/1.0.0",
+  "status": "candidate",
+  "vectors": [
+    {
+      "id": "withdrawal-without-reason",
+      "expect": "withdrawal"
+    },
+    {
+      "id": "unsorted-sources",
+      "expect": "order"
+    },
+    {
+      "id": "wrong-content-digest",
+      "expect": "digest"
+    },
+    {
+      "id": "unknown-field",
+      "expect": "encoding"
+    }
+  ]
+}

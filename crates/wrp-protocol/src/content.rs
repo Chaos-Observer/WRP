@@ -8,6 +8,9 @@ pub const MAX_FILES: usize = 512;
 pub const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_PACKAGE_BYTES: u64 = 256 * 1024 * 1024;
 pub const MAX_MANIFEST_BYTES: usize = 128 * 1024;
+pub const PROVENANCE_PROFILE: &str = "wrp-content-provenance/1.0.0";
+pub const MAX_PROVENANCE_SOURCES: usize = 128;
+pub const MAX_PROVENANCE_TEXT_BYTES: usize = 192;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Kind {
@@ -55,6 +58,36 @@ pub struct Manifest {
     pub license: String,
     pub files: Vec<File>,
 }
+
+/// A bounded, data-only provenance statement for one manifest digest.
+///
+/// This record describes where a package came from and whether its publisher
+/// has withdrawn it. It does not authenticate a publisher by itself. A node
+/// must bind the canonical bytes to a signed publication or withdrawal
+/// evidence record before using the statement as an authority decision.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Provenance {
+    pub profile: String,
+    pub package: String,
+    pub content_sha256: String,
+    pub generator_id: String,
+    pub generator_version: String,
+    pub algorithm: String,
+    pub publisher: String,
+    pub published_at_unix: u64,
+    pub sources: Vec<SourceReference>,
+    pub withdrawn_at_unix: Option<u64>,
+    pub withdrawal_reason: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceReference {
+    pub source_id: String,
+    pub license: String,
+    pub sha256: String,
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
     Encoding,
@@ -66,6 +99,8 @@ pub enum Error {
     Digest,
     Package,
     License,
+    Provenance,
+    Withdrawal,
 }
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -117,6 +152,10 @@ fn digest(s: &str) -> Result<[u8; 32], Error> {
         *byte = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).map_err(|_| Error::Digest)?;
     }
     Ok(bytes)
+}
+
+fn hex_digest(bytes: &[u8; 32]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 impl Manifest {
     /// Build a one-scene data package. The caller selects the parser separately.
@@ -270,6 +309,96 @@ impl Manifest {
     }
 }
 
+fn valid_provenance_text(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= MAX_PROVENANCE_TEXT_BYTES
+        && value.bytes().all(|byte| (32..=126).contains(&byte))
+}
+
+impl Provenance {
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.profile != PROVENANCE_PROFILE
+            || !valid_provenance_text(&self.package)
+            || !valid_provenance_text(&self.generator_id)
+            || !valid_provenance_text(&self.generator_version)
+            || !valid_provenance_text(&self.algorithm)
+            || !valid_provenance_text(&self.publisher)
+            || self.published_at_unix == 0
+            || self.sources.len() > MAX_PROVENANCE_SOURCES
+        {
+            return Err(Error::Provenance);
+        }
+        digest(&self.content_sha256)?;
+        if self.sources.windows(2).any(|pair| pair[0].source_id >= pair[1].source_id) {
+            return Err(Error::Order);
+        }
+        for source in &self.sources {
+            if !valid_provenance_text(&source.source_id)
+                || !valid_provenance_text(&source.license)
+            {
+                return Err(Error::Provenance);
+            }
+            digest(&source.sha256)?;
+        }
+        match (self.withdrawn_at_unix, self.withdrawal_reason.as_deref()) {
+            (None, None) => Ok(()),
+            (Some(at), Some(reason))
+                if at >= self.published_at_unix && valid_provenance_text(reason) =>
+            {
+                Ok(())
+            }
+            _ => Err(Error::Withdrawal),
+        }
+    }
+
+    pub fn verify_manifest(&self, manifest: &Manifest) -> Result<(), Error> {
+        self.validate()?;
+        if self.package != manifest.package
+            || self.content_sha256 != hex_digest(&manifest.digest()?)
+        {
+            return Err(Error::Digest);
+        }
+        Ok(())
+    }
+
+    pub fn canonical_bytes(&self) -> Result<Vec<u8>, Error> {
+        self.validate()?;
+        let encode = || -> Result<Vec<u8>, minicbor::encode::Error<std::convert::Infallible>> {
+            let mut e = minicbor::Encoder::new(Vec::new());
+            e.array(11)?
+                .str(&self.profile)?
+                .str(&self.package)?
+                .bytes(&digest(&self.content_sha256).expect("validated digest"))?
+                .str(&self.generator_id)?
+                .str(&self.generator_version)?
+                .str(&self.algorithm)?
+                .str(&self.publisher)?
+                .u64(self.published_at_unix)?
+                .array(self.sources.len() as u64)?;
+            for source in &self.sources {
+                e.array(3)?
+                    .str(&source.source_id)?
+                    .str(&source.license)?
+                    .bytes(&digest(&source.sha256).expect("validated digest"))?;
+            }
+            match self.withdrawn_at_unix {
+                Some(at) => e.u64(at)?,
+                None => e.null()?,
+            };
+            match &self.withdrawal_reason {
+                Some(reason) => e.str(reason)?,
+                None => e.null()?,
+            };
+            Ok(e.into_writer())
+        };
+        encode().map_err(|_| Error::Encoding)
+    }
+
+    pub fn digest(&self) -> Result<[u8; 32], Error> {
+        Ok(Sha256::digest(self.canonical_bytes()?).into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -391,6 +520,72 @@ mod tests {
                 Err(Error::Encoding)
             );
         }
+    }
+
+    #[test]
+    fn provenance_binds_manifest_generator_sources_and_withdrawal_state() {
+        let manifest = manifest();
+        let provenance = Provenance {
+            profile: PROVENANCE_PROFILE.into(),
+            package: manifest.package.clone(),
+            content_sha256: hex_digest(&manifest.digest().unwrap()),
+            generator_id: "wrp.procgen.planetary".into(),
+            generator_version: "3.2.1".into(),
+            algorithm: "seeded-blue-noise".into(),
+            publisher: "did:wrp:publisher-alpha".into(),
+            published_at_unix: 100,
+            sources: vec![SourceReference {
+                source_id: "source:terrain".into(),
+                license: "CC-BY-4.0".into(),
+                sha256: format!("{:x}", Sha256::digest(b"terrain")),
+            }],
+            withdrawn_at_unix: None,
+            withdrawal_reason: None,
+        };
+        provenance.validate().unwrap();
+        provenance.verify_manifest(&manifest).unwrap();
+        assert!(!provenance.canonical_bytes().unwrap().is_empty());
+        assert_ne!(provenance.digest().unwrap(), [0; 32]);
+
+        let mut withdrawn = provenance.clone();
+        withdrawn.withdrawn_at_unix = Some(120);
+        withdrawn.withdrawal_reason = Some("superseded generator".into());
+        withdrawn.validate().unwrap();
+        let mut invalid = withdrawn.clone();
+        invalid.withdrawal_reason = None;
+        assert_eq!(invalid.validate(), Err(Error::Withdrawal));
+        let mut tampered = provenance;
+        tampered.content_sha256 = format!("{:064x}", 0);
+        assert_eq!(tampered.verify_manifest(&manifest), Err(Error::Digest));
+    }
+
+    #[test]
+    fn provenance_rejects_unsorted_duplicate_sources_and_invalid_profile() {
+        let manifest = manifest();
+        let source = |id: &str| SourceReference {
+            source_id: id.into(),
+            license: "Apache-2.0".into(),
+            sha256: format!("{:x}", Sha256::digest(id.as_bytes())),
+        };
+        let mut provenance = Provenance {
+            profile: PROVENANCE_PROFILE.into(),
+            package: manifest.package.clone(),
+            content_sha256: hex_digest(&manifest.digest().unwrap()),
+            generator_id: "generator".into(),
+            generator_version: "1".into(),
+            algorithm: "seed".into(),
+            publisher: "publisher".into(),
+            published_at_unix: 1,
+            sources: vec![source("z"), source("a")],
+            withdrawn_at_unix: None,
+            withdrawal_reason: None,
+        };
+        assert_eq!(provenance.validate(), Err(Error::Order));
+        provenance.sources = vec![source("a"), source("a")];
+        assert_eq!(provenance.validate(), Err(Error::Order));
+        provenance.sources.clear();
+        provenance.profile = "other/1".into();
+        assert_eq!(provenance.validate(), Err(Error::Provenance));
     }
 
     #[test]

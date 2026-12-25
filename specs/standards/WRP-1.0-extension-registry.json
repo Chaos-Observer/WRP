@@ -262,6 +262,22 @@
         "crates/wrp-node/src/services/role_directory.rs"
       ],
       "migration": "governance signatures and replicated decision evidence remain required before promotion"
+    },
+    {
+      "id": "wrp.content.provenance/1.0.0",
+      "kind": "content",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/content/provenance-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/content/provenance-v1-negative-vectors.json"
+      ],
+      "implementations": [
+        "crates/wrp-protocol/src/content.rs"
+      ],
+      "migration": "publisher evidence and signed withdrawal receipts remain required before promotion"
     }
   ],
   "capabilities": [

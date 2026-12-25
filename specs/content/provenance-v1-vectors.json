@@ -1,0 +1,45 @@
+{
+  "schema": "wrp-content-provenance-vectors/1",
+  "profile": "wrp-content-provenance/1.0.0",
+  "status": "candidate",
+  "vectors": [
+    {
+      "name": "published-generator-source",
+      "provenance": {
+        "profile": "wrp-content-provenance/1.0.0",
+        "package": "demo-world-v1",
+        "content_sha256": "31a05215b0abc864c203c44586be7ebe261e6db60969e4ce2646440911c09e6b",
+        "generator_id": "wrp.procgen.planetary",
+        "generator_version": "3.2.1",
+        "algorithm": "seeded-blue-noise",
+        "publisher": "did:wrp:publisher-alpha",
+        "published_at_unix": 100,
+        "sources": [
+          {
+            "source_id": "source:terrain",
+            "license": "CC-BY-4.0",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        ],
+        "withdrawn_at_unix": null,
+        "withdrawal_reason": null
+      }
+    },
+    {
+      "name": "withdrawn-package",
+      "provenance": {
+        "profile": "wrp-content-provenance/1.0.0",
+        "package": "demo-world-v1",
+        "content_sha256": "31a05215b0abc864c203c44586be7ebe261e6db60969e4ce2646440911c09e6b",
+        "generator_id": "wrp.procgen.planetary",
+        "generator_version": "3.2.1",
+        "algorithm": "seeded-blue-noise",
+        "publisher": "did:wrp:publisher-alpha",
+        "published_at_unix": 100,
+        "sources": [],
+        "withdrawn_at_unix": 120,
+        "withdrawal_reason": "superseded generator"
+      }
+    }
+  ]
+}
