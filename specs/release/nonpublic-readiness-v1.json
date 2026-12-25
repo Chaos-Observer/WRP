@@ -87,7 +87,8 @@
         "crates/wrp-replication/src/control_migration.rs",
         "tools/control_migration_oracle.py",
         "tools/test_control_migration_oracle.py",
-        "docs/current/runtime/control-migration-oracle-v1.md"
+        "docs/current/runtime/control-migration-oracle-v1.md",
+        "specs/validation/runs/control-migration-oracle-20261225.json"
       ],
       "verification": "bilateral source lock, target accept, source relinquish, target activate and pre-relinquish cancel preserve one active side, generation fencing and exact replay; the replicated application preserves canonical checkpoints and maps only verified signed receipts to the next local command",
       "local_evidence": "wrp-core and wrp-protocol tests pass in the decoded verification workspace, the wrp-replication application passes cargo check with initialization, replay, checkpoint restore and signed-receipt admission tests, and an independent dependency-free Python oracle passes the published bilateral, replay, cancellation, generation-fencing and history vectors; durable quorum receipts, authenticated transport and independent wire-level implementation remain open"

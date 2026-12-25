@@ -1,0 +1,42 @@
+{
+  "schema": "wrp.validation.run/1",
+  "run_id": "control-migration-oracle-20261225",
+  "profile": "wrp.identity.control-migration/1.0.0",
+  "implementation": "tools/control_migration_oracle.py",
+  "independent_of": "crates/wrp-core/src/control_migration.rs",
+  "source_commit": "6315613",
+  "environment": {
+    "host": "local-windows",
+    "python": "3.x",
+    "dependencies": "stdlib plus pytest already provisioned"
+  },
+  "commands": [
+    ".venv\\Scripts\\python.exe -m pytest tools/test_control_migration_oracle.py -q",
+    ".venv\\Scripts\\python.exe tools/control_migration_oracle.py"
+  ],
+  "results": {
+    "pytest": "4 passed",
+    "example": {
+      "active_phase": "Active",
+      "source_phase": "Relinquished",
+      "source_revision": 2,
+      "target_revision": 2,
+      "replayed_lock_revision": 1
+    }
+  },
+  "scope": [
+    "bilateral phase ordering",
+    "idempotent replay",
+    "pre-relinquish cancellation",
+    "generation fencing",
+    "history validation",
+    "cross-domain stale-proof non-mutation"
+  ],
+  "excluded": [
+    "Ed25519 implementation audit",
+    "quorum certificate verification",
+    "durable storage crash injection",
+    "authenticated QUIC session mounting",
+    "public IPv6 reachability"
+  ]
+}
