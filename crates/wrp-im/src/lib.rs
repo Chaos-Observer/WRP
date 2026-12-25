@@ -5,6 +5,7 @@ mod admission;
 mod backup;
 mod client;
 mod membership;
+mod moderation;
 mod wire;
 
 pub use admission::{Channel, DeviceGrant, Roster, Scope};
@@ -15,6 +16,7 @@ pub use wrp_core::{
     account::{AccountId, DeviceId},
     OperationId,
 };
+pub use moderation::{Command as ModerationCommand, Decision as ModerationDecision, Error as ModerationError, Intent as ModerationIntent, ModerationState, Outcome as ModerationOutcome, Report, ReportCategory, ReportStatus};
 
 pub const PROFILE: &str = "wrp-im-mls/1";
 pub const CAPABILITY: &str = "im.mls";

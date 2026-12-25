@@ -1,0 +1,21 @@
+{
+  "profile": "wrp.im.moderation/1.0.0",
+  "report": {
+    "evidence": "opaque SHA-256 digest only",
+    "submitter": "reporter account",
+    "moderator": "separate authenticated identity",
+    "statuses": ["open", "acknowledged", "resolved", "dismissed"]
+  },
+  "transitions": {
+    "open": ["acknowledged"],
+    "acknowledged": ["resolved", "dismissed"],
+    "resolved": [],
+    "dismissed": []
+  },
+  "invariants": [
+    "the reporter may submit but cannot moderate",
+    "the moderator may resolve or dismiss but cannot replace evidence",
+    "retries return the original decision",
+    "private evidence is never stored in the report state"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "profile": "wrp.im.moderation/1.0.0",
+  "reject": [
+    {"name": "self-report-target", "stage": "submit"},
+    {"name": "zero-evidence-digest", "stage": "submit"},
+    {"name": "non-moderator-resolution", "stage": "moderation"},
+    {"name": "stale-revision", "stage": "write"},
+    {"name": "resolved-report-reopen", "stage": "transition"},
+    {"name": "cleartext-evidence-field", "stage": "wire"}
+  ]
+}

@@ -358,6 +358,22 @@
         "crates/wrp-core/src/member_lifecycle.rs"
       ],
       "migration": "status transitions advance a domain epoch; old member receipts remain auditable and retired members never return"
+    },
+    {
+      "id": "wrp.im.moderation/1.0.0",
+      "kind": "messaging-moderation",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/im/moderation-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/im/moderation-v1-negative-vectors.json"
+      ],
+      "implementations": [
+        "crates/wrp-im/src/moderation.rs"
+      ],
+      "migration": "reports retain their operation identity and status history; evidence payloads remain private and are referenced by digest"
     }
   ],
   "capabilities": [

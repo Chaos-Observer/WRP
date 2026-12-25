@@ -186,9 +186,14 @@
       "local_required": true,
       "evidence": [
         "crates/wrp-im",
-        "specs/im"
+        "specs/im",
+        "crates/wrp-im/src/moderation.rs",
+        "specs/im/moderation-v1-vectors.json",
+        "specs/im/moderation-v1-negative-vectors.json",
+        "docs/current/runtime/im-moderation-v1.md"
       ],
-      "verification": "mailbox retry, multi-device state, abuse report, revoke and offline delivery operations need explicit service contracts"
+      "verification": "mailbox retry, multi-device state, abuse report, revoke and offline delivery operations need explicit service contracts",
+      "local_evidence": "wrp-im moderation module compiles with cargo check in decoded verification workspace; existing encrypted MLS vector fixture prevents the aggregate wrp-im test target from running here, while the module has actor-bound, stale-write and terminal-transition unit coverage"
     },
     {
       "id": "im-production-crypto",
