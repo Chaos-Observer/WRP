@@ -5,6 +5,9 @@
 //! one location and one owner at a time. A host still has to authenticate the
 //! actor and persist the state and decision atomically.
 
+pub mod components;
+pub mod view;
+
 use crate::{IdentityId, OperationId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

@@ -1,0 +1,551 @@
+{
+  "schema": "wrp-module-boundaries/1",
+  "status": "candidate",
+  "purpose": "约束逻辑模块、Rust crate、进程、仓库和领域状态之间的边界，避免目录拆分与真实隔离混淆。",
+  "source_module_catalog": "specs/architecture/module-map-v1.json",
+  "layers": {
+    "standard": {
+      "responsibility": "线格式、对象语义、状态转移、错误、证据和演进规则",
+      "examples": [
+        "Protocol",
+        "Identity",
+        "Domain",
+        "Evolution"
+      ],
+      "may_depend_on": [],
+      "must_not_depend_on": [
+        "Platform",
+        "Web",
+        "NodeInstance"
+      ]
+    },
+    "kernel": {
+      "responsibility": "纯确定性状态模型、授权判断和可重放转换",
+      "examples": [
+        "Identity",
+        "Authorization",
+        "State",
+        "Asset",
+        "Things",
+        "Agent",
+        "Arbitration",
+        "World"
+      ],
+      "may_depend_on": [
+        "standard"
+      ],
+      "must_not_depend_on": [
+        "network",
+        "store",
+        "runtime",
+        "platform"
+      ]
+    },
+    "adapter": {
+      "responsibility": "网络、存储、外部设备、复制和内容保管适配",
+      "examples": [
+        "Connection",
+        "IO",
+        "Store",
+        "Event",
+        "Replication",
+        "Content"
+      ],
+      "may_depend_on": [
+        "standard",
+        "kernel"
+      ],
+      "must_not_depend_on": [
+        "platform"
+      ]
+    },
+    "runtime": {
+      "responsibility": "本地装配、资源限制、生命周期、调用门控和恢复",
+      "examples": [
+        "Runtime",
+        "Ops"
+      ],
+      "may_depend_on": [
+        "standard",
+        "kernel",
+        "adapter"
+      ],
+      "must_not_depend_on": [
+        "global_authority",
+        "portal_authority"
+      ]
+    },
+    "application": {
+      "responsibility": "SDK、社交、IM、世界客户端、参考实例和官方门户",
+      "examples": [
+        "Social",
+        "IM",
+        "SDK",
+        "Examples",
+        "Platform"
+      ],
+      "may_depend_on": [
+        "standard",
+        "kernel",
+        "adapter",
+        "runtime"
+      ],
+      "must_not_depend_on": [
+        "private_state_internals",
+        "replica_storage_internals"
+      ]
+    }
+  },
+  "crate_policy": {
+    "rule": "逻辑模块与 crate 不要求一对一。crate 是编译、依赖和发布边界，模块是协议责任边界。",
+    "required_facade": "跨 crate 只能依赖公开 facade、稳定类型和候选 profile，不得引用另一个 crate 的 src 私有路径。",
+    "state_rule": "一个 DomainId 只能有一个决定权威。Runtime、Platform、目录和中继不能写入域状态。",
+    "compatibility_rule": "改变规范字节、状态语义或授权含义必须提升 profile 版本并保留旧向量。",
+    "process_rule": "进程隔离只有在密钥、故障域或升级节奏确实不同且经过协议边界时才有意义。同机进程不自动形成独立运营者。"
+  },
+  "crates": {
+    "wrp-core": {
+      "layer": "kernel",
+      "owns": [
+        "Identity",
+        "Authorization",
+        "Asset",
+        "Things",
+        "Compute",
+        "Agent",
+        "Arbitration",
+        "Vault"
+      ],
+      "forbidden": [
+        "Connection",
+        "Store",
+        "Runtime",
+        "Platform"
+      ]
+    },
+    "wrp-protocol": {
+      "layer": "standard",
+      "owns": [
+        "Protocol",
+        "Domain",
+        "Evolution"
+      ],
+      "forbidden": [
+        "service_state",
+        "web",
+        "replica_storage"
+      ],
+      "supports": [
+        "Evolution"
+      ]
+    },
+    "wrp-framework": {
+      "layer": "runtime",
+      "owns": [
+        "Runtime",
+        "Evolution"
+      ],
+      "forbidden": [
+        "domain_authority",
+        "network_io",
+        "portal_state"
+      ]
+    },
+    "wrp-transport-quic": {
+      "layer": "adapter",
+      "owns": [
+        "Security",
+        "Connection"
+      ],
+      "forbidden": [
+        "account_authority",
+        "asset_authority",
+        "world_authority"
+      ]
+    },
+    "wrp-store": {
+      "layer": "adapter",
+      "owns": [
+        "Store",
+        "Event",
+        "IO"
+      ],
+      "forbidden": [
+        "consensus",
+        "account_authority",
+        "portal_state"
+      ],
+      "supports": [
+        "IO",
+        "Content"
+      ]
+    },
+    "wrp-replication": {
+      "layer": "adapter",
+      "owns": [
+        "Replication",
+        "State",
+        "Event",
+        "Domain",
+        "Identity",
+        "Authorization",
+        "Asset",
+        "Compute",
+        "Social",
+        "IM",
+        "World",
+        "Things",
+        "Arbitration"
+      ],
+      "forbidden": [
+        "web_ui",
+        "global_identity_authority",
+        "implicit_cross_domain_write"
+      ],
+      "supports": [
+        "Identity",
+        "Domain",
+        "Authorization",
+        "State",
+        "Event",
+        "Compute",
+        "Asset",
+        "Things",
+        "Interaction",
+        "Social",
+        "IM",
+        "Agent",
+        "Arbitration",
+        "World",
+        "Examples"
+      ]
+    },
+    "wrp-world": {
+      "layer": "kernel",
+      "owns": [
+        "World",
+        "Interaction",
+        "Things"
+      ],
+      "forbidden": [
+        "network_transport",
+        "global_clock",
+        "account_private_keys"
+      ],
+      "supports": [
+        "Things",
+        "Examples"
+      ]
+    },
+    "wrp-world-store": {
+      "layer": "adapter",
+      "owns": [
+        "Store",
+        "World"
+      ],
+      "forbidden": [
+        "wire_protocol",
+        "global_authority"
+      ],
+      "supports": [
+        "Store",
+        "World"
+      ]
+    },
+    "wrp-social": {
+      "layer": "application",
+      "owns": [
+        "Social",
+        "IM",
+        "Content"
+      ],
+      "forbidden": [
+        "account_control_keys",
+        "replica_vote",
+        "plaintext_private_mail"
+      ],
+      "supports": [
+        "Event",
+        "Content",
+        "IM"
+      ]
+    },
+    "wrp-social-store": {
+      "layer": "adapter",
+      "owns": [
+        "Store",
+        "Social",
+        "IM"
+      ],
+      "forbidden": [
+        "identity_authority",
+        "unencrypted_private_payload"
+      ],
+      "supports": [
+        "Store",
+        "IM"
+      ]
+    },
+    "wrp-im": {
+      "layer": "application",
+      "owns": [
+        "IM"
+      ],
+      "forbidden": [
+        "plaintext_server_message",
+        "account_recovery_authority"
+      ]
+    },
+    "wrp-node": {
+      "layer": "runtime",
+      "owns": [
+        "IO",
+        "Connection",
+        "Runtime",
+        "SDK",
+        "Ops",
+        "Content",
+        "Social",
+        "IM",
+        "Agent",
+        "World",
+        "Interaction",
+        "Asset",
+        "Vault",
+        "Examples"
+      ],
+      "forbidden": [
+        "global_authority",
+        "implicit_role_escalation",
+        "direct_foreign_domain_write"
+      ],
+      "supports": [
+        "Connection",
+        "Identity",
+        "Domain",
+        "Authorization",
+        "Event",
+        "Store",
+        "Runtime",
+        "Compute",
+        "Asset",
+        "Interaction",
+        "Social",
+        "IM",
+        "Agent",
+        "World",
+        "Vault",
+        "Evolution"
+      ]
+    }
+  },
+  "module_ownership": {
+    "Protocol": {
+      "primary": "wrp-protocol",
+      "facade": "wrp_protocol"
+    },
+    "Security": {
+      "primary": "wrp-transport-quic",
+      "facade": "wrp_transport_quic"
+    },
+    "IO": {
+      "primary": "wrp-node",
+      "support": [
+        "wrp-store"
+      ],
+      "facade": "wrp_node::runtime"
+    },
+    "Connection": {
+      "primary": "wrp-transport-quic",
+      "support": [
+        "wrp-node"
+      ],
+      "facade": "wrp_node::connection"
+    },
+    "Identity": {
+      "primary": "wrp-core",
+      "support": [
+        "wrp-replication",
+        "wrp-node"
+      ],
+      "facade": "wrp_core::account"
+    },
+    "Domain": {
+      "primary": "wrp-protocol",
+      "support": [
+        "wrp-replication",
+        "wrp-node"
+      ],
+      "facade": "wrp_protocol::membership"
+    },
+    "Authorization": {
+      "primary": "wrp-core",
+      "support": [
+        "wrp-replication",
+        "wrp-node"
+      ],
+      "facade": "wrp_core::authorization"
+    },
+    "State": {
+      "primary": "wrp-replication",
+      "support": [],
+      "facade": "wrp_replication"
+    },
+    "Event": {
+      "primary": "wrp-store",
+      "support": [
+        "wrp-social",
+        "wrp-replication",
+        "wrp-node"
+      ],
+      "facade": "wrp_store"
+    },
+    "Store": {
+      "primary": "wrp-store",
+      "support": [
+        "wrp-world-store",
+        "wrp-social-store",
+        "wrp-node"
+      ],
+      "facade": "wrp_store"
+    },
+    "Replication": {
+      "primary": "wrp-replication",
+      "facade": "wrp_replication"
+    },
+    "Runtime": {
+      "primary": "wrp-framework",
+      "support": [
+        "wrp-node"
+      ],
+      "facade": "wrp_framework"
+    },
+    "Content": {
+      "primary": "wrp-node",
+      "support": [
+        "wrp-store",
+        "wrp-social"
+      ],
+      "facade": "wrp_node::services"
+    },
+    "Compute": {
+      "primary": "wrp-core",
+      "support": [
+        "wrp-replication",
+        "wrp-node"
+      ],
+      "facade": "wrp_core::compute"
+    },
+    "Asset": {
+      "primary": "wrp-core",
+      "support": [
+        "wrp-replication",
+        "wrp-node"
+      ],
+      "facade": "wrp_core::asset_instance"
+    },
+    "Things": {
+      "primary": "wrp-core",
+      "support": [
+        "wrp-world",
+        "wrp-replication"
+      ],
+      "facade": "wrp_core::asset_instance"
+    },
+    "Interaction": {
+      "primary": "wrp-world",
+      "support": [
+        "wrp-replication",
+        "wrp-node"
+      ],
+      "facade": "wrp_world"
+    },
+    "Social": {
+      "primary": "wrp-social",
+      "support": [
+        "wrp-replication",
+        "wrp-node"
+      ],
+      "facade": "wrp_social"
+    },
+    "IM": {
+      "primary": "wrp-im",
+      "support": [
+        "wrp-social",
+        "wrp-social-store",
+        "wrp-replication",
+        "wrp-node"
+      ],
+      "facade": "wrp_im"
+    },
+    "Agent": {
+      "primary": "wrp-core",
+      "support": [
+        "wrp-replication",
+        "wrp-node"
+      ],
+      "facade": "wrp_core::agent"
+    },
+    "Arbitration": {
+      "primary": "wrp-core",
+      "support": [
+        "wrp-replication"
+      ],
+      "facade": "wrp_core::arbitration"
+    },
+    "World": {
+      "primary": "wrp-world",
+      "support": [
+        "wrp-world-store",
+        "wrp-replication",
+        "wrp-node"
+      ],
+      "facade": "wrp_world"
+    },
+    "Vault": {
+      "primary": "wrp-core",
+      "support": [
+        "wrp-node"
+      ],
+      "facade": "wrp_core::vault"
+    },
+    "SDK": {
+      "primary": "wrp-node",
+      "facade": "wrp_node::clients"
+    },
+    "Ops": {
+      "primary": "wrp-node",
+      "facade": "wrp_node::runtime"
+    },
+    "Evolution": {
+      "primary": "wrp-framework",
+      "support": [
+        "wrp-protocol",
+        "wrp-node"
+      ],
+      "facade": "wrp_framework::evolution"
+    },
+    "Examples": {
+      "primary": "wrp-node",
+      "support": [
+        "wrp-world",
+        "wrp-replication"
+      ],
+      "facade": "wrp_trial"
+    }
+  },
+  "split_triggers": [
+    "模块需要独立的安全威胁模型、密钥生命周期或故障域",
+    "模块需要独立版本、兼容窗口和漏洞响应，而现有 crate 无法保持兼容",
+    "模块存在第二个独立实现或第三方实现需求",
+    "模块跨越两个以上层级，导致核心类型依赖网络、存储或 Runtime",
+    "编译、测试或发布节奏已经明显阻碍其他模块迭代",
+    "模块需要独立进程才能限制资源、权限或故障传播"
+  ],
+  "non_split_rules": [
+    "仅仅因为模块有一个名字，不足以创建 crate",
+    "仅仅为了目录看起来对称，不拆分代码",
+    "不能用进程数量伪造独立运营者或复制成员",
+    "不能把共享类型复制到多个 crate，造成序列化和身份语义分叉"
+  ]
+}

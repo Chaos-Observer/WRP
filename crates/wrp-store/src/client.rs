@@ -36,6 +36,7 @@ pub struct Saved {
 
 pub struct ClientJournal {
     db: Connection,
+    binding: [u8; 32],
 }
 
 fn load(db: &Connection, account: AccountId, op: OperationId) -> Result<Option<Saved>, Error> {
@@ -62,12 +63,73 @@ fn load(db: &Connection, account: AccountId, op: OperationId) -> Result<Option<S
 }
 
 impl ClientJournal {
+    /// Capture the exact validated contents for a maintenance window.
+    pub fn maintenance_anchor(
+        &mut self,
+    ) -> std::result::Result<crate::maintenance::Anchor, crate::maintenance::Error> {
+        self.maintenance(None).map(|report| report.preserved)
+    }
+    /// Repack SQLite pages while keeping every logical record. The caller
+    /// must stop writers and supply the latest externally trusted anchor.
+    pub fn compact(
+        &mut self,
+        expected: crate::maintenance::Anchor,
+    ) -> std::result::Result<crate::maintenance::Report, crate::maintenance::Error> {
+        self.maintenance(Some(expected))
+    }
+    fn maintenance(
+        &mut self,
+        expected: Option<crate::maintenance::Anchor>,
+    ) -> std::result::Result<crate::maintenance::Report, crate::maintenance::Error> {
+        use crate::maintenance::{maintain, Error, Schema};
+        let binding = self.binding;
+        let schema = Schema {
+            id: APP_ID,
+            version: VERSION,
+            scans: &[
+                "SELECT id,binding FROM scope ORDER BY id",
+                "SELECT account,op,request,decision FROM outbox ORDER BY account,op",
+                "SELECT account,seq,body FROM inbox ORDER BY account,seq",
+            ],
+        };
+        maintain(&mut self.db, schema, expected, |db| {
+            let ok: bool = db.query_row(
+                "SELECT (SELECT count(*) FROM scope WHERE id=1 AND binding=?1)=1
+                AND (SELECT count(*) FROM inbox)<=?2 AND (SELECT count(*) FROM outbox)<=?2
+                AND NOT EXISTS(SELECT 1 FROM outbox WHERE account=zeroblob(32) OR op=zeroblob(16))
+                AND NOT EXISTS(SELECT 1 FROM inbox WHERE account=zeroblob(32))",
+                params![binding, MAX_ENTRIES],
+                |r| r.get(0),
+            )?;
+            if !ok {
+                return Err(Error::Invalid);
+            }
+            Ok(())
+        })
+    }
+
     /// Never adopt a nonempty unrelated database or replace its binding.
     pub fn open(path: impl AsRef<Path>, binding: [u8; 32]) -> Result<Self, Error> {
+        Self::connect(path.as_ref(), binding, true)
+    }
+
+    /// A restart is not enrollment. Do not initialize an absent or empty DB.
+    pub fn resume(path: impl AsRef<Path>, binding: [u8; 32]) -> Result<Self, Error> {
+        Self::connect(path.as_ref(), binding, false)
+    }
+
+    fn connect(path: &Path, binding: [u8; 32], initialize: bool) -> Result<Self, Error> {
         if binding == [0; 32] {
             return Err(bad("empty client scope"));
         }
-        let mut db = Connection::open(path)?;
+        let mut db = if initialize {
+            Connection::open(path)?
+        } else {
+            if !path.is_file() {
+                return Err(bad("missing client journal"));
+            }
+            Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?
+        };
         db.busy_timeout(Duration::from_secs(5))?;
         db.pragma_update(None, "synchronous", "FULL")?;
         {
@@ -79,7 +141,7 @@ impl ClientJournal {
                 [],
                 |r| r.get(0),
             )?;
-            if app == 0 && version == 0 && objects == 0 {
+            if initialize && app == 0 && version == 0 && objects == 0 {
                 tx.execute_batch("
                     CREATE TABLE scope (id INTEGER PRIMARY KEY CHECK(id=1), binding BLOB NOT NULL CHECK(length(binding)=32)) STRICT;
                     CREATE TABLE outbox (
@@ -125,7 +187,48 @@ impl ClientJournal {
             return Err(bad("client WAL unavailable"));
         }
         db.pragma_update(None, "synchronous", "FULL")?;
-        Ok(Self { db })
+        Ok(Self { db, binding })
+    }
+
+    /// Operator-only backup of a quiescent *client* namespace into a new
+    /// private local file. The result is as sensitive as the original. Keep
+    /// the independent anchor, never treat a copy as a live second writer.
+    /// Any abandoned destination on failure must remain quarantined.
+    pub fn backup_local(
+        &mut self,
+        destination: &Path,
+        expected: crate::maintenance::Anchor,
+    ) -> Result<(), crate::maintenance::Error> {
+        use crate::maintenance::Error as Check;
+        if !destination.is_absolute() || !destination.parent().is_some_and(Path::is_dir) {
+            return Err(Check::Invalid);
+        }
+        let path = destination.to_str().ok_or(Check::Invalid)?;
+        if self.maintenance_anchor()? != expected {
+            return Err(Check::Stale);
+        }
+        // Reserve the name without overwriting an existing file, including
+        // the source. Both directories are private, trusted operator inputs.
+        let mut options = std::fs::OpenOptions::new();
+        options.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        drop(options.open(destination).map_err(|_| Check::Storage)?);
+        self.db.execute("VACUUM INTO ?1", [path])?;
+        let mut check = Self::resume(destination, self.binding).map_err(|_| Check::Invalid)?;
+        if check.maintenance_anchor()? != expected || self.maintenance_anchor()? != expected {
+            return Err(Check::Changed);
+        }
+        drop(check);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(destination)
+            .and_then(|f| f.sync_all())
+            .map_err(|_| Check::Storage)?;
+        Ok(())
     }
 
     /// True only for the process that first saved this request. A false return
@@ -255,12 +358,44 @@ impl ClientJournal {
         after: u64,
         page: &[(u64, Vec<u8>)],
     ) -> Result<usize, Error> {
+        self.save_page(account, after, page, false)?
+            .ok_or_else(|| bad("unexpected cursor conflict"))
+    }
+
+    /// Compare and append in a single writer transaction. Unlike accept_page,
+    /// a competing poll that advanced the same cursor is a visible conflict.
+    pub fn advance(
+        &mut self,
+        account: AccountId,
+        after: u64,
+        page: &[(u64, Vec<u8>)],
+    ) -> Result<bool, Error> {
+        Ok(self.save_page(account, after, page, true)?.is_some())
+    }
+
+    fn save_page(
+        &mut self,
+        account: AccountId,
+        after: u64,
+        page: &[(u64, Vec<u8>)],
+        exact: bool,
+    ) -> Result<Option<usize>, Error> {
         if account.0 == [0; 32] || after > i64::MAX as u64 || page.len() > MAX_PAGE {
             return Err(bad("invalid client event page"));
         }
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if exact {
+            let current: i64 = tx.query_row(
+                "SELECT coalesce(max(seq),0) FROM inbox WHERE account=?1",
+                params![&account.0[..]],
+                |r| r.get(0),
+            )?;
+            if current != after as i64 {
+                return Ok(None);
+            }
+        }
         if after != 0
             && !tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM inbox WHERE account=?1 AND seq=?2)",
@@ -302,7 +437,7 @@ impl ClientJournal {
             cursor = *seq;
         }
         tx.commit()?;
-        Ok(added as usize)
+        Ok(Some(added as usize))
     }
 
     /// Internal history only. The caller must enforce current read permissions.

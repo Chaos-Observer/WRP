@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openwrp.space/schemas/account-authorization-v1-candidate.json",
+  "title": "WRP account and authorization candidate contract",
+  "type": "object",
+  "required": [
+    "schema",
+    "status",
+    "identity_model",
+    "account_lifecycle",
+    "crud_contract",
+    "authorization_model",
+    "required_invariants",
+    "account_workflows",
+    "conformance"
+  ],
+  "properties": {
+    "schema": {
+      "const": "wrp-identity-account-authorization/1-candidate"
+    },
+    "status": {
+      "const": "candidate"
+    },
+    "identity_model": {
+      "type": "object",
+      "required": [
+        "account_id",
+        "device_id",
+        "agent_id",
+        "domain_id",
+        "identity_document",
+        "directory"
+      ]
+    },
+    "account_lifecycle": {
+      "type": "object",
+      "required": [
+        "states",
+        "transitions",
+        "tombstone",
+        "account_creation",
+        "account_migration"
+      ]
+    },
+    "crud_contract": {
+      "type": "array",
+      "minItems": 7,
+      "items": {
+        "type": "object",
+        "required": [
+          "operation",
+          "intent",
+          "authority",
+          "current_status",
+          "existing_coverage"
+        ]
+      }
+    },
+    "authorization_model": {
+      "type": "object",
+      "required": [
+        "layers",
+        "evaluation_order",
+        "principal_kinds",
+        "role_catalog",
+        "role_inheritance",
+        "deny_rule",
+        "cross_domain",
+        "device_capabilities",
+        "agent_delegation",
+        "high_risk_changes",
+        "high_risk_rule",
+        "operator_boundary",
+        "portal_boundary",
+        "role_catalog_lifecycle",
+        "role_catalog_scope"
+      ]
+    },
+    "required_invariants": {
+      "type": "array",
+      "minItems": 9
+    },
+    "account_workflows": {
+      "type": "array",
+      "minItems": 4
+    },
+    "conformance": {
+      "type": "object",
+      "required": [
+        "positive_vectors",
+        "negative_vectors",
+        "required_cross_implementation"
+      ]
+    }
+  },
+  "additionalProperties": true
+}

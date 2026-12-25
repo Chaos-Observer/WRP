@@ -14,6 +14,8 @@ use std::{collections::BTreeSet, net::SocketAddr, sync::Arc, time::Duration};
 use tokio::time::{timeout_at, Instant};
 use wrp_protocol::{Frame, NodeId, MAX_FRAME_BYTES};
 
+pub mod migration;
+
 pub const ALPN: &[u8] = b"wrp-alpha/1";
 pub const MAX_PEER_PINS: usize = 256;
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);

@@ -6,8 +6,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 pub mod account;
+pub mod account_directory;
 pub mod agent;
+pub mod arbitration;
 pub mod asset_instance;
+pub mod authorization;
+pub mod compute;
+pub mod operation;
 pub mod transfer;
 pub mod vault;
 

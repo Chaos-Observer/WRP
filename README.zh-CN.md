@@ -35,7 +35,7 @@ cargo +1.89.0 build --workspace --bins --locked
 - [`conformance/python/`](conformance/python/) 保存仅供验证使用的 Python 模型与测试辅助模块。运行时实现由 Rust 工作区提供。
 - [`experiments/`](experiments/) 是隔离的 Link 与 replay 实验，不是生产运行时。
 
-从 [`docs/README.md`](docs/README.md) 开始。首读[分布式设计基线](docs/current/first-distributed-design.md)、[协议边界](docs/current/architecture/protocol.md)、[分布式写入语义](docs/current/runtime/distributed-write-semantics-v1.md)和[发布条件](docs/current/release-design/README.md)。
+从 [`docs/README.md`](docs/README.md) 开始。首读[首版发布梳理](docs/current/architecture/first-release-readiness.md)、[协议边界](docs/current/architecture/protocol.md)、[分布式写入语义](docs/current/runtime/distributed-write-semantics-v1.md)和[发布条件](docs/current/release-design/README.md)。
 
 [实验性加密消息](specs/im/README.md)单独验证与 OpenMLS 的互通。Alpha 预览包内的社交服务仍使用合成信封，请勿输入真实私信。
 
@@ -53,6 +53,16 @@ python tools/verify.py --jobs 1
 ```
 
 门户验证请进入 [`WRP-Platform`](https://github.com/Chaos-Observer/WRP-Platform) 执行 `pnpm install --frozen-lockfile`、`pnpm check`、`pnpm verify:trial` 和 `pnpm verify:suite`。
+
+## 如何组合节点
+
+[WRP 规约](specs/README.md)定义互通语义。[Rust 框架](crates/wrp-framework/src/lib.rs)提供可选的组合工具。[WRP Node](crates/wrp-node/README.md)交付参考程序，每个节点实例由自己的 Runtime 管理本地角色。跨节点的成员与决定归各自的域。第三方可独立实现规约。
+
+用当前源码构建后，执行 `./target/debug/wrp-trial plan --list` 列出模板，`plan world-and-community` 查看双域组合，`plan --module IM` 查看消息角色和操作。命令只做离线检查。参见[架构分层](docs/current/architecture/modules.md)、[功能目录](docs/current/architecture/module-functions.md)、[组合与恢复](docs/current/architecture/implementation-composition.md)及[实现证据](docs/current/architecture/module-index.md)。
+
+用 `wrp-trial plan --architecture` 查看层次关系，`plan --gaps` 查询各角色仍缺的场景和验收门槛。运行 [`wrp-trial create 42 --quorum-ipv6`](docs/current/architecture/implementation-composition.md#用一条创作链验证组合) 可在本机验证从创作授权、工作者改派和主节点切换到世界发布的完整示例。三个域使用九个回环副本，采用合成授权，跨域准入在进程内进行。
+
+用 `plan --services` 与 `plan --applications` 对照哪些复制应用有独立程序入口。`plan --workflow region-handoff` 展开跨区参与者、调用条件和验收门槛。运行 [`wrp-trial cross --quorum-ipv6`](docs/current/architecture/implementation-composition.md#两个区域交接一个化身) 可在本机两个复制组中验证取消、源区切主恢复和化身唯一激活。另支持 `--quorum-ipv4` 回环。
 
 ## 关键边界
 

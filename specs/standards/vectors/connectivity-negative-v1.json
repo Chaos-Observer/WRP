@@ -1,0 +1,15 @@
+{
+  "profile": "wrp.connectivity.zero-config/1.0.0",
+  "cases": [
+    {
+      "id": "untrusted-route",
+      "class": "negative",
+      "expect": "WRP-ERR-AUTHORITY"
+    },
+    {
+      "id": "malformed-endpoint",
+      "class": "negative",
+      "expect": "WRP-ERR-BOUNDS"
+    }
+  ]
+}

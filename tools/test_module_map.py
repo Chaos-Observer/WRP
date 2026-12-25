@@ -16,6 +16,53 @@ class ModuleMap(TestCase):
         self.assertEqual(review.render(self.data, graph), review.local_file(review.INDEX).read_text(encoding='utf8'))
         self.assertEqual(self.data, original)
 
+    def test_review_requires_one_exact_role_per_operation(self):
+        contract = next(m for m in review.load(review.CONTRACTS)["modules"] if m["id"] == "IO")
+        for fault in ("omit", "duplicate", "role", "operation", "empty"):
+            row = deepcopy(self.rows["IO"])
+            items = row["operation_review"]
+            if fault == "omit":
+                items.pop()
+            elif fault == "duplicate":
+                items.append(deepcopy(items[0]))
+            elif fault == "role":
+                items[0]["role"] = "device_adapter"
+            elif fault == "operation":
+                items[0]["operations"][0] = "invented"
+            else:
+                items[0]["operations"].clear()
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                review.review_pairs(row, contract)
+
+    def test_review_does_not_manufacture_a_test_or_promote_a_scenario(self):
+        contract = next(m for m in review.load(review.CONTRACTS)["modules"] if m["id"] == "IO")
+        for fault in ("outside", "unknown", "renamed", "promote", "dangling", "doc", "no_scope", "fabricate"):
+            row = deepcopy(self.rows["IO"])
+            example = next(i for i in row["operation_review"] if i["level"] == "scenario")
+            if fault == "outside":
+                example["source"] = "crates/../tools/verify_module_map.py"
+            elif fault == "unknown":
+                example["level"] = "physical"
+            elif fault == "renamed":
+                example["test"]["name"] = "imaginary_success"
+            elif fault == "promote":
+                example["level"] = "unmapped"
+            elif fault == "dangling":
+                example["test"] = None
+            elif fault == "doc":
+                example["source"] = "docs/README.md"
+            elif fault == "no_scope":
+                example["scope"] = " "
+            else:
+                example["test"]["passed"] = True
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                review.review_pairs(row, contract)
+
+    def test_review_header_is_independent_of_the_catalog_version(self):
+        self.data["operation_review_version"] = "other"
+        with self.assertRaises(ValueError):
+            review.validate(self.data)
+
     def test_unassigned_or_duplicate_work(self):
         for field in ('architecture', 'release'):
             for extra in (True, False):
@@ -30,7 +77,7 @@ class ModuleMap(TestCase):
                     review.validate(invalid)
 
     def test_cycles_unknown_contracts_and_unmapped_proposals(self):
-        for field, value in [('requires', ['Runtime']), ('requires', ['Undeclared']),
+        for field, value in [('requires', ['Protocol']), ('requires', ['Undeclared']),
                              ('components', ['C99']), ('interfaces', ['I00']), ('proposal', 'WRP-Link')]:
             invalid = deepcopy(self.data)
             next(r for r in invalid['components'] if r['id'] == 'Protocol')[field] = value

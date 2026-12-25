@@ -6,7 +6,10 @@
 
 | 用途 | 入口 | 复核命令 |
 | --- | --- | --- |
-| 组件、需求、接口和场景 | [架构清单](architecture/v1.2.json) · [模块映射](architecture/module-map-v1.json) | `python tools/verify_architecture.py` 和 `python tools/verify_module_map.py` |
+| 模块边界与 crate 组合 | [模块边界策略](../docs/current/architecture/module-boundary-policy.md) · [机器边界清单](architecture/module-boundaries-v1.json) | `python tools/verify_module_boundaries.py` |
+| 系统责任、模块契约与组合 | [C01–C16 架构清单](architecture/v1.2.json) · [模块映射](architecture/module-map-v1.json) · [模块功能契约](architecture/module-contracts-v2-candidate.json) · [契约 Schema](architecture/module-contracts-v2-candidate.schema.json) | `python tools/verify_architecture.py`、`python tools/verify_module_map.py` 和 `python tools/verify_module_contracts.py` |
+| 双域互操作 | [转移契约与双方批准向量](architecture/bilateral-transfer-v1-candidate-vectors.json) | `node conformance/node/check_bilateral_transfer_v1.mjs` 和 `cargo +1.89.0 test --locked -p wrp-protocol interop::` |
+| 预登记投票者换席 | [受控换席签名向量](architecture/managed-seats-v1-candidate-vectors.json) | `node conformance/node/check_managed_seats_v1.mjs` 与 `cargo +1.89.0 test --locked -p wrp-replication --test membership` |
 | 发布依赖、验收项及阻塞原因 | [v1 发布计划](release/v1-design-plan.json) | `python tools/verify_release_design.py` |
 | 发现、路由与撤销 | [P2P](p2p/README.md) · [通告](connectivity/zero-config-v1-vectors.json) · [撤销](connectivity/route-withdrawal-v1-vectors.json) | `node conformance/node/check_peer_advertisement_v1.mjs`、`node conformance/node/check_zero_config_v1.mjs`、`node conformance/node/check_route_withdrawal_v1.mjs` |
 | 设备与加密消息 | [实验版本](im/README.md) · [设备和消息绑定向量](im/binding-v1-vectors.json) · [设备密钥备份规约](im/device-key-backup.md) · [合成备份向量](im/device-key-backup-v1-vectors.json) | `node conformance/node/check_im_binding_v1.mjs`、`node conformance/node/check_im_device_backup_v1.mjs`、`cargo +1.89.0 test --locked -p wrp-im` 与 `cargo +stable test --locked --manifest-path conformance/rust/im-interop/Cargo.toml` |
@@ -17,3 +20,14 @@
 资产工具的输出位置应使用新的本地目录。结构检查通过只说明引用和依赖可解析。向量验证说明指定样例能被对应实现一致解释。部署能力需另行给出版本、环境、网络范围与实测结果。
 
 每次不兼容变更应分配新的 profile，保留旧向量，记录升级与拒绝条件。禁止把用户私钥、设备凭据或未脱敏的真实请求作为测试向量。
+
+| 账户、身份与分级授权 | [候选账户授权契约](identity/account-authorization-v1-candidate.json) · [账户正向向量](identity/account-authorization-v1-vectors.json) · [账户负向向量](identity/account-authorization-v1-negative-vectors.json) | `python tools/verify_standard_baseline.py` 与 `python tools/test_standard_baseline.py` |
+
+## 标准冻结基线
+
+[WRP 1.0 首版标准基线](standards/WRP-1.0-baseline.md)统一定义标准、Framework、Runtime、Node、Domain、ReplicaGroup 和 Platform 的层级边界。
+[扩展注册表](standards/WRP-1.0-extension-registry.json)与[注册表 Schema](standards/WRP-1.0-extension-registry.schema.json)登记剖面、能力、错误码、证据类型、传输适配和存储迁移。
+
+运行 `python tools/verify_standard_baseline.py` 检查版本、命名空间、向量覆盖、迁移策略、模块目录和发布门槛。运行 `python tools/test_standard_baseline.py` 执行正向和负向回归。
+
+首版预览目标是 `C3-distributed`。公网 IPv6、跨运营者真实网络、恶意节点模型、真实外设和生产级 3D 客户端仍要通过 `C4-public-network` 门槛验证，不能由本机回环证据替代。

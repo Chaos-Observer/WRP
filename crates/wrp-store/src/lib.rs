@@ -1,6 +1,8 @@
 //! Local operator-controlled journal. Authentication, networking, consensus and
 //! external rollback protection must be supplied by the runtime profile.
 pub mod client;
+pub mod effects;
+pub mod maintenance;
 pub mod publisher;
 #[cfg(test)]
 mod testdir;
@@ -49,6 +51,35 @@ pub struct Journal {
 }
 
 impl Journal {
+    /// Capture the exact validated contents for a maintenance window.
+    pub fn maintenance_anchor(
+        &mut self,
+    ) -> std::result::Result<crate::maintenance::Anchor, crate::maintenance::Error> {
+        self.maintenance(None).map(|report| report.preserved)
+    }
+    /// Repack SQLite pages while keeping every logical record. The caller
+    /// must stop writers and supply the latest externally trusted anchor.
+    pub fn compact(
+        &mut self,
+        expected: crate::maintenance::Anchor,
+    ) -> std::result::Result<crate::maintenance::Report, crate::maintenance::Error> {
+        self.maintenance(Some(expected))
+    }
+    fn maintenance(
+        &mut self,
+        expected: Option<crate::maintenance::Anchor>,
+    ) -> std::result::Result<crate::maintenance::Report, crate::maintenance::Error> {
+        use crate::maintenance::{maintain, Error, Schema};
+        let schema = Schema {
+            id: APPLICATION_ID,
+            version: SCHEMA_VERSION,
+            scans: &["SELECT revision,intent,decision FROM decisions ORDER BY revision"],
+        };
+        maintain(&mut self.connection, schema, expected, |db| {
+            replay(db).map(|_| ()).map_err(|_| Error::Invalid)
+        })
+    }
+
     /// Opens an existing journal or initializes an otherwise empty database.
     /// The path is operator-selected and must be in a private data directory.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, JournalError> {
@@ -195,6 +226,27 @@ mod tests {
                 quantity,
             },
         }
+    }
+    #[test]
+    fn maintenance_preserves_domain_replay_and_original_revision() {
+        let db = TestDb::new();
+        let mut journal = Journal::open(&db.0).unwrap();
+        let original = issue(1, 0, 9);
+        journal.apply(original.clone()).unwrap();
+        let stale = journal.maintenance_anchor().unwrap();
+        journal.apply(issue(2, 1, 7)).unwrap();
+        assert_eq!(journal.compact(stale), Err(maintenance::Error::Stale));
+        let current = journal.maintenance_anchor().unwrap();
+        let previous = journal.snapshot().unwrap();
+        journal.compact(current).unwrap();
+        drop(journal);
+        let mut journal = Journal::open(&db.0).unwrap();
+        assert_eq!(journal.maintenance_anchor().unwrap(), current);
+        assert_eq!(journal.snapshot().unwrap(), previous);
+        let receipt = journal.apply(original).unwrap();
+        assert!(receipt.replayed);
+        assert_eq!(receipt.revision, 1);
+        assert_eq!(journal.snapshot().unwrap(), previous);
     }
     #[test]
     fn reopen_and_retry_preserve_one_decision() {

@@ -1,0 +1,75 @@
+{
+  "profile": "wrp.identity.account-authorization/1-candidate",
+  "cases": [
+    {
+      "id": "stale-control-epoch",
+      "class": "negative",
+      "expect": "WRP-ERR-CONFLICT"
+    },
+    {
+      "id": "unknown-device",
+      "class": "negative",
+      "expect": "WRP-ERR-AUTHORITY"
+    },
+    {
+      "id": "cross-domain-role-reuse",
+      "class": "negative",
+      "expect": "WRP-ERR-AUTHORITY"
+    },
+    {
+      "id": "expired-agent-delegation",
+      "class": "negative",
+      "expect": "WRP-ERR-AUTHORITY"
+    },
+    {
+      "id": "role-self-escalation",
+      "class": "negative",
+      "expect": "WRP-ERR-AUTHORITY"
+    },
+    {
+      "id": "operation-id-reuse-with-different-body",
+      "class": "negative",
+      "expect": "WRP-ERR-CONFLICT"
+    },
+    {
+      "id": "role-capability-typo",
+      "class": "negative",
+      "expect": "WRP-ERR-UNKNOWN_REQUIRED"
+    },
+    {
+      "id": "account-close-claims-unresolved-transfer-settled",
+      "class": "negative",
+      "expect": "WRP-ERR-CONFLICT"
+    },
+    {
+      "id": "revoked-device-replay",
+      "class": "negative",
+      "expect": "WRP-ERR-AUTHORITY"
+    },
+    {
+      "id": "public-directory-as-controller",
+      "class": "negative",
+      "expect": "WRP-ERR-AUTHORITY"
+    },
+    {
+      "id": "account-close-omits-known-obligation-state",
+      "class": "negative",
+      "expect": "WRP-ERR-CONFLICT"
+    },
+    {
+      "id": "control-migration-with-two-active-authorities",
+      "class": "negative",
+      "expect": "WRP-ERR-CONFLICT"
+    },
+    {
+      "id": "role-definition-mutated-in-place",
+      "class": "negative",
+      "expect": "WRP-ERR-CONFLICT"
+    },
+    {
+      "id": "new-grant-uses-retired-role",
+      "class": "negative",
+      "expect": "WRP-ERR-AUTHORITY"
+    }
+  ]
+}

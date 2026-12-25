@@ -186,3 +186,118 @@ fn abrupt_exit_preserves_requests_but_not_partial_receipts_or_cursors() {
     );
     assert_eq!(db.cursor(A).unwrap(), 1);
 }
+
+#[test]
+fn compact_preserves_unconfirmed_requests_revoke_events_and_per_account_cursors() {
+    let dir = TestDir::new();
+    let mut store = dir.open();
+    let empty = store.maintenance_anchor().unwrap();
+    store.prepare(A, KEY, b"pending").unwrap();
+    store
+        .import_confirmed(B, KEY, b"original", b"confirmed")
+        .unwrap();
+    let page = [(1, b"join".to_vec()), (38, b"revoked".to_vec())];
+    store.accept_page(A, 0, &page).unwrap();
+    assert_eq!(store.compact(empty), Err(crate::maintenance::Error::Stale));
+    let anchor = store.maintenance_anchor().unwrap();
+    let report = store.compact(anchor).unwrap();
+    assert_eq!(report.preserved, anchor);
+    drop(store);
+    let mut store = dir.open();
+    assert_eq!(store.maintenance_anchor().unwrap(), anchor);
+    assert!(!store.prepare(A, KEY, b"pending").unwrap());
+    assert!(store.get(A, KEY).unwrap().unwrap().decision.is_none());
+    assert_eq!(
+        store.get(B, KEY).unwrap().unwrap().decision.unwrap(),
+        b"confirmed"
+    );
+    assert_eq!(store.cursor(A).unwrap(), 38);
+    assert_eq!(store.cursor(B).unwrap(), 0);
+    assert_eq!(store.events(A, 0, 8).unwrap(), page);
+    assert!(store
+        .accept_page(A, 1, &[(38, b"allowed".to_vec())])
+        .is_err());
+    store.confirm(A, KEY, b"pending", b"done").unwrap();
+    assert_eq!(store.compact(anchor), Err(crate::maintenance::Error::Stale));
+}
+
+#[test]
+fn maintenance_rejects_external_changes_of_equal_length_and_busy_writers() {
+    let dir = TestDir::new();
+    let mut store = dir.open();
+    store.prepare(A, KEY, b"task").unwrap();
+    let anchor = store.maintenance_anchor().unwrap();
+    let mut other = Connection::open(dir.path()).unwrap();
+    store.db.busy_timeout(Duration::ZERO).unwrap();
+    let tx = other
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .unwrap();
+    assert_eq!(store.compact(anchor), Err(crate::maintenance::Error::Busy));
+    tx.execute("UPDATE outbox SET request=?1", [b"edit".as_slice()])
+        .unwrap();
+    tx.commit().unwrap();
+    assert_eq!(store.compact(anchor), Err(crate::maintenance::Error::Stale));
+    other
+        .execute("UPDATE scope SET binding=?1", [[8u8; 32]])
+        .unwrap();
+    assert_eq!(
+        store.maintenance_anchor(),
+        Err(crate::maintenance::Error::Invalid)
+    );
+}
+
+#[test]
+fn private_backup_preserves_pending_requests_and_cursor_and_restart_never_initializes() {
+    let dir = TestDir::new();
+    let backup = dir.path().with_file_name("backup.db");
+    assert!(ClientJournal::resume(&backup, SCOPE).is_err());
+    assert!(!backup.exists());
+    let empty = dir.path().with_file_name("empty.db");
+    std::fs::write(&empty, []).unwrap();
+    assert!(ClientJournal::resume(&empty, SCOPE).is_err());
+    assert_eq!(std::fs::metadata(&empty).unwrap().len(), 0);
+    let mut db = dir.open();
+    let initial = db.maintenance_anchor().unwrap();
+    assert!(db.prepare(A, KEY, b"unknown").unwrap());
+    db.import_confirmed(B, KEY, b"other", b"decided").unwrap();
+    db.accept_page(A, 0, &[(7, b"one".to_vec()), (9, b"two".to_vec())])
+        .unwrap();
+    let anchor = db.maintenance_anchor().unwrap();
+    assert_eq!(
+        db.backup_local(&backup, initial),
+        Err(crate::maintenance::Error::Stale)
+    );
+    assert!(!backup.exists());
+    assert!(db.backup_local(&dir.path(), anchor).is_err());
+    db.backup_local(&backup, anchor).unwrap();
+    assert!(db.backup_local(&backup, anchor).is_err());
+    drop(db);
+    assert!(ClientJournal::resume(&backup, [8; 32]).is_err());
+    let mut copy = ClientJournal::resume(&backup, SCOPE).unwrap();
+    assert_eq!(copy.maintenance_anchor().unwrap(), anchor);
+    assert!(!copy.prepare(A, KEY, b"unknown").unwrap());
+    assert!(copy.get(A, KEY).unwrap().unwrap().decision.is_none());
+    assert_eq!(
+        copy.get(B, KEY).unwrap().unwrap().decision.unwrap(),
+        b"decided"
+    );
+    assert_eq!(copy.cursor(A).unwrap(), 9);
+    assert_eq!(copy.events(A, 7, 4).unwrap(), vec![(9, b"two".to_vec())]);
+}
+
+#[test]
+fn concurrent_inbox_polls_cannot_append_any_suffix_from_an_outdated_cursor() {
+    let dir = TestDir::new();
+    let mut first = dir.open();
+    let mut second = dir.open();
+    assert_eq!(second.cursor(A).unwrap(), 0);
+    assert!(first.advance(A, 0, &[(2, b"first".to_vec())]).unwrap());
+    assert!(!second.advance(A, 0, &[]).unwrap());
+    assert!(!second
+        .advance(A, 0, &[(2, b"first".to_vec()), (6, b"later".to_vec())])
+        .unwrap());
+    assert_eq!(first.cursor(A).unwrap(), 2);
+    assert!(second.advance(A, 2, &[(6, b"later".to_vec())]).unwrap());
+    assert_eq!(first.cursor(A).unwrap(), 6);
+    assert!(first.advance(B, 0, &[]).unwrap());
+}

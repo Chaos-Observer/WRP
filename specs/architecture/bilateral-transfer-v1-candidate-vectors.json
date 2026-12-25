@@ -1,0 +1,128 @@
+{
+  "profile": "wrp-bilateral-transfer/1-candidate",
+  "purpose": "Public synthetic governance and receipt bindings for independent verification only.",
+  "vectors": [
+    {
+      "source": {
+        "id": "0101010101010101010101010101010101010101010101010101010101010101",
+        "epoch": "1",
+        "configuration": "0303030303030303030303030303030303030303030303030303030303030303",
+        "governance": "c4f544ff0c36d0373f7d47faf268c072033a142d6b20ee71340f6f58000e7394",
+        "rules": "0505050505050505050505050505050505050505050505050505050505050505",
+        "attestor": "4508a07aa941707f3eb2db94c8897a80b2c1197476b6de213ac273df7d86c4ff",
+        "governor_keys": [
+          "e92eb6054fe9bc682a1bcf3b759f65ab38a4cfbd81c4d1f3342e4cc9cded8b0b",
+          "fa4834147f6e690c3693eff61336046403cd8ae2a14f31b3c407358569239565",
+          "197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61"
+        ],
+        "threshold": 2,
+        "approvals": [
+          {
+            "key": "e92eb6054fe9bc682a1bcf3b759f65ab38a4cfbd81c4d1f3342e4cc9cded8b0b",
+            "signature": "9b205e433e4e95c80ec203ac5988f133260eb43e5e144aa577f37bd5dfba26dd86e5cafcc8d23d0e0f50f1802569049e2d7360d01c1e45a83920ef89b0b27b07"
+          },
+          {
+            "key": "fa4834147f6e690c3693eff61336046403cd8ae2a14f31b3c407358569239565",
+            "signature": "8b5c02ab78d611437080521714e7f98a9133d7c50400b5e9a4ec50cf251445f0daed1bde7857f284e416a305430ac6928efc2f30236539bf123611019133560d"
+          }
+        ]
+      },
+      "target": {
+        "id": "0202020202020202020202020202020202020202020202020202020202020202",
+        "epoch": "9007199254740998",
+        "configuration": "0404040404040404040404040404040404040404040404040404040404040404",
+        "governance": "29a04e9150e5b2c8d2ef29387c15bc44f1a4ebe9288a418bf5ea1fa960e0dcde",
+        "rules": "0606060606060606060606060606060606060606060606060606060606060606",
+        "attestor": "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+        "governor_keys": [
+          "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+          "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+          "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163"
+        ],
+        "threshold": 2,
+        "approvals": [
+          {
+            "key": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+            "signature": "ac904c2bf23a09d0b67b376c0be41fc4c4278ab026b644e718ec23aba94883d4bf5e9597e6dcdfa651ddd73dc862d24821e04b2682e69147392dfbd1491dc50d"
+          },
+          {
+            "key": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+            "signature": "561d3a48508c920ba5d412981b612f7a06f3c7f84e13a4fc6fd51d3a0a3a7801399b952a31a193fe3c2e2536e57c28c1bc181dee1873cf660de15e2e9c944900"
+          }
+        ]
+      },
+      "transfer": "07070707070707070707070707070707",
+      "asset": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+      "generation": "0",
+      "beneficiary": "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
+      "object": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
+      "mapping": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+      "permissions": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+      "remedy": "1010101010101010101010101010101010101010101010101010101010101010",
+      "not_before": "100",
+      "expires": "3700",
+      "commitment": "4ffc81bcd72251665097eb88d659b11bc7ab31cff03fa12ed770f3d8cbf97fbd"
+    },
+    {
+      "source": {
+        "id": "0101010101010101010101010101010101010101010101010101010101010101",
+        "epoch": "2",
+        "configuration": "0303030303030303030303030303030303030303030303030303030303030303",
+        "governance": "c4f544ff0c36d0373f7d47faf268c072033a142d6b20ee71340f6f58000e7394",
+        "rules": "0505050505050505050505050505050505050505050505050505050505050505",
+        "attestor": "4508a07aa941707f3eb2db94c8897a80b2c1197476b6de213ac273df7d86c4ff",
+        "governor_keys": [
+          "e92eb6054fe9bc682a1bcf3b759f65ab38a4cfbd81c4d1f3342e4cc9cded8b0b",
+          "fa4834147f6e690c3693eff61336046403cd8ae2a14f31b3c407358569239565",
+          "197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61"
+        ],
+        "threshold": 2,
+        "approvals": [
+          {
+            "key": "e92eb6054fe9bc682a1bcf3b759f65ab38a4cfbd81c4d1f3342e4cc9cded8b0b",
+            "signature": "4995b61dfc3132a27e0b51caba8ed4e5e6eb98e6ea55179f83515d84cb9cac6d21dc9fa67f9b5eccbf9153a3ef5cef36542a9415eeea7ebb5dd4ca710275450b"
+          },
+          {
+            "key": "fa4834147f6e690c3693eff61336046403cd8ae2a14f31b3c407358569239565",
+            "signature": "db17246ba0b8151fa9529f00ceb8dedd43e743cd1ebf66f1d05155c4c575b204f08acb0b53878799a2ec9151a32356ee8607f0789d5d2c4599459065a7839d0c"
+          }
+        ]
+      },
+      "target": {
+        "id": "0202020202020202020202020202020202020202020202020202020202020202",
+        "epoch": "9007199254740999",
+        "configuration": "0404040404040404040404040404040404040404040404040404040404040404",
+        "governance": "29a04e9150e5b2c8d2ef29387c15bc44f1a4ebe9288a418bf5ea1fa960e0dcde",
+        "rules": "0606060606060606060606060606060606060606060606060606060606060606",
+        "attestor": "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+        "governor_keys": [
+          "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+          "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+          "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163"
+        ],
+        "threshold": 2,
+        "approvals": [
+          {
+            "key": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+            "signature": "f4763672e98431d3607410a2244c35dfc135f9a6a69e45b1bb82f21fb9436889dbffb623f436385a91047d346f4ae2134160ef9f95e2b7b6a466495b14779903"
+          },
+          {
+            "key": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+            "signature": "4af934f472512271a6c90a4f86adf0e2ec3cae876a7e30afa5748f124dbdd83b23a5c23de45d9d509f260413ad87cd8b827c6d79139b959232a8f2b32eb25909"
+          }
+        ]
+      },
+      "transfer": "08080808080808080808080808080808",
+      "asset": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+      "generation": "18446744073709551614",
+      "beneficiary": "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
+      "object": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
+      "mapping": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+      "permissions": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+      "remedy": "1010101010101010101010101010101010101010101010101010101010101010",
+      "not_before": "101",
+      "expires": "3701",
+      "commitment": "47b470489cd27db6946bbb1ecc948049452c77662828ffd895526e045aa4a618"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "profile": "wrp.interop.managed-seats/1.0.0",
+  "cases": [
+    {
+      "id": "stale-epoch",
+      "class": "negative",
+      "expect": "WRP-ERR-CONFLICT"
+    },
+    {
+      "id": "unauthorized-seat",
+      "class": "negative",
+      "expect": "WRP-ERR-AUTHORITY"
+    }
+  ]
+}

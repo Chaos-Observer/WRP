@@ -1,0 +1,15 @@
+{
+  "profile": "wrp.im.binding/1.0.0",
+  "cases": [
+    {
+      "id": "unencrypted-private-payload",
+      "class": "negative",
+      "expect": "WRP-ERR-AUTHORITY"
+    },
+    {
+      "id": "revoked-device",
+      "class": "negative",
+      "expect": "WRP-ERR-AUTHORITY"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "profile": "wrp.interop.bilateral-transfer/1.0.0",
+  "cases": [
+    {
+      "id": "source-not-final",
+      "class": "negative",
+      "expect": "WRP-ERR-CONFLICT"
+    },
+    {
+      "id": "late-export",
+      "class": "negative",
+      "expect": "WRP-ERR-HISTORY-GAP"
+    }
+  ]
+}

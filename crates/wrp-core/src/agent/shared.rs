@@ -495,6 +495,24 @@ impl SharedTasks {
             },
         )
     }
+    /// Test only against a verified fresh view of this root. The caller must
+    /// still verify the target, action, executor, deadline and revocation at I/O.
+    /// Lookup of past results is a separate, independently authorized operation.
+    pub fn pending_dispatch(&self, agent: AgentId, authorization: OperationId, now: u64) -> bool {
+        let Some(root) = self.root.as_ref() else {
+            return false;
+        };
+        let Some(row) = self.tool_record(agent, authorization) else {
+            return false;
+        };
+        !root.revoked
+            && now >= root.last_time
+            && now >= root.grant.not_before
+            && now < root.grant.expires
+            && row.result_digest.is_none()
+            && self.task_state(row.call.task) == Some(AgentTaskState::AwaitingResult)
+    }
+
     pub fn tool_record(&self, agent: AgentId, authorization: OperationId) -> Option<&ToolRecord> {
         self.root
             .as_ref()?

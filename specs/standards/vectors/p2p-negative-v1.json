@@ -1,0 +1,15 @@
+{
+  "profile": "wrp.p2p.peer-advertisement/1.0.0",
+  "cases": [
+    {
+      "id": "expired-advertisement",
+      "class": "negative",
+      "expect": "WRP-ERR-HISTORY-GAP"
+    },
+    {
+      "id": "unknown-required-capability",
+      "class": "negative",
+      "expect": "WRP-ERR-UNKNOWN_REQUIRED"
+    }
+  ]
+}

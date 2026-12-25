@@ -1,11 +1,11 @@
 //! In-process three-voter IPv6 loopback test using distinct SQLite stores.
-use crate::{
+use tempfile::TempDir;
+use wrp_core::{IdentityId, OperationId};
+use wrp_replication::{
     alpine::{Alpine, Proposal, Reply},
     application::{Application, WorldApplication},
     store::ApplicationStore,
 };
-use tempfile::TempDir;
-use wrp_core::{IdentityId, OperationId};
 use wrp_world::alpine::{Action, Error, Intent};
 fn actor(n: u8) -> IdentityId {
     IdentityId([n; 32])
@@ -13,11 +13,11 @@ fn actor(n: u8) -> IdentityId {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn alpine_quic_competing_writers_preserve_credit_after_leader_loss() {
-    use crate::quic::{ApplicationNetwork, ApplicationNode, Peer};
     use rustls::{pki_types::PrivatePkcs8KeyDer, RootCertStore};
     use std::{collections::BTreeMap, sync::Arc, time::Duration};
     use tokio::time::{sleep, timeout};
     use wrp_protocol::NodeId;
+    use wrp_replication::quic::{ApplicationNetwork, ApplicationNode, Peer};
     use wrp_transport_quic::{certificate_id, client_endpoint, server_endpoint};
     type Node = ApplicationNode<Alpine>;
     async fn leader(nodes: &BTreeMap<u64, Node>, allowed: &[u64]) -> u64 {

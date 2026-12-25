@@ -2,6 +2,8 @@
 //! actor before apply/read, verify protocol envelopes and persist decisions.
 //! This crate implements no encryption, MLS, signatures, federation or delivery.
 pub mod checkpoint;
+pub mod community;
+pub mod export;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

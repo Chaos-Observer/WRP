@@ -1,0 +1,15 @@
+{
+  "profile": "wrp.transfers.receipt/1.0.0",
+  "cases": [
+    {
+      "id": "invalid-signature",
+      "class": "negative",
+      "expect": "WRP-ERR-AUTHORITY"
+    },
+    {
+      "id": "unknown-effect",
+      "class": "negative",
+      "expect": "WRP-ERR-UNKNOWN-EFFECT"
+    }
+  ]
+}

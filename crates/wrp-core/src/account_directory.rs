@@ -1,0 +1,437 @@
+//! Deterministic account-directory lifecycle.
+//!
+//! The directory owns the public account record and its lifecycle only. Device
+//! keys, recovery approvals, authorization grants and durable signatures stay
+//! in their respective domains. A caller must authenticate `actor` before
+//! invoking [`AccountDirectory::apply`]. Closing an account creates a tombstone
+//! and never reassigns its identifier.
+
+use crate::{account::AccountId, IdentityId, OperationId};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, ops::Bound};
+
+pub const MAX_DIRECTORY_ACCOUNTS: usize = 16_384;
+pub const MAX_DIRECTORY_OPERATIONS: usize = 65_536;
+pub const MAX_DISPLAY_NAME_BYTES: usize = 128;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum AccountStatus {
+    Active,
+    Closed,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccountRecord {
+    pub account: AccountId,
+    pub controller: IdentityId,
+    pub display_name: String,
+    pub status: AccountStatus,
+    pub control_epoch: u64,
+    pub created_revision: u64,
+    pub updated_revision: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum DirectoryCommand {
+    Create {
+        account: AccountId,
+        controller: IdentityId,
+        display_name: String,
+    },
+    Update {
+        account: AccountId,
+        expected_control_epoch: u64,
+        display_name: String,
+    },
+    Close {
+        account: AccountId,
+        expected_control_epoch: u64,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryIntent {
+    pub operation: OperationId,
+    pub expected_revision: u64,
+    pub command: DirectoryCommand,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum DirectoryOutcome {
+    Created,
+    Updated,
+    Closed,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryDecision {
+    pub operation: OperationId,
+    pub revision: u64,
+    pub outcome: DirectoryOutcome,
+    pub replayed: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DirectoryError {
+    InvalidAccount,
+    InvalidController,
+    InvalidDisplayName,
+    DuplicateAccount,
+    AccountNotFound,
+    AccountClosed,
+    NotController,
+    StaleRevision { expected: u64, actual: u64 },
+    StaleControlEpoch { expected: u64, actual: u64 },
+    OperationConflict,
+    OperationHistoryLimit,
+    AccountLimit,
+    RevisionExhausted,
+    EpochExhausted,
+    InvariantViolation,
+}
+
+impl std::fmt::Display for DirectoryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+impl std::error::Error for DirectoryError {}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct AppliedOperation {
+    actor: IdentityId,
+    intent: DirectoryIntent,
+    decision: DirectoryDecision,
+}
+
+/// Account records and lifecycle transitions for one account-control domain.
+/// It is deliberately independent from transport, signatures and storage.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct AccountDirectory {
+    revision: u64,
+    accounts: BTreeMap<AccountId, AccountRecord>,
+    operations: BTreeMap<OperationId, AppliedOperation>,
+}
+
+impl AccountDirectory {
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Stable lookup. A closed record remains visible as a tombstone.
+    pub fn get(&self, account: AccountId) -> Option<&AccountRecord> {
+        self.accounts.get(&account)
+    }
+
+    /// Stable account order for a bounded page. `start_after` is an account ID,
+    /// never a mutable offset, so a caller can resume after reconnecting.
+    pub fn page(
+        &self,
+        start_after: Option<AccountId>,
+        limit: usize,
+    ) -> Vec<&AccountRecord> {
+        let limit = limit.min(256);
+        match start_after {
+            Some(id) => self
+                .accounts
+                .range((Bound::Excluded(id), Bound::Unbounded))
+                .take(limit)
+                .map(|(_, record)| record)
+                .collect(),
+            None => self
+                .accounts
+                .range(..)
+                .take(limit)
+                .map(|(_, record)| record)
+                .collect(),
+        }
+    }
+
+    pub fn apply(
+        &mut self,
+        actor: IdentityId,
+        intent: DirectoryIntent,
+    ) -> Result<DirectoryDecision, DirectoryError> {
+        if let Some(previous) = self.operations.get(&intent.operation) {
+            if previous.actor == actor && previous.intent == intent {
+                let mut decision = previous.decision.clone();
+                decision.replayed = true;
+                return Ok(decision);
+            }
+            return Err(DirectoryError::OperationConflict);
+        }
+        if intent.expected_revision != self.revision {
+            return Err(DirectoryError::StaleRevision {
+                expected: intent.expected_revision,
+                actual: self.revision,
+            });
+        }
+        if self.operations.len() >= MAX_DIRECTORY_OPERATIONS {
+            return Err(DirectoryError::OperationHistoryLimit);
+        }
+        let mut candidate = self.clone();
+        let next_revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(DirectoryError::RevisionExhausted)?;
+        let outcome = candidate.apply_candidate(actor, &intent.command, next_revision)?;
+        candidate.revision = next_revision;
+        let decision = DirectoryDecision {
+            operation: intent.operation,
+            revision: next_revision,
+            outcome,
+            replayed: false,
+        };
+        candidate.operations.insert(
+            intent.operation,
+            AppliedOperation {
+                actor,
+                intent,
+                decision: decision.clone(),
+            },
+        );
+        candidate.validate_invariants()?;
+        *self = candidate;
+        Ok(decision)
+    }
+
+    fn apply_candidate(
+        &mut self,
+        actor: IdentityId,
+        command: &DirectoryCommand,
+        revision: u64,
+    ) -> Result<DirectoryOutcome, DirectoryError> {
+        match command {
+            DirectoryCommand::Create {
+                account,
+                controller,
+                display_name,
+            } => {
+                if account.0 == [0; 32] {
+                    return Err(DirectoryError::InvalidAccount);
+                }
+                if controller.0 == [0; 32] || actor != *controller {
+                    return Err(DirectoryError::InvalidController);
+                }
+                validate_display_name(display_name)?;
+                if self.accounts.contains_key(account) {
+                    return Err(DirectoryError::DuplicateAccount);
+                }
+                if self.accounts.len() >= MAX_DIRECTORY_ACCOUNTS {
+                    return Err(DirectoryError::AccountLimit);
+                }
+                self.accounts.insert(
+                    *account,
+                    AccountRecord {
+                        account: *account,
+                        controller: *controller,
+                        display_name: display_name.clone(),
+                        status: AccountStatus::Active,
+                        control_epoch: 0,
+                        created_revision: revision,
+                        updated_revision: revision,
+                    },
+                );
+                Ok(DirectoryOutcome::Created)
+            }
+            DirectoryCommand::Update {
+                account,
+                expected_control_epoch,
+                display_name,
+            } => {
+                validate_display_name(display_name)?;
+                let record = self
+                    .accounts
+                    .get_mut(account)
+                    .ok_or(DirectoryError::AccountNotFound)?;
+                require_controller(record, actor)?;
+                if record.status == AccountStatus::Closed {
+                    return Err(DirectoryError::AccountClosed);
+                }
+                if record.control_epoch != *expected_control_epoch {
+                    return Err(DirectoryError::StaleControlEpoch {
+                        expected: *expected_control_epoch,
+                        actual: record.control_epoch,
+                    });
+                }
+                record.display_name = display_name.clone();
+                record.updated_revision = revision;
+                Ok(DirectoryOutcome::Updated)
+            }
+            DirectoryCommand::Close {
+                account,
+                expected_control_epoch,
+            } => {
+                let record = self
+                    .accounts
+                    .get_mut(account)
+                    .ok_or(DirectoryError::AccountNotFound)?;
+                require_controller(record, actor)?;
+                if record.status == AccountStatus::Closed {
+                    return Err(DirectoryError::AccountClosed);
+                }
+                if record.control_epoch != *expected_control_epoch {
+                    return Err(DirectoryError::StaleControlEpoch {
+                        expected: *expected_control_epoch,
+                        actual: record.control_epoch,
+                    });
+                }
+                record.control_epoch = record
+                    .control_epoch
+                    .checked_add(1)
+                    .ok_or(DirectoryError::EpochExhausted)?;
+                record.status = AccountStatus::Closed;
+                record.updated_revision = revision;
+                Ok(DirectoryOutcome::Closed)
+            }
+        }
+    }
+
+    fn validate_invariants(&self) -> Result<(), DirectoryError> {
+        if self.accounts.len() > MAX_DIRECTORY_ACCOUNTS
+            || self.operations.len() > MAX_DIRECTORY_OPERATIONS
+            || self.accounts.iter().any(|(key, record)| {
+                *key != record.account
+                    || record.account.0 == [0; 32]
+                    || record.controller.0 == [0; 32]
+                    || record.display_name.is_empty()
+                    || record.display_name.len() > MAX_DISPLAY_NAME_BYTES
+                    || record.created_revision == 0
+                    || record.updated_revision < record.created_revision
+            })
+        {
+            return Err(DirectoryError::InvariantViolation);
+        }
+        Ok(())
+    }
+}
+
+fn require_controller(
+    record: &AccountRecord,
+    actor: IdentityId,
+) -> Result<(), DirectoryError> {
+    if record.controller == actor {
+        Ok(())
+    } else {
+        Err(DirectoryError::NotController)
+    }
+}
+
+fn validate_display_name(value: &str) -> Result<(), DirectoryError> {
+    if value.is_empty()
+        || value.len() > MAX_DISPLAY_NAME_BYTES
+        || value.trim() != value
+        || value.chars().any(char::is_control)
+    {
+        Err(DirectoryError::InvalidDisplayName)
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::MAX_OPERATION_ID_BYTES;
+
+    fn id(byte: u8) -> IdentityId {
+        IdentityId([byte; 32])
+    }
+    fn account(byte: u8) -> AccountId {
+        AccountId([byte; 32])
+    }
+    fn operation(byte: u8) -> OperationId {
+        OperationId([byte; MAX_OPERATION_ID_BYTES])
+    }
+    fn create(op: u8, revision: u64, byte: u8) -> DirectoryIntent {
+        DirectoryIntent {
+            operation: operation(op),
+            expected_revision: revision,
+            command: DirectoryCommand::Create {
+                account: account(byte),
+                controller: id(byte),
+                display_name: format!("Account {byte}"),
+            },
+        }
+    }
+
+    #[test]
+    fn create_update_read_and_close_keep_a_stable_tombstone() {
+        let mut directory = AccountDirectory::default();
+        directory.apply(id(7), create(1, 0, 7)).unwrap();
+        let update = DirectoryIntent {
+            operation: operation(2),
+            expected_revision: 1,
+            command: DirectoryCommand::Update {
+                account: account(7),
+                expected_control_epoch: 0,
+                display_name: "Updated".into(),
+            },
+        };
+        directory.apply(id(7), update).unwrap();
+        assert_eq!(directory.get(account(7)).unwrap().display_name, "Updated");
+        let close = DirectoryIntent {
+            operation: operation(3),
+            expected_revision: 2,
+            command: DirectoryCommand::Close {
+                account: account(7),
+                expected_control_epoch: 0,
+            },
+        };
+        directory.apply(id(7), close).unwrap();
+        let record = directory.get(account(7)).unwrap();
+        assert_eq!(record.status, AccountStatus::Closed);
+        assert_eq!(record.control_epoch, 1);
+        assert_eq!(directory.page(None, 10).len(), 1);
+    }
+
+    #[test]
+    fn retries_are_idempotent_and_payload_changes_conflict() {
+        let mut directory = AccountDirectory::default();
+        let intent = create(1, 0, 4);
+        let first = directory.apply(id(4), intent.clone()).unwrap();
+        let replay = directory.apply(id(4), intent).unwrap();
+        assert!(replay.replayed);
+        assert_eq!(first.revision, replay.revision);
+        let mut changed = create(1, 1, 4);
+        changed.command = DirectoryCommand::Update {
+            account: account(4),
+            expected_control_epoch: 0,
+            display_name: "changed".into(),
+        };
+        assert_eq!(directory.apply(id(4), changed), Err(DirectoryError::OperationConflict));
+    }
+
+    #[test]
+    fn stale_revision_and_non_controller_never_mutate_state() {
+        let mut directory = AccountDirectory::default();
+        directory.apply(id(2), create(1, 0, 2)).unwrap();
+        let before = directory.clone();
+        let intent = DirectoryIntent {
+            operation: operation(2),
+            expected_revision: 0,
+            command: DirectoryCommand::Update {
+                account: account(2),
+                expected_control_epoch: 0,
+                display_name: "bad".into(),
+            },
+        };
+        assert_eq!(directory.apply(id(9), intent), Err(DirectoryError::StaleRevision { expected: 0, actual: 1 }));
+        assert_eq!(directory, before);
+        let intent = DirectoryIntent {
+            operation: operation(3),
+            expected_revision: 1,
+            command: DirectoryCommand::Update {
+                account: account(2),
+                expected_control_epoch: 0,
+                display_name: "bad".into(),
+            },
+        };
+        assert_eq!(directory.apply(id(9), intent), Err(DirectoryError::NotController));
+        assert_eq!(directory, before);
+    }
+}

@@ -14,6 +14,8 @@ use wrp_core::{Intent, OperationId};
 
 pub mod connectivity;
 pub mod content;
+pub mod interop;
+pub mod membership;
 pub mod transfer_proof;
 
 pub const PROTOCOL_NAME: &str = "wrp";

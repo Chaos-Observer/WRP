@@ -35,7 +35,7 @@ The trial check races two writers at one revision, interrupts the leader, fences
 | [`conformance/python/`](conformance/python/) | Python model oracles and fixtures used only by validation tooling |
 | [`experiments/`](experiments/) | Isolated Link and replay experiments. They are not the production runtime |
 
-The current design is indexed in [`docs/README.md`](docs/README.md). Start with the [first distributed design](docs/current/first-distributed-design.md), then read the [protocol boundary](docs/current/architecture/protocol.md), [distributed write semantics](docs/current/runtime/distributed-write-semantics-v1.md), and [release criteria](docs/current/release-design/README.md).
+The current design is indexed in [`docs/README.md`](docs/README.md). Start with the [first-release readiness](docs/current/architecture/first-release-readiness.md), then read the [protocol boundary](docs/current/architecture/protocol.md), [distributed write semantics](docs/current/runtime/distributed-write-semantics-v1.md), and [release criteria](docs/current/release-design/README.md).
 
 The [experimental encrypted mailbox](specs/im/README.md) has a separate interoperation test against OpenMLS. The social service in the alpha preview still accepts synthetic messages only. Do not send private correspondence.
 
@@ -56,6 +56,8 @@ python tools/verify.py --jobs 1
 See the [artifact procedure](docs/current/release-design/artifact-procedure.md) to build and verify a native or combined preview from clean commits. The [portal repository](https://github.com/Chaos-Observer/WRP-Platform) explains how to host the browser client independently.
 
 ## Architecture in one page
+The normative boundary is defined by [WRP 1.0 standard baseline](specs/standards/WRP-1.0-baseline.md). The [extension registry](specs/standards/WRP-1.0-extension-registry.json) is machine-checked before release.
+
 
 - **Identity** is a stable account and device key. Network addresses are transport hints, never identities.
 - **Operations** carry an idempotency key, actor proof, capability context and canonical payload. A timeout leaves the original operation unresolved and must be recovered with the same key.
@@ -64,7 +66,13 @@ See the [artifact procedure](docs/current/release-design/artifact-procedure.md) 
 - **Assets and social data** remain in their owning domains. Personal indexes can cache proofs, but cannot mint or spend authority.
 - **The web** is a client surface. It holds no node private keys and does not replace domain admission, consensus or custody.
 
-The proposed module responsibilities and their current implementation mapping are maintained in [`docs/current/architecture/modules.md`](docs/current/architecture/modules.md) and [`docs/current/architecture/module-index.md`](docs/current/architecture/module-index.md).
+[WRP specifications](specs/README.md) define interoperability. The optional [Rust framework](crates/wrp-framework/src/lib.rs) resolves module roles and bindings. [WRP Node](crates/wrp-node/README.md) is the reference program. Each node instance has a local runtime, while each domain controls its own membership and decisions across nodes. Third parties can implement the specifications independently.
+
+From a current source build, run `./target/debug/wrp-trial plan --list`, `plan world-and-community` or `plan --module IM` to inspect a template or a module. The planner operates offline and starts no services. See the [architecture](docs/current/architecture/modules.md), [role and operation catalog](docs/current/architecture/module-functions.md), [composition guide](docs/current/architecture/implementation-composition.md) and [implementation evidence](docs/current/architecture/module-index.md).
+
+Use `wrp-trial plan --architecture` to see how the parts fit together and `plan --gaps` to inspect missing scenarios and acceptance criteria. The [`wrp-trial create 42 --quorum-ipv6` example](docs/current/architecture/implementation-composition.md#用一条创作链验证组合) exercises a creation grant, worker reassignment, a leader change and world publication. It runs nine loopback replicas in three domains on one host, with synthetic authorities and in-process admission between domains.
+
+Compare `plan --services` with `plan --applications` to see which replicated applications have native launchers. `plan --workflow region-handoff` traces both participants and their remaining acceptance criteria. Run [`wrp-trial cross --quorum-ipv6`](docs/current/architecture/implementation-composition.md#两个区域交接一个化身) to cancel a crossing, recover a later export after leader loss and activate one avatar in its destination. The two groups run on one host. Use `--quorum-ipv4` for IPv4 loopback.
 
 ## Evidence and limits
 

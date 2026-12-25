@@ -13,6 +13,16 @@
 
 新代码可使用 `wrp_node::clients::workshop_client` 或 `wrp_node::connection::discovery`。原有的 `wrp_node::workshop_client` 和 `wrp_node::discovery` 等路径由 [lib.rs](src/lib.rs) 重导出。单宿主世界类型移到 [services/world.rs](src/services/world.rs)，保留根级公开类型。没有改变线协议、组成员、数据文件格式或业务键。
 
+## 节点装配与本地宿主
+
+[wrp-framework](../wrp-framework/src/lib.rs)提供纯 Rust 组合接口和[生命周期契约](../wrp-framework/src/lifecycle.rs)。节点通过[装配入口](src/runtime/assembly.rs)读取随程序编译的契约目录，通过[本地宿主](src/runtime/host.rs)核对适配器、资源和各域恢复结果。目录不依赖官方门户，用户模板不能替换模块定义。
+
+从当前源码执行 `cargo +1.89.0 run --locked -p wrp-node --bin wrp-trial -- plan world-and-community` 可离线检查两套域绑定。此命令不启动节点。宿主测试使用进程内适配器，已有复制服务另行验证。参见[命令、模板与验收范围](../../docs/current/architecture/implementation-composition.md#用源码检查节点组合)。
+
+用 `wrp-trial plan --architecture` 查看层次关系，`plan --gaps` 查询各角色仍缺的场景和验收门槛。运行 [`wrp-trial create 42 --quorum-ipv6`](../../docs/current/architecture/implementation-composition.md#用一条创作链验证组合) 可在本机验证从创作授权、工作者改派和主节点切换到世界发布的完整示例。三个域使用九个回环副本，采用合成授权，跨域准入在进程内进行。
+
+用 `plan --services` 与 `plan --applications` 对照哪些复制应用有独立程序入口。`plan --workflow region-handoff` 展开跨区参与者、调用条件和验收门槛。运行 [`wrp-trial cross --quorum-ipv6`](../../docs/current/architecture/implementation-composition.md#两个区域交接一个化身) 可在本机两个复制组中验证取消、源区切主恢复和化身唯一激活。另支持 `--quorum-ipv4` 回环。
+
 ## 账户与资产
 
 [共享运行组](src/runtime/group/mod.rs)负责 QUIC、持久化、复制与生命周期。[策略装配](src/runtime/group/governance.rs)把服务及创世配置绑定到登记策略。[账户资产服务](src/services/account_assets/mod.rs)在同一复制组处理设备控制与资产操作，使用独立的[请求与回复](src/services/account_assets/wire.rs)。[原生客户端](src/clients/account_assets/mod.rs)分开处理[回复校验](src/clients/account_assets/verify.rs)、[私有操作日志](src/clients/account_assets/journal.rs)和[只读诊断](src/clients/account_assets/diagnostics.rs)。

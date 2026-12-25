@@ -5,6 +5,7 @@
 /crates/**/*.rs text eol=lf
 /crates/**/*.toml text eol=lf
 /crates/**/*.md text eol=lf
+/docs/**/*.md text eol=lf
 /specs/**/*.json text eol=lf
 /specs/**/*.md text eol=lf
 /tools/multihost/*.py text eol=lf

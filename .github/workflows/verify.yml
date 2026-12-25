@@ -27,6 +27,13 @@ jobs:
         run: cargo +1.89.0 clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo +1.89.0 test --workspace --locked
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Compare native and reference role plans
+        run: |
+          python -m pip install ".[test]"
+          cargo +1.89.0 run -q --locked -p wrp-node --bin wrp-trial -- plan --all | python tools/verify_module_contracts.py --compare-plan -
   im-interop:
     runs-on: ubuntu-latest
     steps:
@@ -56,7 +63,11 @@ jobs:
         run: |
           python tools/verify_architecture.py
           python tools/verify_release_design.py
+          python tools/verify_standard_baseline.py
+          python tools/test_standard_baseline.py
           python tools/verify_module_map.py
+          python tools/verify_module_contracts.py
+          python tools/test_module_contracts.py
           python conformance/review/check_repository_layout.py
       - name: Python conformance
         run: python tools/verify.py --jobs 2

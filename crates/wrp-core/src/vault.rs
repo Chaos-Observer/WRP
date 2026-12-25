@@ -35,6 +35,8 @@ impl RightsProof {
     fn validate(&self, actor: IdentityId) -> Result<(), VaultError> {
         if self.source_domain.0 == [0; 32]
             || self.instance.0 == [0; 32]
+            || actor.0 == [0; 32]
+            || self.source_revision == 0
             || self.beneficiary != actor
             || self.receipt_digest == [0; 32]
             || self.generation == 0
@@ -117,6 +119,28 @@ impl VaultIndex {
         self.revision
     }
 
+    /// The first accepted observation binds this index to one beneficiary.
+    /// Validate recovered history before relying on any derived lookup.
+    pub fn owner(&self) -> Option<IdentityId> {
+        self.history.first().map(|(actor, ..)| *actor)
+    }
+
+    pub fn validate(&self) -> Result<(), VaultError> {
+        if self.history.len() > MAX_VAULT_EVENTS || self.entries.len() > MAX_VAULT_ENTRIES {
+            return Err(VaultError::Capacity);
+        }
+        let mut rebuilt = Self::default();
+        for (actor, command, receipt) in &self.history {
+            if rebuilt.apply(*actor, command.clone())? != *receipt {
+                return Err(VaultError::InvalidProof);
+            }
+        }
+        if &rebuilt != self {
+            return Err(VaultError::InvalidProof);
+        }
+        Ok(())
+    }
+
     pub fn get(&self, source_domain: DomainId, instance: AssetInstanceId) -> Option<&VaultEntry> {
         self.entries.get(&(source_domain, instance))
     }
@@ -143,6 +167,9 @@ impl VaultIndex {
         actor: IdentityId,
         command: VaultCommand,
     ) -> Result<VaultDecision, VaultError> {
+        if actor.0 == [0; 32] || self.owner().is_some_and(|id| id != actor) {
+            return Err(VaultError::InvalidProof);
+        }
         let (operation, key) = match &command {
             VaultCommand::Observe { operation, proof } => {
                 proof.validate(actor)?;
@@ -184,6 +211,16 @@ impl VaultIndex {
             return Err(VaultError::StaleGeneration);
         }
         if let Some(current) = self.entries.get(&key) {
+            if current.proof.beneficiary != actor {
+                return Err(VaultError::InvalidProof);
+            }
+            if let VaultCommand::Observe { proof, .. } = &command {
+                if proof.generation > current.proof.generation
+                    && proof.source_revision <= current.proof.source_revision
+                {
+                    return Err(VaultError::StaleGeneration);
+                }
+            }
             if matches!(command, VaultCommand::Invalidate { .. })
                 && current.proof.generation != generation
             {
@@ -249,113 +286,4 @@ impl VaultIndex {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn id(n: u8) -> IdentityId {
-        IdentityId([n; 32])
-    }
-    fn domain(n: u8) -> DomainId {
-        DomainId([n; 32])
-    }
-    fn asset(n: u8) -> AssetInstanceId {
-        AssetInstanceId([n; 32])
-    }
-    fn op(n: u8) -> OperationId {
-        OperationId([n; 16])
-    }
-    fn proof(generation: u64) -> RightsProof {
-        RightsProof {
-            source_domain: domain(1),
-            instance: asset(2),
-            generation,
-            beneficiary: id(3),
-            receipt_digest: [4; 32],
-            source_revision: generation,
-            valid_until_unix: 100,
-        }
-    }
-
-    #[test]
-    fn index_is_idempotent_and_never_spend_authority() {
-        let mut vault = VaultIndex::default();
-        let command = VaultCommand::Observe {
-            operation: op(1),
-            proof: proof(1),
-        };
-        assert!(!vault.apply(id(3), command.clone()).unwrap().replayed);
-        assert!(vault.apply(id(3), command).unwrap().replayed);
-        assert!(vault.usable(domain(1), asset(2), 100).is_some());
-        assert!(vault.usable(domain(1), asset(2), 101).is_none());
-    }
-
-    #[test]
-    fn newer_generation_replaces_old_and_old_cannot_return() {
-        let mut vault = VaultIndex::default();
-        vault
-            .apply(
-                id(3),
-                VaultCommand::Observe {
-                    operation: op(1),
-                    proof: proof(1),
-                },
-            )
-            .unwrap();
-        vault
-            .apply(
-                id(3),
-                VaultCommand::Observe {
-                    operation: op(2),
-                    proof: proof(2),
-                },
-            )
-            .unwrap();
-        assert_eq!(vault.get(domain(1), asset(2)).unwrap().proof.generation, 2);
-        assert!(matches!(
-            vault.apply(
-                id(3),
-                VaultCommand::Observe {
-                    operation: op(3),
-                    proof: proof(1)
-                }
-            ),
-            Err(VaultError::StaleGeneration)
-        ));
-    }
-
-    #[test]
-    fn revoke_is_terminal_for_same_generation() {
-        let mut vault = VaultIndex::default();
-        vault
-            .apply(
-                id(3),
-                VaultCommand::Observe {
-                    operation: op(1),
-                    proof: proof(1),
-                },
-            )
-            .unwrap();
-        vault
-            .apply(
-                id(3),
-                VaultCommand::Invalidate {
-                    operation: op(2),
-                    source_domain: domain(1),
-                    instance: asset(2),
-                    generation: 1,
-                },
-            )
-            .unwrap();
-        assert!(vault.usable(domain(1), asset(2), 10).is_none());
-        assert!(matches!(
-            vault.apply(
-                id(3),
-                VaultCommand::Observe {
-                    operation: op(3),
-                    proof: proof(1)
-                }
-            ),
-            Err(VaultError::ProofConflict)
-        ));
-    }
-}
+mod tests;

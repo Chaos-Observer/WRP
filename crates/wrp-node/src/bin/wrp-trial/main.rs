@@ -1,5 +1,9 @@
 //! Small, synthetic distributed trial. No privileged portal, network setup or remote hosts.
 mod cluster;
+mod create;
+mod cross;
+mod plan;
+mod quorum;
 mod service;
 mod site;
 mod workspace;
@@ -40,7 +44,20 @@ fn source_revision() -> Option<&'static str> {
     })
 }
 
-const USAGE: &str = "wrp-trial check [--ipv4|--ipv6] [--report NEW.json]
+const USAGE: &str = "wrp-trial plan --architecture | --gaps | --list | --all | --services | --applications | --modules | --module MODULE | NAME | --file TEMPLATE.json
+       wrp-trial plan --workflows | --workflow NAME
+       wrp-trial plan --call NAME SCOPE/MODULE/ROLE OPERATION
+Inspect the bundled candidate role plans or a private template. Offline, no services started.
+wrp-trial create SEED [--quorum-ipv4|--quorum-ipv6] [--report NEW.json]
+Optional loopback mode uses three groups of three voters and replaces the compute leader.
+Exercise a bounded synthetic Pelagos creation, publication and replica fallback locally.
+SEED is a canonical unsigned 32-bit decimal. No remote model, payments or live stores.
+wrp-trial cross [--quorum-ipv4|--quorum-ipv6]
+Exercise a cancelled crossing and a completed handoff between two synthetic Helios regions.
+Optional loopback mode uses two groups of three voters and replaces the source leader.
+wrp-trial replay-create REPORT.json
+Recompute synthetic outcomes offline. This cannot verify report origin or network topology.
+wrp-trial check [--ipv4|--ipv6] [--report NEW.json]
 Start three local world replica processes, race two writers, interrupt the leader,
 query the original operation, fence the minority and verify durable restart.
 Only loopback traffic and fresh synthetic identities. No portal or external services.
@@ -197,6 +214,10 @@ async fn run() -> Result<()> {
             println!("{USAGE}");
             return Ok(());
         }
+        Some("plan") => return plan::run(args),
+        Some("create") => return Box::pin(create::run(args)).await,
+        Some("cross") => return Box::pin(cross::run(args)).await,
+        Some("replay-create") => return Box::pin(create::replay(args)).await,
         Some("__local_workspace") if args.next().is_none() => return workspace::own().await,
         Some(mode @ ("play" | "suite")) => {
             let site = match args.next() {

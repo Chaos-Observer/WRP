@@ -6,7 +6,7 @@
     {
       "id": "Protocol",
       "proposal": null,
-      "layer": "基础",
+      "layer": "协议与接入",
       "requires": [],
       "components": [
         "C01",
@@ -31,12 +31,53 @@
       "contract": "定义版本、消息、必需能力、规范字节与错误。未知必需能力在写入前拒绝。",
       "current": "帧、签名发现记录与内容清单各有实现，覆盖范围随记录族变化。",
       "gate": "独立 Rust 与非 Rust 编解码器互验所有首发记录族，拒绝未知必要扩展和超限输入。",
-      "physical": []
+      "physical": [],
+      "operation_review": [
+        {
+          "role": "transport_profile",
+          "operations": [
+            "negotiate"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-protocol/src/lib.rs",
+          "test": {
+            "path": "crates/wrp-protocol/src/lib.rs",
+            "name": "capability_negotiation_is_symmetric_and_rejects_duplicates"
+          },
+          "scope": "双方能力协商会拒绝重复项。不同记录族仍须各自验证。"
+        },
+        {
+          "role": "codec",
+          "operations": [
+            "decodeAndValidate"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-protocol/src/lib.rs",
+          "test": {
+            "path": "crates/wrp-protocol/src/lib.rs",
+            "name": "decoding_rejects_unknown_fields_and_oversized_input"
+          },
+          "scope": "帧解码拒绝未知字段和超限输入。暂未覆盖所有扩展记录。"
+        },
+        {
+          "role": "codec",
+          "operations": [
+            "verifyTypedProof"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-protocol/src/transfer_proof.rs",
+          "test": {
+            "path": "crates/wrp-protocol/src/transfer_proof.rs",
+            "name": "signed_receipt_binds_domain_checkpoint_and_canonical_bytes"
+          },
+          "scope": "跨域转移回执绑定检查点和域。其他证明族需要各自的验证器。"
+        }
+      ]
     },
     {
       "id": "Security",
       "proposal": "WRP-Security",
-      "layer": "基础",
+      "layer": "协议与接入",
       "requires": [
         "Protocol"
       ],
@@ -57,21 +98,64 @@
       "code": [
         "crates/wrp-transport-quic/src/lib.rs",
         "crates/wrp-protocol/src/lib.rs",
-        "crates/wrp-protocol/src/connectivity/withdrawal.rs"
+        "crates/wrp-protocol/src/connectivity/withdrawal.rs",
+        "crates/wrp-node/src/clients/personal/control.rs",
+        "crates/wrp-node/tests/personal.rs"
       ],
       "status": "physical",
       "contract": "执行密钥用途隔离、对端校验和资源限制。传输认证不授予业务权限。",
-      "current": "三机互信组用双向 TLS 与固定证书绑定。路由发布和撤销签名在本机独立验证，不授予账户权限。",
+      "current": "三机互信组用双向 TLS 与固定证书绑定。路由发布和撤销签名在本机独立验证，不授予账户权限。个人客户端的共享凭据引用已支持当次进程内隔离。",
       "gate": "轮换和撤销成员凭据，旧会话不能继续写入。模拟信任根更换，其他域不越权。",
       "physical": [
         "world/authenticated-description-1",
         "social/checked-social-description-1"
+      ],
+      "operation_review": [
+        {
+          "role": "policy_provider",
+          "operations": [
+            "authenticatePeer"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-transport-quic/src/lib.rs",
+          "test": {
+            "path": "crates/wrp-transport-quic/tests/transport.rs",
+            "name": "real_ipv6_quic_roundtrip_authenticates_both_peers"
+          },
+          "scope": "IPv6 回环双向 TLS。对端资格仍由运营者登记决定。"
+        },
+        {
+          "role": "policy_provider",
+          "operations": [
+            "validateCredential"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-transport-quic/src/lib.rs",
+          "test": {
+            "path": "crates/wrp-transport-quic/tests/transport.rs",
+            "name": "trusted_certificate_still_requires_an_explicit_pin"
+          },
+          "scope": "固定证书核验会拒绝仅有受信链的其他对端。通用凭据轮换待验。"
+        },
+        {
+          "role": "policy_provider",
+          "operations": [
+            "isolateLocalCredential"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/clients/personal/control.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/personal.rs",
+            "name": "isolating_one_credential_blocks_all_its_local_consumers_without_revoking_remote_seats"
+          },
+          "scope": "设备引用可由获准本机运营者隔离，所有共享句柄停止使用。仅限本地存活期，未撤销域凭据或远端数据访问。"
+        }
       ]
     },
     {
       "id": "IO",
       "proposal": "WRP-IO",
-      "layer": "基础",
+      "layer": "协议与接入",
       "requires": [
         "Protocol"
       ],
@@ -91,18 +175,92 @@
       ],
       "code": [
         "crates/wrp-transport-quic/src/lib.rs",
-        "crates/wrp-node/src/runtime/companion.rs"
+        "crates/wrp-node/src/runtime/companion.rs",
+        "crates/wrp-core/src/operation.rs",
+        "crates/wrp-store/src/effects.rs",
+        "crates/wrp-store/src/effects/tests.rs",
+        "crates/wrp-node/src/runtime/effects.rs",
+        "crates/wrp-node/tests/host_lifecycle/effects.rs",
+        "crates/wrp-node/src/runtime/input.rs",
+        "crates/wrp-node/tests/host_lifecycle/input.rs"
       ],
-      "status": "fragment",
+      "status": "local",
       "contract": "流、数据报、文件和设备适配器处理限额、背压、超时和取消。确定性规则不访问外部设备。",
-      "current": "传输与伴随客户端各有限制，尚无统一外部执行回执适配器。",
-      "gate": "虚拟设备收件后断连，保持履约未知，原键查询恢复。慢传输不能阻塞撤权。",
-      "physical": []
+      "current": "本机资源句柄和模拟设备受宿主运行期、主体、时限、预算和撤权约束。单执行器在调用前持久记录未知结果。SQLite 并发认领、模拟设备丢回复、进程退出、重启对账和撤权已在本机验证。未接入真实外设，未保证物理动作恰好执行一次。",
+      "gate": "验证真实适配器的身份、互锁、取消和背压，以及跨机器接管时旧执行器的隔离。未知结果只允许查询原执行器。",
+      "physical": [],
+      "operation_review": [
+        {
+          "role": "resource_provider",
+          "operations": [
+            "openCapability"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/runtime/input.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/host_lifecycle/input.rs",
+            "name": "capability_is_bound_to_runtime_interval_reader_and_shared_attempt_budget"
+          },
+          "scope": "受控本地资源，仅当授权、来源和宿主运行期吻合时允许读取。重复开句柄共用尝试预算。"
+        },
+        {
+          "role": "effect_executor",
+          "operations": [
+            "executeEffect"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/runtime/effects.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/host_lifecycle/effects.rs",
+            "name": "abrupt_exit_after_synthetic_device_acceptance_does_not_repeat_the_action"
+          },
+          "scope": "SQLite 持久认领后进程退出。重启只查询模拟设备。"
+        },
+        {
+          "role": "effect_executor",
+          "operations": [
+            "lookupEffect"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/runtime/effects.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/host_lifecycle/effects.rs",
+            "name": "lost_reply_restart_revoke_and_settle_once_without_second_action"
+          },
+          "scope": "已撤权任务可以按独立读取权限对账。执行器须能提供原回执。"
+        },
+        {
+          "role": "resource_provider",
+          "operations": [
+            "readInput"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/runtime/input.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/host_lifecycle/input.rs",
+            "name": "capability_is_bound_to_runtime_interval_reader_and_shared_attempt_budget"
+          },
+          "scope": "受控本地资源，仅当授权、来源和宿主运行期吻合时允许读取。重复开句柄共用尝试预算。"
+        },
+        {
+          "role": "device_adapter",
+          "operations": [
+            "readInput"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/runtime/input.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/host_lifecycle/input.rs",
+            "name": "simulator_rejects_wrong_stream_clock_size_duplicate_and_revocation_during_read"
+          },
+          "scope": "本机模拟样本检查来源、时钟、长度、序号、期限和读取前后许可。无真实硬件或硬实时保证。"
+        }
+      ]
     },
     {
       "id": "Connection",
       "proposal": "WRP-Link/WRP-Connection",
-      "layer": "基础",
+      "layer": "协议与接入",
       "requires": [
         "Protocol",
         "IO",
@@ -135,11 +293,14 @@
         "crates/wrp-node/src/bin/wrp-zeroconf/node/publisher.rs",
         "crates/wrp-node/src/bin/wrp-zeroconf/directory/tunnels.rs",
         "crates/wrp-node/src/clients/account_assets/diagnostics.rs",
-        "tools/multihost/relay.py"
+        "tools/multihost/relay.py",
+        "crates/wrp-transport-quic/src/migration.rs",
+        "crates/wrp-transport-quic/tests/transport.rs",
+        "crates/wrp-protocol/src/connectivity/path.rs"
       ],
       "status": "physical",
       "contract": "发现候选端点，认证、选路、迁移与重连。Link 是使用接口的客户端。",
-      "current": "Link 有三机自动和强制公共中继记录。两台 Linux 原生客户端对固定成员的直连探测超时，经私网 WRP 中继取得多数读。目录撤销补发和短租约恢复限本机试验。",
+      "current": "Link 有三机自动和强制公共中继记录。两台 Linux 原生客户端对固定成员的直连探测超时，经私网 WRP 中继取得多数读。目录撤销补发和短租约恢复限本机试验。另有单会话同地址族 UDP 换端口试验，仅本机回环。",
       "gate": "跨运营商及 UDP 受限网络中切换直连和独立中继，主体、权限和原操作键保持一致。",
       "physical": [
         "link/auto",
@@ -147,12 +308,144 @@
         "world/ipv6-unavailable-falls-back-to-pinned-physical-ipv4-route",
         "account-assets/device-7-pinned-relay-quorum-read",
         "account-assets/device-8-pinned-relay-quorum-read"
+      ],
+      "operation_review": [
+        {
+          "role": "origin_client",
+          "operations": [
+            "resolvePeer"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/connection/discovery.rs",
+          "test": {
+            "path": "crates/wrp-node/src/connection/discovery.rs",
+            "name": "discovery_enforces_fresh_signed_projections_without_downgrade"
+          },
+          "scope": "目录记录核验新鲜度，拒绝降级。实际可达性需按网络实测。"
+        },
+        {
+          "role": "node_service",
+          "operations": [
+            "resolvePeer"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/connection/discovery.rs",
+          "test": {
+            "path": "crates/wrp-node/src/connection/discovery.rs",
+            "name": "discovery_enforces_fresh_signed_projections_without_downgrade"
+          },
+          "scope": "目录记录核验新鲜度，拒绝降级。实际可达性需按网络实测。"
+        },
+        {
+          "role": "origin_client",
+          "operations": [
+            "connectAuthenticated"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-transport-quic/src/lib.rs",
+          "test": {
+            "path": "crates/wrp-transport-quic/tests/transport.rs",
+            "name": "real_ipv6_quic_roundtrip_authenticates_both_peers"
+          },
+          "scope": "固定登记的 QUIC 两端互认。跨运营者信任协商未验收。"
+        },
+        {
+          "role": "node_service",
+          "operations": [
+            "connectAuthenticated"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-transport-quic/src/lib.rs",
+          "test": {
+            "path": "crates/wrp-transport-quic/tests/transport.rs",
+            "name": "real_ipv6_quic_roundtrip_authenticates_both_peers"
+          },
+          "scope": "固定登记的 QUIC 两端互认。跨运营者信任协商未验收。"
+        },
+        {
+          "role": "origin_client",
+          "operations": [
+            "migratePath"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/clients/world_client.rs",
+          "test": {
+            "path": "crates/wrp-node/src/clients/world_client.rs",
+            "name": "mixed_family_routes_fallback_to_ipv4_without_repeating_lost_ack_write"
+          },
+          "scope": "混合地址族重选，丢回复后不重发原写入。未保证在线流无缝迁移。"
+        },
+        {
+          "role": "node_service",
+          "operations": [
+            "migratePath"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-transport-quic/src/migration.rs",
+          "test": {
+            "path": "crates/wrp-transport-quic/tests/transport.rs",
+            "name": "ipv6_rebinding_preserves_one_authenticated_connection_without_replaying_an_intent"
+          },
+          "scope": "独占 QUIC 客户端端点同地址族换本地端口，要求路径质询、响应和只读回声。仅回环 IPv4 与 IPv6，未接入共享端点、跨网或公网中继切换。"
+        },
+        {
+          "role": "origin_client",
+          "operations": [
+            "observeConnectivity"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/connection/stun.rs",
+          "test": {
+            "path": "crates/wrp-node/src/connection/stun.rs",
+            "name": "xor_mapped_address_round_trips_ipv4_and_ipv6"
+          },
+          "scope": "STUN 映射地址格式覆盖 IPv4 与 IPv6。映射不证明公网直达。"
+        },
+        {
+          "role": "node_service",
+          "operations": [
+            "observeConnectivity"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/connection/stun.rs",
+          "test": {
+            "path": "crates/wrp-node/src/connection/stun.rs",
+            "name": "xor_mapped_address_round_trips_ipv4_and_ipv6"
+          },
+          "scope": "STUN 映射地址格式覆盖 IPv4 与 IPv6。映射不证明公网直达。"
+        },
+        {
+          "role": "directory_provider",
+          "operations": [
+            "publishCandidate"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/bin/wrp-zeroconf/directory/mod.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/zero_config_e2e.rs",
+            "name": "signed_node_publishes_trusted_record_and_refreshes_sequence"
+          },
+          "scope": "固定信任的目录接收签名发布与续期。独立目录联邦待验。"
+        },
+        {
+          "role": "relay_provider",
+          "operations": [
+            "openRelay"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/bin/wrp-zeroconf/turn_service.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/zero_config_e2e.rs",
+            "name": "world_client_reaches_host_through_turn_server_cli"
+          },
+          "scope": "经独立 TURN 进程到达世界宿主。未评估公开运营中继的承载量。"
+        }
       ]
     },
     {
       "id": "Identity",
       "proposal": "WRP-ID",
-      "layer": "基础",
+      "layer": "身份与治理",
       "requires": [
         "Protocol",
         "Security"
@@ -173,16 +466,20 @@
       ],
       "code": [
         "crates/wrp-core/src/account.rs",
+        "crates/wrp-core/src/account_directory.rs",
         "crates/wrp-node/src/services/account_region.rs",
         "crates/wrp-node/src/services/workshop.rs",
         "crates/wrp-node/src/clients/account_client.rs",
         "tools/multihost/account.py",
         "crates/wrp-replication/src/account_assets/admission.rs",
-        "crates/wrp-replication/src/registry.rs"
+        "crates/wrp-replication/src/registry.rs",
+        "crates/wrp-node/src/clients/personal/control.rs",
+        "crates/wrp-node/tests/personal.rs",
+        "crates/wrp-replication/src/account_assets/views.rs"
       ],
       "status": "physical",
       "contract": "稳定账户、设备、控制代次、恢复与可选别名。公钥与业务账户分开。",
-      "current": "Pelagos 和账户资产组分别验证了守护者恢复。后者在三个设备上核对同一账户的不同证书、两人门限与新设备延续余额。两组不共享创世、代次或撤权决定。工坊与 Link 仍独立。",
+      "current": "Pelagos 和账户资产组分别验证了守护者恢复。后者在三个设备上核对同一账户的不同证书、两人门限与新设备延续余额。两组不共享创世、代次或撤权决定。工坊与 Link 仍独立。个人读取器按出处保留可信前缀，撤销时也抬高最低位置。起点和时间须由调用者妥善留存。",
       "gate": "同一账户换设备、换世界后保留授权范围。撤销、恢复和同键重登均隔离旧请求。",
       "physical": [
         "workshop/controller-enrolled-device",
@@ -204,12 +501,101 @@
         "device-revoked",
         "same-device-new-enrollment",
         "old-grant-stays-revoked"
+      ],
+      "operation_review": [
+        {
+          "role": "authority_service",
+          "operations": [
+            "enrollDevice",
+            "revokeDevice"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/account.rs",
+          "test": {
+            "path": "crates/wrp-core/src/account.rs",
+            "name": "device_enrollment_is_idempotent_and_revoke_is_explicit"
+          },
+          "scope": "账户设备登记与显式撤销可重放。跨权威域同步待验。"
+        },
+        {
+          "role": "authority_service",
+          "operations": [
+            "recoverControl"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/account.rs",
+          "test": {
+            "path": "crates/wrp-core/src/account.rs",
+            "name": "recovery_requires_distinct_threshold_approvals_and_increments_epoch"
+          },
+          "scope": "独立守护者门限确认后提升控制代次。"
+        },
+        {
+          "role": "authority_service",
+          "operations": [
+            "resolveControl"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/account_assets/admission.rs",
+          "test": {
+            "path": "crates/wrp-replication/src/account_assets/tests/authorization.rs",
+            "name": "access_cannot_be_inherited_from_mapping_or_an_old_enrollment"
+          },
+          "scope": "账户资产组拒绝过期设备映射。通用权威查询接口待接入。"
+        },
+        {
+          "role": "client_verifier",
+          "operations": [
+            "verifyControl"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/clients/personal/control.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/personal.rs",
+            "name": "a_verified_floor_survives_denial_forks_recovery_and_same_key_reenrollment"
+          },
+          "scope": "从所选账户资产域核验已接受历史前缀、账户、设备和登记操作。读屏障和恢复起点由可信本机适配器提供，未发布跨域控制证明。"
+        },
+        {
+          "role": "client_verifier",
+          "operations": [
+            "fetchControl"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/clients/personal/control.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/personal.rs",
+            "name": "a_verified_floor_survives_denial_forks_recovery_and_same_key_reenrollment"
+          },
+          "scope": "从所选账户资产域核验已接受历史前缀、账户、设备和登记操作。读屏障和恢复起点由可信本机适配器提供，未发布跨域控制证明。"
+        },
+        {
+          "role": "authority_service",
+          "operations": [
+            "createAccount",
+            "readAccount",
+            "updateAccountProfile",
+            "updateRecoveryPolicy",
+            "requestAccountClosure",
+            "cancelAccountClosure",
+            "finalizeAccountClosure",
+            "proposeControlMigration",
+            "acceptControlMigration",
+            "finalizeControlMigration",
+            "activateControlMigration",
+            "cancelControlMigration"
+          ],
+          "level": "unmapped",
+          "source": null,
+          "test": null,
+          "scope": "候选接口和状态边界已定义，当前参考节点没有这些操作的实现入口或运行验收。"
+        }
       ]
     },
     {
       "id": "Domain",
       "proposal": "WRP-Domain",
-      "layer": "决定与恢复",
+      "layer": "身份与治理",
       "requires": [
         "Protocol",
         "Security"
@@ -231,23 +617,87 @@
       ],
       "code": [
         "crates/wrp-node/src/runtime/config.rs",
-        "crates/wrp-replication/src/quic.rs"
+        "crates/wrp-replication/src/quic.rs",
+        "crates/wrp-protocol/src/membership.rs",
+        "specs/architecture/managed-seats-v1-candidate-vectors.json",
+        "conformance/node/check_managed_seats_v1.mjs",
+        "crates/wrp-replication/src/quic/membership.rs",
+        "crates/wrp-replication/tests/membership.rs",
+        "specs/architecture/bilateral-transfer-v1-candidate-vectors.json",
+        "conformance/node/check_bilateral_transfer_v1.mjs",
+        "crates/wrp-protocol/src/interop.rs",
+        "crates/wrp-protocol/src/interop/tests.rs"
       ],
       "status": "physical",
       "contract": "声明规则、成员、配置代次与故障模型。每个严格约束确定一个决定域。",
-      "current": "四类服务实测各自固定成员和一致的授权策略。",
+      "current": "既有三机试验验证固定成员和授权策略。新增受控换席使用治理签名、状态前提和联合配置，仅单机回环验证。双域契约有跨语言合成向量，尚未承载真实库存。",
       "gate": "移除门户并切换域配置，拒绝过时成员和不同故障模型的证明混用。",
       "physical": [
         "world/physical-voters-share-static-authorization-policy",
         "social/physical-voters-share-static-authorization-policy",
         "asset/physical-voters-share-static-authorization-policy",
         "alpine/physical-voters-share-static-authorization-policy"
+      ],
+      "operation_review": [
+        {
+          "role": "replica",
+          "operations": [
+            "describeDomain"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/runtime/config.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/zero_config_e2e.rs",
+            "name": "world_client_discovers_direct_candidate_and_describes_host"
+          },
+          "scope": "客户端可发现并描述已配置的世界宿主。范围限于现有服务剖面。"
+        },
+        {
+          "role": "governance_authority",
+          "operations": [
+            "describeDomain"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/quic/membership.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/membership.rs",
+            "name": "learner_must_catch_up_and_only_the_new_quorum_survives_restart"
+          },
+          "scope": "受控组多数读返回本域当前配置、投票集和应用位置。限已认证宿主，非公开治理历史服务。"
+        },
+        {
+          "role": "governance_authority",
+          "operations": [
+            "proposeConfiguration",
+            "activateConfiguration"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/quic/membership.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/membership.rs",
+            "name": "conflicting_signed_edits_at_the_same_boundary_can_install_only_one_voter_set"
+          },
+          "scope": "治理签名绑定提案与配置、日志边界和激活窗口。同一位置的冲突提案至多生效一个。限预登记节点池。"
+        },
+        {
+          "role": "governance_authority",
+          "operations": [
+            "negotiateInterop"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-protocol/src/interop.rs",
+          "test": {
+            "path": "crates/wrp-protocol/src/interop/tests.rs",
+            "name": "independent_bilateral_vectors_bind_both_current_governances_and_all_terms"
+          },
+          "scope": "双方按各自门限批准相同的配置、规则、对象映射、许可和补救条款。合成向量，回执认证与检查点终局另行核验。"
+        }
       ]
     },
     {
       "id": "State",
       "proposal": "WRP-State",
-      "layer": "决定与恢复",
+      "layer": "状态与复制",
       "requires": [
         "Protocol",
         "Domain"
@@ -277,12 +727,105 @@
       "physical": [
         "world/concurrent-actors-have-one-replicated-scarce-resource-winner",
         "asset/concurrent-transfer-single-winner"
+      ],
+      "operation_review": [
+        {
+          "role": "transition_engine",
+          "operations": [
+            "validateCommand"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-world/src/lib.rs",
+          "test": {
+            "path": "crates/wrp-world/src/lib.rs",
+            "name": "distance_and_invalid_commands_leave_state_unchanged"
+          },
+          "scope": "距离、命令和前置条件无效时保留原状态。当前以单世界为例。"
+        },
+        {
+          "role": "domain_instance",
+          "operations": [
+            "validateCommand"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-world/src/lib.rs",
+          "test": {
+            "path": "crates/wrp-world/src/lib.rs",
+            "name": "distance_and_invalid_commands_leave_state_unchanged"
+          },
+          "scope": "距离、命令和前置条件无效时保留原状态。当前以单世界为例。"
+        },
+        {
+          "role": "transition_engine",
+          "operations": [
+            "applyDecision"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/application.rs",
+          "test": {
+            "path": "crates/wrp-replication/src/application.rs",
+            "name": "world_and_social_requests_have_distinct_typed_deterministic_adapters"
+          },
+          "scope": "世界与社交应用分别应用确定性决定，按各自日志重放。"
+        },
+        {
+          "role": "domain_instance",
+          "operations": [
+            "applyDecision"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/application.rs",
+          "test": {
+            "path": "crates/wrp-replication/src/application.rs",
+            "name": "world_and_social_requests_have_distinct_typed_deterministic_adapters"
+          },
+          "scope": "世界与社交应用分别应用确定性决定，按各自日志重放。"
+        },
+        {
+          "role": "domain_instance",
+          "operations": [
+            "readAtVersion"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/account_assets/views.rs",
+          "test": {
+            "path": "crates/wrp-replication/src/account_assets/tests/ledger.rs",
+            "name": "inventory_pages_are_ordered_filtered_and_fenced_by_revision"
+          },
+          "scope": "账户资产分页固定版本并过滤未授权对象。"
+        },
+        {
+          "role": "transition_engine",
+          "operations": [
+            "replayCheckpoint"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/application.rs",
+          "test": {
+            "path": "crates/wrp-replication/src/tests.rs",
+            "name": "complete_state_survives_snapshot_transfer_and_restart"
+          },
+          "scope": "世界快照经传输、重启恢复原状态。其他应用需要独立向量。"
+        },
+        {
+          "role": "domain_instance",
+          "operations": [
+            "replayCheckpoint"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/application.rs",
+          "test": {
+            "path": "crates/wrp-replication/src/tests.rs",
+            "name": "complete_state_survives_snapshot_transfer_and_restart"
+          },
+          "scope": "世界快照经传输、重启恢复原状态。其他应用需要独立向量。"
+        }
       ]
     },
     {
       "id": "Authorization",
       "proposal": null,
-      "layer": "决定与恢复",
+      "layer": "身份与治理",
       "requires": [
         "Identity",
         "State"
@@ -305,6 +848,7 @@
         "AUTH-002"
       ],
       "code": [
+        "crates/wrp-core/src/authorization.rs",
         "crates/wrp-core/src/account.rs",
         "crates/wrp-core/src/agent.rs",
         "crates/wrp-replication/src/account_region.rs",
@@ -312,12 +856,14 @@
         "crates/wrp-node/tests/workshop_cli.rs",
         "crates/wrp-core/src/agent/shared.rs",
         "crates/wrp-replication/src/account_assets/admission.rs",
-        "crates/wrp-node/src/services/account_assets/mod.rs"
+        "crates/wrp-node/src/services/account_assets/mod.rs",
+        "crates/wrp-node/src/clients/personal/control.rs",
+        "crates/wrp-node/tests/personal.rs"
       ],
       "status": "physical",
       "contract": "有序核验用途、域、设备代次、共享预算与撤销。预检查不消费额度。",
-      "current": "工坊验证同一委托的并发消费、撤销及重启。账户资产组按代次、登记键与权限复核，发行还要求域授权。通用代理尚未接入跨服务授权。",
-      "gate": "跨应用关联委托根、批准用途和可用额度。取消、超时和恢复不能产生第二次工具执行。",
+      "current": "Rust core 已新增按 DomainId 隔离的确定性授权状态模型，支持固定角色目录、能力集合、资源范围、用途、数据分类、可信时间、预算、授权授予/撤销和操作幂等。仍未接入通用复制服务、wire profile、客户端管理 API 与所有业务域。",
+      "gate": "为授权 profile 提供规范编码和跨语言向量，集成复制决定边界，验证域隔离、管理员防提权、撤权及时性、缓存失效和分区恢复。",
       "physical": [
         "workshop/concurrent-agents-one-winner",
         "workshop/revoked-agent-cannot-replay",
@@ -332,12 +878,93 @@
         "concurrent-agents-one-winner",
         "revoked-agent-cannot-replay",
         "retained-shared-grant-exhaustion"
+      ],
+      "operation_review": [
+        {
+          "role": "domain_instance",
+          "operations": [
+            "grant",
+            "revoke"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-world/src/workshop.rs",
+          "test": {
+            "path": "crates/wrp-world/src/workshop/tests.rs",
+            "name": "grant_revocation_and_craft_have_one_order"
+          },
+          "scope": "工坊授权、撤销与制作由同一日志排序，限固定动作。"
+        },
+        {
+          "role": "domain_instance",
+          "operations": [
+            "consumeOrReserve"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/agent/shared.rs",
+          "test": {
+            "path": "crates/wrp-replication/src/agent/shared/tests.rs",
+            "name": "quorum_orders_two_authorized_calls_for_one_remaining_budget"
+          },
+          "scope": "同一根委托的两条授权竞争剩余额度。跨服务额度结算待验。"
+        },
+        {
+          "role": "domain_instance",
+          "operations": [
+            "checkScope"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/account_assets/admission.rs",
+          "test": {
+            "path": "crates/wrp-replication/src/account_assets/tests/authorization.rs",
+            "name": "spend_without_read_does_not_authorize_balance_history_or_mint"
+          },
+          "scope": "支出权不会自动授予读取、历史查询或发行权。"
+        },
+        {
+          "role": "policy_engine",
+          "operations": [
+            "evaluatePolicy"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/clients/personal/control.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/personal.rs",
+            "name": "current_policy_pins_recipient_purpose_history_enrollment_and_deadline"
+          },
+          "scope": "个人读取策略精确匹配主体、接收人、用途、版本、最低位置和期限。限本机盘点及选定引用披露，无远端授信。"
+        },
+        {
+          "role": "client_enforcer",
+          "operations": [
+            "allowDisclosure"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/clients/personal/control.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/personal.rs",
+            "name": "current_policy_pins_recipient_purpose_history_enrollment_and_deadline"
+          },
+          "scope": "个人读取策略精确匹配主体、接收人、用途、版本、最低位置和期限。限本机盘点及选定引用披露，无远端授信。"
+        },
+        {
+          "role": "domain_instance",
+          "operations": [
+            "listRoleCatalog",
+            "proposeRoleCatalog",
+            "activateRoleCatalog",
+            "listRoleAssignments"
+          ],
+          "level": "unmapped",
+          "source": null,
+          "test": null,
+          "scope": "候选接口和状态边界已定义，当前参考节点没有这些操作的实现入口或运行验收。"
+        }
       ]
     },
     {
       "id": "Event",
       "proposal": "WRP-Event",
-      "layer": "决定与恢复",
+      "layer": "状态与复制",
       "requires": [
         "Protocol",
         "State",
@@ -362,11 +989,14 @@
         "crates/wrp-replication/src/account_region.rs",
         "crates/wrp-world/src/workshop.rs",
         "crates/wrp-node/src/services/workshop.rs",
-        "crates/wrp-store/src/client.rs"
+        "crates/wrp-store/src/client.rs",
+        "crates/wrp-node/src/services/activity.rs",
+        "crates/wrp-node/tests/host_lifecycle/activity.rs",
+        "crates/wrp-node/src/runtime/activity.rs"
       ],
       "status": "physical",
       "contract": "区分意图、观测、决定和履约。已提交事件可按游标重读，消费者按事件键去重。",
-      "current": "工坊事件按账户授权，客户端持久保存收件和进度。跨服务待发箱、重新授权与通用投递尚未统一。",
+      "current": "工坊与物品候选应用可按授权账户拉取有界事件。通用宿主下按出处核验并恢复收件。尚缺跨运营者推送和无限期归档。",
       "gate": "原子提交后通知前退出，重启后补投。重复通知只产生一次消费，撤权后不继续泄露内容。",
       "physical": [
         "workshop/event-page-private",
@@ -376,12 +1006,66 @@
       "two_host": [
         "event-page-private",
         "event-cursor-recovery"
+      ],
+      "operation_review": [
+        {
+          "role": "domain_instance",
+          "operations": [
+            "subscribe"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/services/activity.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/host_lifecycle/activity.rs",
+            "name": "authorized_windows_resume_per_source_skip_other_actors_and_refuse_lost_history"
+          },
+          "scope": "工坊与物品两个域模型按账户限制可见事件和每次拉取数量。读取屏障、身份与授权由受信任入口核实。"
+        },
+        {
+          "role": "subscriber",
+          "operations": [
+            "acknowledge"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-store/src/client.rs",
+          "test": {
+            "path": "crates/wrp-store/src/client/tests.rs",
+            "name": "duplicate_overlapping_and_failing_pages_never_skip_an_event"
+          },
+          "scope": "本地收件与进度在重叠、失败页面下不漏事件。没有跨域确认协议。"
+        },
+        {
+          "role": "domain_instance",
+          "operations": [
+            "resume"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-world/src/workshop.rs",
+          "test": {
+            "path": "crates/wrp-world/src/workshop/tests.rs",
+            "name": "event_pages_require_controller_and_own_cursor"
+          },
+          "scope": "工坊按控制权和账户专用游标续读事件。"
+        },
+        {
+          "role": "subscriber",
+          "operations": [
+            "followStream"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/clients/workshop_client/journal.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/workshop_cli.rs",
+            "name": "separate_processes_fence_agents_and_reconcile_effects_after_election_and_restart"
+          },
+          "scope": "工坊客户端在选主和重启后对账。未提供所有域的统一订阅器。"
+        }
       ]
     },
     {
       "id": "Store",
       "proposal": "WRP-Store",
-      "layer": "决定与恢复",
+      "layer": "状态与复制",
       "requires": [
         "Protocol",
         "IO"
@@ -410,11 +1094,16 @@
         "crates/wrp-store/src/client.rs",
         "crates/wrp-store/src/client/tests.rs",
         "crates/wrp-store/src/publisher.rs",
-        "crates/wrp-node/src/clients/account_assets/journal.rs"
+        "crates/wrp-node/src/clients/account_assets/journal.rs",
+        "crates/wrp-store/src/effects.rs",
+        "crates/wrp-store/src/effects/tests.rs",
+        "crates/wrp-store/src/maintenance.rs",
+        "crates/wrp-node/src/runtime/activity/adapter.rs",
+        "crates/wrp-node/tests/host_lifecycle/activity.rs"
       ],
       "status": "physical",
       "contract": "持久化日志、投票、快照、去重与待发记录，保证恢复前缀连续。",
-      "current": "复制组保留数据库重启，工坊收件游标和资产原操作均可恢复。账户资产组跨设备只读复核并保留原回执。物理断电与长期归档未验收。",
+      "current": "复制组保留数据库重启，工坊收件游标和资产原操作均可恢复。账户资产组跨设备只读复核并保留原回执。物理断电与长期归档未验收。本地客户端、履约和资产决定库支持停写后整理 SQLite 页，精确核对内容，不删历史。客户端支持严格重开、按进度原子追加及停写后本地备份。",
       "gate": "磁盘满、旧快照回灌、损坏、冷恢复和断电分开测试，未决事务与去重键不丢失。",
       "physical": [
         "world/all-physical-hosts-restart-retained-databases",
@@ -426,12 +1115,144 @@
         "account-assets/cross-device-receipt-confirmed",
         "account-assets/retained-receipt-reverified",
         "account-assets/minority-intent-not-committed"
+      ],
+      "operation_review": [
+        {
+          "role": "domain_instance",
+          "operations": [
+            "installCommittedBatch"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/store.rs",
+          "test": {
+            "path": "crates/wrp-replication/src/tests.rs",
+            "name": "apply_failure_never_publishes_an_advanced_index"
+          },
+          "scope": "复制应用失败时不能提前推进安装位置。"
+        },
+        {
+          "role": "domain_instance",
+          "operations": [
+            "checkpoint"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/store.rs",
+          "test": {
+            "path": "crates/wrp-replication/src/tests.rs",
+            "name": "snapshot_mismatch_truncation_rollback_and_publication_failure_are_atomic"
+          },
+          "scope": "拒绝损坏、回退和不匹配的快照，发布失败保持原状态。"
+        },
+        {
+          "role": "client_journal",
+          "operations": [
+            "restore"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-store/src/client.rs",
+          "test": {
+            "path": "crates/wrp-store/src/client/tests.rs",
+            "name": "abrupt_exit_preserves_requests_but_not_partial_receipts_or_cursors"
+          },
+          "scope": "应用突退保留原请求，拒绝半条回执或游标。"
+        },
+        {
+          "role": "node_store",
+          "operations": [
+            "restore"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-store/src/effects.rs",
+          "test": {
+            "path": "crates/wrp-store/src/effects/tests.rs",
+            "name": "a_missing_wrong_or_older_store_never_becomes_a_fresh_executor"
+          },
+          "scope": "执行器禁止用新空库替代缺失、错属或过旧的日志。"
+        },
+        {
+          "role": "domain_instance",
+          "operations": [
+            "restore"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/store.rs",
+          "test": {
+            "path": "crates/wrp-replication/src/tests.rs",
+            "name": "semantically_valid_snapshot_must_preserve_every_accepted_operation"
+          },
+          "scope": "恢复后的历史前缀必须包含每条已受理操作。"
+        },
+        {
+          "role": "client_journal",
+          "operations": [
+            "compact"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-store/src/client.rs",
+          "test": {
+            "path": "crates/wrp-store/src/client/tests.rs",
+            "name": "compact_preserves_unconfirmed_requests_revoke_events_and_per_account_cursors"
+          },
+          "scope": "本机数据库整理前后核对全部原请求、确认结果和授权事件，保留分账户收件游标。"
+        },
+        {
+          "role": "node_store",
+          "operations": [
+            "compact"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-store/src/effects.rs",
+          "test": {
+            "path": "crates/wrp-store/src/effects/tests.rs",
+            "name": "compact_reopens_unknown_and_resolved_effects_without_new_dispatch"
+          },
+          "scope": "本机履约日志整理保留未知和已决结果。记录上限不变，长期归档待验。"
+        },
+        {
+          "role": "domain_instance",
+          "operations": [
+            "compact"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-store/src/lib.rs",
+          "test": {
+            "path": "crates/wrp-store/src/lib.rs",
+            "name": "maintenance_preserves_domain_replay_and_original_revision"
+          },
+          "scope": "单机资产域 SQLite 日志物理整理保留完整重放与原决定。未改动复制组日志裁剪策略。"
+        },
+        {
+          "role": "client_journal",
+          "operations": [
+            "prepareOriginal"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-store/src/client.rs",
+          "test": {
+            "path": "crates/wrp-store/src/client/tests.rs",
+            "name": "competing_local_process_connections_only_prepare_once"
+          },
+          "scope": "两个进程连接争同一原操作时只准备一次。"
+        },
+        {
+          "role": "node_store",
+          "operations": [
+            "persistAttempt"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-store/src/effects.rs",
+          "test": {
+            "path": "crates/wrp-store/src/effects/tests.rs",
+            "name": "concurrent_connections_have_one_dispatch_winner_and_one_final_receipt"
+          },
+          "scope": "并发认领同一履约键只有一个赢家，终局回执不能相互覆盖。"
+        }
       ]
     },
     {
       "id": "Replication",
       "proposal": null,
-      "layer": "决定与恢复",
+      "layer": "状态与复制",
       "requires": [
         "Connection",
         "Domain",
@@ -459,11 +1280,26 @@
       "code": [
         "crates/wrp-replication/src/quic.rs",
         "crates/wrp-replication/src/store.rs",
-        "crates/wrp-replication/src/account_assets/mod.rs"
+        "crates/wrp-replication/src/account_assets/mod.rs",
+        "crates/wrp-replication/tests/world_failover.rs",
+        "crates/wrp-replication/tests/alpine_replication.rs",
+        "crates/wrp-replication/tests/region_transfer.rs",
+        "crates/wrp-replication/tests/participant_replication.rs",
+        "crates/wrp-replication/src/arbitration.rs",
+        "crates/wrp-replication/tests/arbitration.rs",
+        "crates/wrp-protocol/src/membership.rs",
+        "crates/wrp-replication/src/quic/membership.rs",
+        "crates/wrp-replication/tests/membership.rs",
+        "crates/wrp-replication/src/compute.rs",
+        "crates/wrp-replication/src/publication.rs",
+        "crates/wrp-replication/src/journal.rs",
+        "crates/wrp-replication/tests/publication.rs",
+        "crates/wrp-replication/tests/compute.rs",
+        "crates/wrp-replication/src/seam.rs"
       ],
       "status": "physical",
       "contract": "按故障模型选举、排序、复制、读屏障和成员切换。每个成员最多一票。",
-      "current": "六个静态互信的三副本组逐组验证接管和恢复。账户资产组另测少数派拒绝余额、库存及原件确认。未验证独立运营者、动态成员或所有组同时承压。",
+      "current": "既有三机记录验证固定成员组接管与恢复。新增仲裁、计算、世界发布、物品组件、社区审核、区域交接、学习者追赶和受控换席仅有单机回环证据。独立运营者、完全退役与容量上限待验。",
       "gate": "新旧配置联合确认、退役成员回归和快照追赶。未经独立验收不可承诺拜占庭容错。",
       "physical": [
         "world/majority-continues-with-second-actor",
@@ -474,17 +1310,80 @@
         "account-assets/minority-balance-fenced",
         "account-assets/minority-recovery-fenced",
         "account-assets/controller-and-device-retained-after-restart"
+      ],
+      "operation_review": [
+        {
+          "role": "voter",
+          "operations": [
+            "propose"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/quic.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/world_failover.rs",
+            "name": "majority_failover_minority_fencing_and_full_restart_preserve_world"
+          },
+          "scope": "世界组多数派接管、少数派隔离与全组重启。限固定成员。"
+        },
+        {
+          "role": "voter",
+          "operations": [
+            "readBarrier"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/services/replicated_world.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/replica_cli.rs",
+            "name": "three_processes_fence_minority_recover_keys_and_restart_without_portal"
+          },
+          "scope": "多进程试验隔离少数派并复核原操作。独立运营者待验。"
+        },
+        {
+          "role": "voter",
+          "operations": [
+            "catchUp"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/quic.rs",
+          "test": {
+            "path": "crates/wrp-replication/src/quic.rs",
+            "name": "real_ipv6_mutual_tls_replication_snapshot_catchup_and_leader_loss"
+          },
+          "scope": "IPv6 回环 QUIC 投票者快照追赶与失主恢复。"
+        },
+        {
+          "role": "learner",
+          "operations": [
+            "catchUp"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/quic/membership.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/membership.rs",
+            "name": "learner_must_catch_up_and_only_the_new_quorum_survives_restart"
+          },
+          "scope": "离线学习者不能提升，完成快照追赶并通过复查后可参与换席。"
+        },
+        {
+          "role": "voter",
+          "operations": [
+            "changeMembership"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/quic/membership.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/membership.rs",
+            "name": "learner_must_catch_up_and_only_the_new_quorum_survives_restart"
+          },
+          "scope": "单机四端点经联合配置换席，旧多数失效，新多数重启后恢复。退席者仍是获准复制的学习者。"
+        }
       ]
     },
     {
       "id": "Runtime",
       "proposal": "WRP-Runtime",
-      "layer": "决定与恢复",
-      "requires": [
-        "Authorization",
-        "Event",
-        "Replication"
-      ],
+      "layer": "节点运行时",
+      "requires": [],
       "components": [
         "C03",
         "C04",
@@ -506,11 +1405,30 @@
         "crates/wrp-replication/src/application.rs",
         "crates/wrp-node/src/runtime/replica_runtime.rs",
         "crates/wrp-node/src/runtime/group/mod.rs",
-        "crates/wrp-node/src/runtime/group/governance.rs"
+        "crates/wrp-node/src/runtime/group/governance.rs",
+        "crates/wrp-framework/src/lib.rs",
+        "crates/wrp-framework/src/catalog.rs",
+        "crates/wrp-framework/src/profile.rs",
+        "crates/wrp-framework/src/plan.rs",
+        "crates/wrp-node/src/runtime/assembly.rs",
+        "crates/wrp-node/src/bin/wrp-trial/plan.rs",
+        "crates/wrp-framework/src/operation.rs",
+        "crates/wrp-framework/src/lifecycle.rs",
+        "crates/wrp-framework/tests/composition.rs",
+        "crates/wrp-node/src/runtime/host.rs",
+        "crates/wrp-node/tests/assembly_cli.rs",
+        "crates/wrp-node/tests/host_lifecycle.rs",
+        "crates/wrp-node/src/runtime/host/calls.rs",
+        "crates/wrp-node/src/runtime/group/services.rs",
+        "crates/wrp-node/src/runtime/effects.rs",
+        "crates/wrp-node/tests/host_lifecycle/effects.rs",
+        "crates/wrp-node/src/runtime/activity.rs",
+        "crates/wrp-node/src/runtime/activity/adapter.rs",
+        "crates/wrp-node/tests/host_lifecycle/activity.rs"
       ],
       "status": "physical",
-      "contract": "组合服务，管理启动、资源、隔离、提交与停止。插件仅获得已授权的接口。",
-      "current": "七个固定成员服务各有范围明确的三机记录。世界、社交等共用组启动、存储和策略装配。独立程序各管自身生命周期，统一监督器未完成。",
+      "contract": "按配置管理节点本地角色的启动、恢复、就绪、预算、隔离与停止。领域决定由相应域负责。",
+      "current": "七组固定成员服务使用同一登记表。通用宿主另经本机测试，覆盖角色与域装配、逐次调用预检、故障隔离和排空。外部履约、受限输入和客户端日志均接入宿主。七组服务沿用各自的运行路径，历史三机结果不覆盖通用宿主。",
       "gate": "恢复未完成前拒绝写入，关闭前停止新任务，受控重启后原键可查，停掉门户仍可运行。",
       "physical": [
         "world/physical-quorum-write",
@@ -526,6 +1444,60 @@
         "replacement-has-quorum",
         "minority-read-fenced",
         "minority-write-fenced"
+      ],
+      "operation_review": [
+        {
+          "role": "node_host",
+          "operations": [
+            "validateAssembly"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-framework/src/plan.rs",
+          "test": {
+            "path": "crates/wrp-framework/tests/composition.rs",
+            "name": "every_bundled_profile_has_a_complete_and_reversible_plan"
+          },
+          "scope": "解析全部内置模板，校验启动顺序和逆序关闭。不会启动服务。"
+        },
+        {
+          "role": "node_host",
+          "operations": [
+            "startAndRecover"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/runtime/host.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/host_lifecycle.rs",
+            "name": "inconsistent_history_is_quarantined_per_domain"
+          },
+          "scope": "合作式适配器恢复失败时只隔离相应域。"
+        },
+        {
+          "role": "node_host",
+          "operations": [
+            "readiness"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/runtime/host/calls.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/host_lifecycle.rs",
+            "name": "admission_compares_scope_and_fences_decisions_separately_from_reads"
+          },
+          "scope": "按角色、操作和域身份分开检查读取与写入条件。"
+        },
+        {
+          "role": "node_host",
+          "operations": [
+            "drainAndStop"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/runtime/host.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/host_lifecycle.rs",
+            "name": "interrupted_drain_keeps_handles_and_rejects_new_work_until_retry"
+          },
+          "scope": "排空失败时关闭入口并保留句柄，允许重新排空。"
+        }
       ]
     },
     {
@@ -555,13 +1527,83 @@
       ],
       "code": [
         "crates/wrp-protocol/src/content.rs",
-        "specs/content/manifest-v1-vectors.json"
+        "specs/content/manifest-v1-vectors.json",
+        "crates/wrp-node/src/services/creation/custody.rs",
+        "crates/wrp-node/tests/creation.rs"
       ],
       "status": "local",
       "contract": "内容寻址、版本、依赖、许可和发布。持有字节不代表持有权利。",
-      "current": "清单、文件摘要和路径预算有跨语言向量，尚无完整的发布者与持久保管链。",
+      "current": "清单有跨语言向量。新增双保管目录和授权回退仅在本机以 16 KiB 内的单块场景验证。缺跨机持续保管证明和自动修复。",
       "gate": "检查发布者来源、同意和许可。节点离线后从获准副本恢复，缺失与篡改有不同结果。",
-      "physical": []
+      "physical": [],
+      "operation_review": [
+        {
+          "role": "storage_provider",
+          "operations": [
+            "put",
+            "get"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/services/creation/custody.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/creation.rs",
+            "name": "retained_blocks_survive_reopen_and_never_relax_scope_budget_or_expiry"
+          },
+          "scope": "本机文件保管者保存单块场景，按权限校验整块后允许分段读取。限 16 KiB。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "publishManifest"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-protocol/src/content.rs",
+          "test": {
+            "path": "crates/wrp-protocol/src/content.rs",
+            "name": "published_content_vectors_freeze_cbor_digest_and_resource_bytes"
+          },
+          "scope": "公开向量固定清单编码与资源字节。发布者授权、签名与在线发布尚未接入。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "retain"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/services/creation/custody.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/creation.rs",
+            "name": "retained_blocks_survive_reopen_and_never_relax_scope_budget_or_expiry"
+          },
+          "scope": "独立目录、保管者与条款绑定，重复认领核对原数据。仅验证本地租约和重新打开，缺跨运营者持续保管审计。"
+        },
+        {
+          "role": "consumer",
+          "operations": [
+            "verifyBlock"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-protocol/src/content.rs",
+          "test": {
+            "path": "crates/wrp-protocol/src/content.rs",
+            "name": "verify_bytes_rejects_tamper_missing_and_extra_resources"
+          },
+          "scope": "可识别资源篡改、缺失与额外内容。试验限清单列明的完整资源。"
+        },
+        {
+          "role": "consumer",
+          "operations": [
+            "fetchBlock"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/services/creation/custody.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/creation.rs",
+            "name": "authorized_fallback_skips_a_damaged_or_revoked_holder_and_fails_closed"
+          },
+          "scope": "本机双副本授权重选，过期拒读，损坏不得覆盖。限有界场景，不含公网传输。"
+        }
+      ]
     },
     {
       "id": "Compute",
@@ -588,15 +1630,65 @@
       "release": [],
       "code": [
         "experiments/wrp-link/src/survey.rs",
-        "crates/wrp-world/src/pelagos.rs"
+        "crates/wrp-world/src/pelagos.rs",
+        "crates/wrp-core/src/compute.rs",
+        "crates/wrp-replication/src/compute.rs",
+        "crates/wrp-replication/tests/compute.rs",
+        "crates/wrp-node/src/services/creation/plan.rs",
+        "crates/wrp-node/tests/creation.rs",
+        "crates/wrp-node/src/bin/wrp-trial/quorum.rs"
       ],
       "status": "physical",
       "contract": "对有预算的任务做选择、调度、验证、取消和计量。计算结果先作为候选。",
-      "current": "两台 Worker 重复计算同一个固定任务，发起端验证并从第二台恢复，单份上限 16 KiB。",
+      "current": "既有两台 Worker 实测固定调查。新增 Pelagos 任务租约、改派、取消、切主与确定性复算在本机三投票者验证。通用异构调度和结算待验。",
       "gate": "分片任务可重派，验证错误结果，重复完成只结算一次。区分冗余校验、持久副本与并行加速。",
       "physical": [
         "link/auto",
         "link/relay-only"
+      ],
+      "operation_review": [
+        {
+          "role": "coordinator",
+          "operations": [
+            "submitJob",
+            "acceptResult",
+            "lookupJob"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/compute.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/compute.rs",
+            "name": "jobs_bind_one_decision_two_enrolled_workers_and_the_profile_result"
+          },
+          "scope": "每组一个 Pelagos 作业。投票者按固定生成器复算，原键可重查。需要宿主认证授权与时钟，不接受任意程序。"
+        },
+        {
+          "role": "coordinator",
+          "operations": [
+            "claimAttempt",
+            "cancelJob"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/compute.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/compute.rs",
+            "name": "quorum_orders_racing_attempts_reassignment_and_one_recoverable_result"
+          },
+          "scope": "单机三投票者验证争抢、到期改派、旧结果隔离和恢复。同组另测取消。每次认领保留预算支出，无真实结算。"
+        },
+        {
+          "role": "worker",
+          "operations": [
+            "runAttempt"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/services/creation/plan.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/creation.rs",
+            "name": "dispatch_checks_fresh_authorization_attempt_identity_and_expiry"
+          },
+          "scope": "本地受限工作者复查任务授权和实时租约，只生成 Pelagos 场景。远程执行池与资源隔离待验。"
+        }
       ]
     },
     {
@@ -634,11 +1726,15 @@
         "specs/assets/recovery.schema.json",
         "crates/wrp-replication/src/account_assets/mod.rs",
         "crates/wrp-node/src/services/account_assets/wire.rs",
-        "tools/multihost/account_assets.py"
+        "tools/multihost/account_assets.py",
+        "crates/wrp-protocol/src/interop.rs",
+        "crates/wrp-protocol/src/interop/tests.rs",
+        "crates/wrp-node/src/clients/personal/inventory.rs",
+        "crates/wrp-node/tests/personal.rs"
       ],
       "status": "physical",
       "contract": "余额、所有权、预留、释放和跨域交接。跨域以源域唯一终局为准。",
-      "current": "原资产组验证并发转账、预留和完整原件查询。可选账户资产组在一个日志中排序设备控制和资产决定，两台主机竞争同一版本时只有一笔成功。跨域协调器尚未原子接入库存。",
+      "current": "原资产组验证并发转账、预留和完整原件查询。可选账户资产组在一个日志中排序设备控制和资产决定，两台主机竞争同一版本时只有一笔成功。跨域协调器尚未原子接入库存。本机跨域盘点分列各域资产，不合计同名余额。",
       "gate": "目标已准备而源失联时不重复花费、不单方面退款，恢复后能查唯一终局。",
       "physical": [
         "asset/concurrent-transfer-single-winner",
@@ -653,6 +1749,88 @@
         "account-assets/changed-original-grant-conflict",
         "account-assets/no-double-release",
         "account-assets/supply-conserved-after-full-restart"
+      ],
+      "operation_review": [
+        {
+          "role": "domain_service",
+          "operations": [
+            "issueOrTransfer",
+            "reserveOrRelease"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/account_assets/mod.rs",
+          "test": {
+            "path": "crates/wrp-replication/src/account_assets/tests/ledger.rs",
+            "name": "competing_spends_reservation_and_replay_preserve_supply_at_each_version"
+          },
+          "scope": "同一账户资产组的竞争支出、预留和重放保持供应量。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "prepareTransfer"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/transfer.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/region_transfer.rs",
+            "name": "target_transfer_prepare_and_activation_restore_on_all_replicas"
+          },
+          "scope": "目标转移应用复制并恢复准备和激活记录。未接入真实库存。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "finalizeTransfer"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/transfer.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/region_transfer.rs",
+            "name": "source_transfer_finality_is_replicated_and_restored_with_original_receipts"
+          },
+          "scope": "源应用保留原回执与唯一终局。跨域库存扣增仍待接线。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "resolveTransfer"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/transfer.rs",
+          "test": {
+            "path": "crates/wrp-core/src/transfer.rs",
+            "name": "all_delivery_sequences_preserve_single_terminal_and_single_usable_side"
+          },
+          "scope": "交付顺序枚举保持单一终局和单边可用。只覆盖转移状态机。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "inventory"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/account_assets/views.rs",
+          "test": {
+            "path": "crates/wrp-replication/src/account_assets/tests/ledger.rs",
+            "name": "inventory_pages_are_ordered_filtered_and_fenced_by_revision"
+          },
+          "scope": "账户资产组固定版本的授权分页盘点。"
+        },
+        {
+          "role": "client_view",
+          "operations": [
+            "presentInventory",
+            "refreshInventory"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/clients/personal/inventory.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/personal.rs",
+            "name": "two_independent_inventory_sources_never_merge_balances_or_accept_a_foreign_cursor"
+          },
+          "scope": "同一账户按两个独立出处读取和显示，逐页重查授权与历史，拒绝混用游标。认证读取由本地测试提供。"
+        }
       ]
     },
     {
@@ -676,18 +1854,91 @@
       "release": [],
       "code": [
         "crates/wrp-core/src/asset_instance.rs",
-        "crates/wrp-replication/src/instances.rs"
+        "crates/wrp-replication/src/instances.rs",
+        "crates/wrp-core/src/asset_instance/view.rs",
+        "crates/wrp-core/src/asset_instance/view/tests.rs",
+        "crates/wrp-core/src/asset_instance/components.rs",
+        "crates/wrp-replication/tests/things.rs",
+        "crates/wrp-replication/src/things.rs"
       ],
       "status": "local",
       "contract": "物件实例、位置、容器、耐久、装备和材料。物体可以没有可交易权利。",
-      "current": "唯一实例、嵌套容量、装备槽与墓碑已有实现，位置和控制权仍有耦合。",
+      "current": "已有唯一实例、容器容量、装备槽和墓碑。个人展示按授权裁剪，复核来源、代次和父容器控制链。带类型的名称和灯光使用独立格式，验证无损升级、容器转手及同版本编辑竞争。通用组件扩展与借用权分离待验。",
       "gate": "借出、存入容器及世界放置不改变所有权。争同一空槽、同一原料或父容器容量时守恒。",
-      "physical": []
+      "physical": [],
+      "operation_review": [
+        {
+          "role": "domain_service",
+          "operations": [
+            "instantiate"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/asset_instance.rs",
+          "test": {
+            "path": "crates/wrp-replication/src/instances.rs",
+            "name": "unique_instance_transition_is_replicable_and_restorable"
+          },
+          "scope": "唯一实例状态可复制并从快照恢复。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "updateComponents"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/asset_instance/components.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/things.rs",
+            "name": "concurrent_edits_have_one_winner_and_an_exact_retry_after_replication"
+          },
+          "scope": "独立候选格式支持名称、灯光及无损版本升级，物品控制与组件编辑共用决定顺序。回环三副本验证竞争与重试。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "attachOrDetach"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/asset_instance.rs",
+          "test": {
+            "path": "crates/wrp-core/src/asset_instance.rs",
+            "name": "container_capacity_and_equipment_slots_are_enforced_atomically"
+          },
+          "scope": "容器容量与装备槽原子检查。借用和控制权分离待验。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "inspect"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/asset_instance/view.rs",
+          "test": {
+            "path": "crates/wrp-core/src/asset_instance/view/tests.rs",
+            "name": "parent_transfer_or_vault_revocation_hides_a_previously_visible_child"
+          },
+          "scope": "本机读取检查受益人和完整容器控制链，父容器转移或资产库撤权后隐藏子物品。来源证明和读屏障由受信宿主核实。"
+        },
+        {
+          "role": "client_view",
+          "operations": [
+            "presentObject",
+            "fetchObject"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/asset_instance/view.rs",
+          "test": {
+            "path": "crates/wrp-core/src/asset_instance/view/tests.rs",
+            "name": "presentation_is_redacted_and_rechecks_source_vault_scope_and_type"
+          },
+          "scope": "个人视图比对已核实的来源证据、物品代次、类型和有效字段，显示不产生控制权。仅本机读取。"
+        }
+      ]
     },
     {
       "id": "Interaction",
       "proposal": "WRP-Interact",
-      "layer": "应用",
+      "layer": "应用体验",
       "requires": [
         "Authorization",
         "State",
@@ -713,11 +1964,13 @@
         "crates/wrp-world/src/lib.rs",
         "crates/wrp-replication/src/alpine.rs",
         "crates/wrp-replication/src/workshop.rs",
-        "crates/wrp-node/src/services/workshop.rs"
+        "crates/wrp-node/src/services/workshop.rs",
+        "crates/wrp-node/src/runtime/activity.rs",
+        "crates/wrp-node/tests/host_lifecycle/activity.rs"
       ],
       "status": "physical",
       "contract": "把输入编译为有前提的动作，在决定位置复核距离、容量、资源和权限。",
-      "current": "采集、协作校准、单域制作与恢复已有三机试验。真实库存仍未接跨域事务。",
+      "current": "采集、协作校准、单域制作与恢复已有三机试验。真实库存仍未接跨域事务。本地操作准备与查询已覆盖物品和工坊。",
       "gate": "用户、代理和两个区域并发使用同一工具，只有一个有效持有者，跨域等待期间不重复交付。",
       "physical": [
         "world/conserved-resource",
@@ -729,12 +1982,79 @@
         "one-material-one-event",
         "used-blank-not-reissued",
         "replay-never-reissues-item"
+      ],
+      "operation_review": [
+        {
+          "role": "domain_service",
+          "operations": [
+            "submitIntent"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-world/src/lib.rs",
+          "test": {
+            "path": "crates/wrp-world/src/lib.rs",
+            "name": "scarce_resource_has_one_winner_and_retry_is_idempotent"
+          },
+          "scope": "稀缺资源争用时只有一人成功。跨域库存交互另行决定。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "checkAffordance"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-world/src/lib.rs",
+          "test": {
+            "path": "crates/wrp-world/src/lib.rs",
+            "name": "distance_and_invalid_commands_leave_state_unchanged"
+          },
+          "scope": "执行时检查距离和命令。还没有供客户端通用预览的可执行动作列表。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "lookupAction"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/services/world.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/world_service.rs",
+            "name": "multiple_authenticated_clients_share_one_durable_world_and_original_keys"
+          },
+          "scope": "认证客户端按原键查询单一持久世界。"
+        },
+        {
+          "role": "client_input",
+          "operations": [
+            "prepareIntent"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/runtime/activity.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/host_lifecycle/activity.rs",
+            "name": "prepared_intents_survive_restart_and_only_the_original_service_can_confirm_them"
+          },
+          "scope": "物品和工坊的输入在发送前绑定原操作、本机预测与出处。重启后相同操作只能查询，实际提交仍需所属域独立授权。"
+        },
+        {
+          "role": "client_input",
+          "operations": [
+            "sendIntent"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/clients/world_client.rs",
+          "test": {
+            "path": "crates/wrp-node/src/clients/world_client.rs",
+            "name": "lost_ack_and_unavailable_never_resubmit_business_to_another_target"
+          },
+          "scope": "丢失确认或路径不可用时不向新目标重发业务。"
+        }
       ]
     },
     {
       "id": "Social",
       "proposal": "WRP-Society",
-      "layer": "应用",
+      "layer": "应用体验",
       "requires": [
         "Identity",
         "Authorization",
@@ -756,21 +2076,95 @@
       ],
       "code": [
         "crates/wrp-social/src/lib.rs",
-        "crates/wrp-node/src/services/replicated_social.rs"
+        "crates/wrp-node/src/services/replicated_social.rs",
+        "crates/wrp-social/src/export.rs",
+        "crates/wrp-social/src/export/tests.rs",
+        "crates/wrp-social/src/community.rs",
+        "crates/wrp-replication/tests/community.rs",
+        "crates/wrp-social/src/community/view.rs",
+        "crates/wrp-replication/src/community.rs"
       ],
       "status": "physical",
       "contract": "关系、同意、社区、成员、角色和屏蔽。成员资格决定投递许可。",
-      "current": "邀请、成员撤销和屏蔽已验证切主与重启。跨域社群管理待实现。",
+      "current": "邀请、成员撤销和屏蔽已验证切主与重启。本机分页导出需要逐方同意。独立的邀请制社区应用在回环复制组验证审核和作者撤回。跨域社群管理待实现。",
       "gate": "迁移托管者时不扩大可见性，退出成员不得接收随后发布的受限内容。",
       "physical": [
         "social/retained-room-revocation",
         "social/retained-blocked-mailbox"
+      ],
+      "operation_review": [
+        {
+          "role": "domain_service",
+          "operations": [
+            "requestOrAcceptContact"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-social/src/lib.rs",
+          "test": {
+            "path": "crates/wrp-social/src/lib.rs",
+            "name": "direct_message_requires_recipient_consent_and_blocks_apply_immediately"
+          },
+          "scope": "私信取决于接收人同意，屏蔽即时生效。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "changeMembership"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-social/src/lib.rs",
+          "test": {
+            "path": "crates/wrp-social/src/lib.rs",
+            "name": "invitations_require_acceptance_and_removed_members_cannot_read_or_post"
+          },
+          "scope": "邀请需接受，移除后不能继续读写。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "publishOrModerate"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-social/src/community.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/community.rs",
+            "name": "concurrent_moderation_cannot_restore_an_author_withdrawal_in_the_replicated_board"
+          },
+          "scope": "邀请制社区支持引用发布、审核、作者撤回。回环三副本验证并发撤回不被恢复。未做公开推荐、跨社区审核或内容实际删除。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "exportAuthorizedGraph"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-social/src/export.rs",
+          "test": {
+            "path": "crates/wrp-social/src/export/tests.rs",
+            "name": "export_is_bilateral_bounded_and_excludes_invitations_rosters_and_private_mail"
+          },
+          "scope": "本机授权快照仅导出双方同意的共同联系与获准的本人群关系，状态或许可变化使游标失效。跨域同意签发和导入待验。"
+        },
+        {
+          "role": "client_view",
+          "operations": [
+            "presentCommunity",
+            "fetchCommunity"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-social/src/community/view.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/community.rs",
+            "name": "visible_pages_recheck_block_membership_device_grant_and_content_permission"
+          },
+          "scope": "过滤后分页呈现本人角色和获准引用，重新检查成员代次、屏蔽、读取凭据和内容资格。无完整花名册或私信。"
+        }
       ]
     },
     {
       "id": "IM",
       "proposal": "WRP-IM",
-      "layer": "应用",
+      "layer": "应用体验",
       "requires": [
         "Social",
         "Security",
@@ -815,12 +2209,92 @@
       "physical": [
         "social/one-direct-message",
         "social/minority-mailbox-unavailable"
+      ],
+      "operation_review": [
+        {
+          "role": "mailbox_service",
+          "operations": [
+            "bindMessagingDevice"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/im/mod.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/encrypted_mailbox.rs",
+            "name": "admission_binds_transport_and_account_roles_and_rejects_time_regression"
+          },
+          "scope": "实验邮箱应用检查传输身份与账户角色。未替换现有社交服务的合成信封。"
+        },
+        {
+          "role": "client_session",
+          "operations": [
+            "advanceEncryptedGroup"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-im/src/lib.rs",
+          "test": {
+            "path": "crates/wrp-im/src/tests.rs",
+            "name": "add_device_then_remove_it_and_keep_only_the_remaining_members_in_the_new_epoch"
+          },
+          "scope": "试验性 MLS 会话覆盖多设备加入、移除与新代次。持久会话恢复待完成。"
+        },
+        {
+          "role": "mailbox_service",
+          "operations": [
+            "deliverEnvelope"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/im/mod.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/encrypted_mailbox.rs",
+            "name": "three_quic_stores_apply_the_same_ciphertext_and_restore_snapshot"
+          },
+          "scope": "三副本通过 QUIC 安装相同密文并恢复快照。非生产私信入口。"
+        },
+        {
+          "role": "mailbox_service",
+          "operations": [
+            "resumeMailbox"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/im/mod.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/encrypted_mailbox.rs",
+            "name": "ciphertext_only_exact_recovery_and_cursors_survive_canonical_restore"
+          },
+          "scope": "实验密文邮箱按原操作和游标恢复。设备恢复与历史消息另行授权。"
+        },
+        {
+          "role": "client_session",
+          "operations": [
+            "sendEnvelope"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-im/src/lib.rs",
+          "test": {
+            "path": "crates/wrp-im/src/tests.rs",
+            "name": "conserve_one_original_then_authenticate_out_of_order_without_plaintext_routing"
+          },
+          "scope": "客户端实验可保留原信封并处理乱序。与线上邮箱的完整接线待验。"
+        },
+        {
+          "role": "client_session",
+          "operations": [
+            "fetchMailbox"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/clients/social_client.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/social_cli.rs",
+            "name": "portal_independent_social_processes_recover_keys_and_mailbox_after_forced_exit"
+          },
+          "scope": "独立客户端在进程退出后恢复合成邮箱，未证明 MLS 会话可恢复。"
+        }
       ]
     },
     {
       "id": "Agent",
       "proposal": "WRP-Agent",
-      "layer": "应用",
+      "layer": "应用体验",
       "requires": [
         "Authorization",
         "Event"
@@ -845,22 +2319,94 @@
         "crates/wrp-replication/src/agent.rs",
         "crates/wrp-replication/src/workshop/tests.rs",
         "crates/wrp-core/src/agent/shared.rs",
-        "crates/wrp-replication/src/agent/shared.rs"
+        "crates/wrp-replication/src/agent/shared.rs",
+        "crates/wrp-node/src/runtime/effects/tool.rs",
+        "crates/wrp-node/tests/host_lifecycle/effects.rs",
+        "crates/wrp-node/src/services/creation/plan.rs",
+        "crates/wrp-node/tests/creation.rs"
       ],
       "status": "local",
       "contract": "受托主体对目标域提出意图，记录调用序号、预算、结果和撤销。模型不直接写权威状态。",
-      "current": "按根委托共享的任务状态已做本机并发、逐笔批准、撤权和快照恢复。三机只验证工坊固定动作。尚无通用沙箱。",
+      "current": "受限场景计划及共享根委托已通过本机任务授权、预算、撤销、工具执行和原回执对账。受控试验使用模拟设备和受信任策略。既有三机记录仅覆盖工坊固定动作。通用沙箱与独立执行方未验收。",
       "gate": "在真实账户与受限执行器之间绑定目标域、费率和原调用回执。未知结果仅按原键补查，高风险动作由人确认。",
       "physical": [],
       "two_host": [
         "concurrent-agents-one-winner",
         "revoked-agent-receipt-hidden"
+      ],
+      "operation_review": [
+        {
+          "role": "domain_service",
+          "operations": [
+            "delegateGoal"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/agent/shared.rs",
+          "test": {
+            "path": "crates/wrp-core/src/agent/shared/tests.rs",
+            "name": "approval_cannot_be_substituted_or_created_by_an_agent"
+          },
+          "scope": "单根授权和逐次批准边界可验证。通用目标描述与委托人的签名入口待接入。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "proposeAction"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/agent/shared.rs",
+          "test": {
+            "path": "crates/wrp-replication/src/agent/shared/tests.rs",
+            "name": "quorum_orders_two_authorized_calls_for_one_remaining_budget"
+          },
+          "scope": "同一剩余额度下两条动作竞争，经本机三投票者排序。"
+        },
+        {
+          "role": "executor",
+          "operations": [
+            "executeAuthorizedTool"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/runtime/effects/tool.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/host_lifecycle/effects.rs",
+            "name": "lost_reply_restart_revoke_and_settle_once_without_second_action"
+          },
+          "scope": "共享任务根绑定一次性履约与回执，模拟设备丢回复和任务撤权后对账。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "pauseOrRevokeTask"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/agent/shared.rs",
+          "test": {
+            "path": "crates/wrp-core/src/agent/shared/tests.rs",
+            "name": "revocation_orders_authorization_and_late_receipts_do_not_resume_stopped_tasks"
+          },
+          "scope": "撤权后不能重新执行，允许登记迟到回执。支持取消，未提供任意暂停和续作。"
+        },
+        {
+          "role": "planner",
+          "operations": [
+            "draftPlan",
+            "submitPlan"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/services/creation/plan.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/creation.rs",
+            "name": "offline_proposal_cannot_replace_user_inputs_budget_grant_or_approval"
+          },
+          "scope": "固定计划仅接收候选种子和尝试次数。受信控制者批准，任务域另行授权。无外部模型调用。"
+        }
       ]
     },
     {
       "id": "Arbitration",
       "proposal": "WRP-Arbitrament",
-      "layer": "应用",
+      "layer": "应用体验",
       "requires": [
         "Domain",
         "Authorization",
@@ -878,17 +2424,63 @@
       ],
       "architecture": [],
       "release": [],
-      "code": [],
-      "status": "design",
+      "code": [
+        "crates/wrp-core/src/arbitration.rs",
+        "crates/wrp-replication/src/arbitration.rs",
+        "crates/wrp-replication/tests/arbitration.rs"
+      ],
+      "status": "local",
       "contract": "仅处理规则无法自动决定的争议。按域授权受理证据、回避、申诉与补偿。",
-      "current": "尚无独立案件服务。现有规则拒绝、Raft 排序及跨域终局不是争议裁决。",
-      "gate": "允许争议的域显式声明裁决范围。重复裁决不重复赔付，越域裁决无效，保留原决定。",
-      "physical": []
+      "current": "已有受信任输入的单案件状态机。三个 IPv6 回环 QUIC 投票者验证回避、申诉、重复提案与快照恢复。只生成有上限的修复提案。认证入口、跨域受理和赔付未上线。",
+      "gate": "核验参与域批准、外部披露与回避流程。目标域按原决定去重并原子记录合法补偿，跨域错误和重复提交不得增加权利。",
+      "physical": [],
+      "operation_review": [
+        {
+          "role": "case_service",
+          "operations": [
+            "openCase",
+            "submitEvidence"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/arbitration.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/arbitration.rs",
+            "name": "rejects_conflicting_jurisdiction_missing_consent_and_unauthorized_disclosure"
+          },
+          "scope": "单案件双方同意、管辖和证据引用按角色披露。入口认证由上层提供。"
+        },
+        {
+          "role": "case_service",
+          "operations": [
+            "decideOrAppeal"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/arbitration.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/arbitration.rs",
+            "name": "recusal_never_lowers_threshold_and_appeal_is_independent"
+          },
+          "scope": "回避不降低门限，复审必须使用独立评审组。"
+        },
+        {
+          "role": "case_service",
+          "operations": [
+            "proposeRepair"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/arbitration.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/arbitration.rs",
+            "name": "real_quic_voters_recover_the_same_appeal_and_one_repair_proposal"
+          },
+          "scope": "本机三投票者重放同一修复提案。未授予目标域支付权。"
+        }
+      ]
     },
     {
       "id": "World",
       "proposal": "WRP-World",
-      "layer": "应用",
+      "layer": "应用体验",
       "requires": [
         "State",
         "Interaction",
@@ -914,23 +2506,157 @@
       "code": [
         "crates/wrp-world/src/lib.rs",
         "crates/wrp-world/src/alpine.rs",
-        "crates/wrp-world/src/pelagos.rs"
+        "crates/wrp-world/src/pelagos.rs",
+        "crates/wrp-world/src/publication.rs",
+        "crates/wrp-replication/src/publication.rs",
+        "crates/wrp-replication/tests/publication.rs",
+        "crates/wrp-node/src/services/creation/release.rs",
+        "crates/wrp-node/tests/creation.rs",
+        "crates/wrp-node/src/services/creation/custody.rs",
+        "crates/wrp-world/src/motion.rs",
+        "crates/wrp-world/src/motion/tests.rs",
+        "crates/wrp-replication/src/seam.rs",
+        "crates/wrp-node/tests/crossing.rs",
+        "crates/wrp-world/src/seam/view.rs",
+        "crates/wrp-replication/tests/seam.rs",
+        "crates/wrp-node/src/bin/wrp-trial/cross.rs",
+        "crates/wrp-node/src/bin/wrp-trial/cross/authority.rs",
+        "crates/wrp-world/src/seam.rs"
       ],
       "status": "physical",
       "contract": "时空、逻辑帧、区域归属、兴趣管理和程序化生成。呈现层可替换。",
-      "current": "Helios、Alpine 和 Pelagos 账户调查有三机验证，支持原键恢复和并发条件写。连续行星、跨区迁移和容量上限未验收。",
-      "gate": "两区边界同一实体仅一方能决定，跨区失联可恢复。热点人数按设备与确认延迟实测。",
+      "current": "Helios、Alpine 和 Pelagos 调查有三机验证。新版 Pelagos 发布与玩家操作竞争仅经单机回环验收。Helios 运动订阅、丢帧恢复和预测为本机测试。双区通行使用单向有界映射，六个回环副本验证预留、取消、切主和完成。连续行星、动态分区与容量上限待验。",
+      "gate": "在两个独立运营者的节点间验证交接历史、跨网失联与规则升级。测量热点容量与尾延迟，验证双向迁移及动态分区。",
       "physical": [
         "world/physical-quorum-write",
         "alpine/survey-retained-after-full-restart",
         "account/same-revision-single-winner",
         "account/other-account-shared-history-retained"
+      ],
+      "operation_review": [
+        {
+          "role": "region_service",
+          "operations": [
+            "enterOrLeave"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-world/src/motion.rs",
+          "test": {
+            "path": "crates/wrp-world/src/motion/tests.rs",
+            "name": "admission_and_departure_invalidate_scope_and_expiry_even_without_packets"
+          },
+          "scope": "Helios 已加入玩家进入、撤销、离开有界观察会话。不会删除玩家持久状态，缺跨区控制交接。"
+        },
+        {
+          "role": "region_service",
+          "operations": [
+            "input"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-world/src/lib.rs",
+          "test": {
+            "path": "crates/wrp-world/src/lib.rs",
+            "name": "complete_gather_return_and_build_loop"
+          },
+          "scope": "单域采集、返回和建造可连续执行。"
+        },
+        {
+          "role": "region_service",
+          "operations": [
+            "observe"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/services/replicated_world.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/replica_cli.rs",
+            "name": "three_processes_fence_minority_recover_keys_and_restart_without_portal"
+          },
+          "scope": "多进程原生客户端验证多数读取与少数派隔离。"
+        },
+        {
+          "role": "region_service",
+          "operations": [
+            "migrateRegion"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-replication/src/seam.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/crossing.rs",
+            "name": "two_authorities_transfer_one_avatar_only_after_fresh_source_confirmation"
+          },
+          "scope": "两个独立三副本区域按双域审批、读取屏障和签名回执执行单向交接，覆盖取消、源区切主和延迟激活。仅单机相邻同规则区域，不含库存。"
+        },
+        {
+          "role": "region_service",
+          "operations": [
+            "publishWorldVersion"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/services/creation/release.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/creation.rs",
+            "name": "publish_needs_fresh_task_content_and_separate_current_world_approval"
+          },
+          "scope": "发布绑定规则、原任务、两份可读内容、保管条款与激活位置。单机另测三投票者和玩家竞争，不提供任意规则热更新。"
+        },
+        {
+          "role": "viewer",
+          "operations": [
+            "predictFrame"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-world/src/motion.rs",
+          "test": {
+            "path": "crates/wrp-world/src/motion/tests.rs",
+            "name": "prediction_is_bounded_correctable_and_never_changes_authoritative_state"
+          },
+          "scope": "Helios 本机预测最多三步本人的移动，按确认帧校正。无交互决定权。"
+        },
+        {
+          "role": "region_service",
+          "operations": [
+            "observeMotion"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-world/src/motion.rs",
+          "test": {
+            "path": "crates/wrp-world/src/motion/tests.rs",
+            "name": "loss_requires_a_filtered_snapshot_and_late_deltas_never_roll_back"
+          },
+          "scope": "本机兴趣范围和会话内别名过滤。帧缺口通过完整快照修复，不含公网时延保证。"
+        },
+        {
+          "role": "viewer",
+          "operations": [
+            "fetchRegion"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-world/src/seam/view.rs",
+          "test": {
+            "path": "crates/wrp-replication/tests/seam.rs",
+            "name": "region_prefetch_rechecks_permit_scene_and_verified_prefix_before_presentation"
+          },
+          "scope": "按域与场景许可核验有界区域前缀，按会话别名显示已授权位置。锁定后旧视图失效。未做任意规则或地形的自动拼接。"
+        },
+        {
+          "role": "viewer",
+          "operations": [
+            "fetchWorldContent"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/services/creation/custody.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/creation.rs",
+            "name": "create_trial_matches_every_independent_pelagos_vector_without_a_portal"
+          },
+          "scope": "通过五组 Pelagos 向量，丢失第一份内容后从授权副本恢复。单流程合成示例。"
+        }
       ]
     },
     {
       "id": "Vault",
       "proposal": null,
-      "layer": "应用",
+      "layer": "资源与计算",
       "requires": [
         "Identity",
         "Authorization",
@@ -960,11 +2686,14 @@
         "crates/wrp-replication/src/account_assets/views.rs",
         "crates/wrp-node/src/clients/account_assets/verify.rs",
         "crates/wrp-node/src/runtime/companion/account_assets.rs",
-        "crates/wrp-core/src/vault.rs"
+        "crates/wrp-core/src/vault.rs",
+        "crates/wrp-node/src/clients/personal/portable.rs",
+        "crates/wrp-node/tests/personal.rs",
+        "crates/wrp-core/src/vault/tests.rs"
       ],
       "status": "physical",
       "contract": "个人资产库按许可聚合域签发的权利与来源，可导出与重建。索引不能直接批准消费。",
-      "current": "原生客户端有单域三机证据。浏览器仅在单机验证设备授权、分页盘点与跨设备只读复核。版本变化后重新读取。未验证跨域索引、权利证明或跨域消费。",
+      "current": "原生客户端有单域三机证据。浏览器仅在单机验证设备授权、分页盘点与跨设备只读复核。版本变化后重新读取。本机个人索引绑定受益人，跨设备加密传递所选引用。跨域在线权利证明和跨域消费仍待验证。",
       "gate": "同一人换世界仍能重建索引，失效证明标过期，重复引用不叠加可花余额。",
       "physical": [
         "account-assets/ordered-inventory-first-page",
@@ -972,12 +2701,66 @@
         "account-assets/only-local-holdings-visible",
         "account-assets/stale-page-fenced",
         "account-assets/minority-inventory-fenced"
+      ],
+      "operation_review": [
+        {
+          "role": "personal_index",
+          "operations": [
+            "indexReference"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/vault.rs",
+          "test": {
+            "path": "crates/wrp-core/src/vault/tests.rs",
+            "name": "index_is_idempotent_and_never_spend_authority"
+          },
+          "scope": "相同引用不会重复计入个人索引，索引不产生支配权。"
+        },
+        {
+          "role": "personal_index",
+          "operations": [
+            "syncAuthorizedViews"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/vault.rs",
+          "test": {
+            "path": "crates/wrp-core/src/vault/tests.rs",
+            "name": "newer_generation_replaces_old_and_old_cannot_return"
+          },
+          "scope": "新代次替换旧记录并防止回退。跨权威域自动同步仍待实现。"
+        },
+        {
+          "role": "personal_index",
+          "operations": [
+            "exportOrImportVault"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/clients/personal/portable.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/personal.rs",
+            "name": "protected_export_moves_only_approved_unresolved_references_between_devices"
+          },
+          "scope": "在用户选择的两台模拟设备间移交加密引用，校验接收人、选择范围及当前授权。导入只恢复待核实的引用。"
+        },
+        {
+          "role": "personal_index",
+          "operations": [
+            "resolveAsset"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-core/src/vault.rs",
+          "test": {
+            "path": "crates/wrp-core/src/vault/tests.rs",
+            "name": "revoke_is_terminal_for_same_generation"
+          },
+          "scope": "撤销后同一代次不能恢复可用。权威域在线复核仍需独立接口。"
+        }
       ]
     },
     {
       "id": "SDK",
       "proposal": null,
-      "layer": "接入与演进",
+      "layer": "开发运维与演进",
       "requires": [
         "Protocol",
         "Connection",
@@ -1017,11 +2800,14 @@
         "specs/assets/recovery-vectors.json",
         "crates/wrp-node/src/clients/account_assets/mod.rs",
         "crates/wrp-node/src/clients/account_assets/journal.rs",
-        "crates/wrp-node/src/bin/wrp-account-assets-client.rs"
+        "crates/wrp-node/src/bin/wrp-account-assets-client.rs",
+        "crates/wrp-node/src/runtime/activity.rs",
+        "crates/wrp-node/tests/host_lifecycle/activity.rs",
+        "crates/wrp-node/src/runtime/activity/adapter.rs"
       ],
       "status": "physical",
       "contract": "封装协商、原键持久化、查询、订阅和离线恢复。门户只依赖公开接口。",
-      "current": "工坊、资产与账户资产客户端复用本机操作日志。原资产支持从门户导出。账户资产另有独立的原件格式，换设备复核不会带入重发权。多服务迁移和多语言 SDK 尚未完成。",
+      "current": "工坊、资产与账户资产客户端复用本机操作日志。原资产支持从门户导出。账户资产另有独立的原件格式，换设备复核不会带入重发权。多服务迁移和多语言 SDK 尚未完成。本机统一订阅已覆盖两个来源的有界恢复。",
       "gate": "门户停机后独立客户端继续查询、写入和导出，低带宽及无图形模式得到相同业务结果。",
       "physical": [
         "workshop/journal-key-only-after-leader-loss",
@@ -1038,12 +2824,54 @@
       "two_host": [
         "no-misattributed-receipt",
         "discarded-receipt-recovered-after-restart"
+      ],
+      "operation_review": [
+        {
+          "role": "client_library",
+          "operations": [
+            "submit",
+            "lookupOrResume"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/clients/recorded.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/workshop_cli.rs",
+            "name": "separate_processes_fence_agents_and_reconcile_effects_after_election_and_restart"
+          },
+          "scope": "工坊原生客户端跨选主和重启对账。缺通用多语言 SDK。"
+        },
+        {
+          "role": "client_library",
+          "operations": [
+            "subscribe"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/runtime/activity.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/host_lifecycle/activity.rs",
+            "name": "authorized_windows_resume_per_source_skip_other_actors_and_refuse_lost_history"
+          },
+          "scope": "受监督的 SQLite 收件按域和账户分隔，重启比对可见前缀并继续拉取。仅限两个有界源，本机准入。"
+        },
+        {
+          "role": "client_library",
+          "operations": [
+            "exportClientState"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/clients/asset_client/journal.rs",
+          "test": {
+            "path": "crates/wrp-node/src/clients/asset_client/journal.rs",
+            "name": "shared_recovery_files_preserve_only_the_original_submission_and_exact_query"
+          },
+          "scope": "资产原件仅保留原提交与精确查询，不包含其他服务的恢复凭据。"
+        }
       ]
     },
     {
       "id": "Ops",
       "proposal": null,
-      "layer": "接入与演进",
+      "layer": "开发运维与演进",
       "requires": [
         "IO",
         "Event"
@@ -1074,21 +2902,79 @@
         "crates/wrp-node/src/clients/account_assets/diagnostics.rs",
         "tools/multihost/clients.py",
         "tools/release/hosted_evidence.py",
-        "tools/release/test_hosted_evidence.py"
+        "tools/release/test_hosted_evidence.py",
+        "crates/wrp-node/src/bin/wrp-trial/create/report.rs",
+        "crates/wrp-node/tests/creation.rs",
+        "crates/wrp-store/src/client.rs",
+        "crates/wrp-store/src/client/tests.rs"
       ],
       "status": "physical",
       "contract": "健康、资源、隐私诊断、演练与供应链记录。观测不授予节点管理权。",
-      "current": "alpha.13 的六个精确原生包已在对应 Windows x64、Linux x64 和 Linux ARM64 机器验证。匹配的三机七服务同时运行七组固定成员副本，共 21 个投票者与 258 项有序检查。摘要绑定已审核资产和源码。结论仍是单控制者、授权私网试验，不能推断公网可达、独立运营者安全、吞吐、电源故障恢复或 24 小时稳定性。",
+      "current": "alpha.13 的六个精确原生包已在对应 Windows x64、Linux x64 和 Linux ARM64 机器验证。匹配的三机七服务同时运行七组固定成员副本，共 21 个投票者与 258 项有序检查。摘要绑定已审核资产和源码。结论仍是单控制者、授权私网试验，不能推断公网可达、独立运营者安全、吞吐、电源故障恢复或 24 小时稳定性。创作报告仅供离线复验，不认证拓扑或来源。",
       "gate": "区分监听就绪、能取得多数派、能安全写入。低磁盘时停写并恢复，发行物可复核。",
       "physical": [
         "account-assets/device-7-pinned-quorum-route",
         "account-assets/device-8-pinned-quorum-route"
+      ],
+      "operation_review": [
+        {
+          "role": "operator_tools",
+          "operations": [
+            "preflight"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/runtime/assembly.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/assembly_cli.rs",
+            "name": "native_profile_inventory_is_separate_from_candidate_templates"
+          },
+          "scope": "离线核对已编译服务登记。部署时仍要核验实际成员、凭据与资源。"
+        },
+        {
+          "role": "operator_tools",
+          "operations": [
+            "healthAndMetrics"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/runtime/host.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/host_lifecycle.rs",
+            "name": "health_is_per_operation_and_does_not_promote_queueing_to_decision"
+          },
+          "scope": "宿主区分历史读、实时读、持久排队与决定条件。未接入全量指标采集。"
+        },
+        {
+          "role": "operator_tools",
+          "operations": [
+            "collectEvidence"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/bin/wrp-trial/create/report.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/creation.rs",
+            "name": "report_is_opt_in_bounded_never_overwritten_and_replay_rejects_extra_fields"
+          },
+          "scope": "本地明确导出单个限 8 KiB 的合成场景报告，拒绝覆盖和未知字段。不采集地址与私有配置，无自动上传。"
+        },
+        {
+          "role": "operator_tools",
+          "operations": [
+            "backupOrRetire"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-store/src/client.rs",
+          "test": {
+            "path": "crates/wrp-store/src/client/tests.rs",
+            "name": "private_backup_preserves_pending_requests_and_cursor_and_restart_never_initializes"
+          },
+          "scope": "停写后备份私有客户端库，核对数据库身份、未决原件、已确认回复和收件。未克隆执行器或复制组，完整退役和远端撤权另验。"
+        }
       ]
     },
     {
       "id": "Evolution",
       "proposal": null,
-      "layer": "接入与演进",
+      "layer": "开发运维与演进",
       "requires": [
         "Protocol",
         "Domain",
@@ -1113,18 +2999,76 @@
       ],
       "code": [
         "crates/wrp-protocol/src/lib.rs",
-        "crates/wrp-replication/src/application.rs"
+        "crates/wrp-replication/src/application.rs",
+        "crates/wrp-framework/src/evolution.rs",
+        "crates/wrp-framework/tests/evolution.rs",
+        "crates/wrp-node/src/runtime/migration.rs",
+        "crates/wrp-node/tests/host_lifecycle/migration.rs"
       ],
-      "status": "fragment",
+      "status": "local",
       "contract": "管理协议、规则、存储与体验版本，分阶段升级、停用和迁移。",
-      "current": "有版本及应用检查点标识，缺完整的影子重放和滚动迁移机制。",
-      "gate": "新旧版本对照重放，遇到未知必需能力停写，升级中断不能丢失撤权和已确认操作。",
-      "physical": []
+      "current": "本机验证宿主、模块、线协议、规则、存储、能力与治理窗口的分项检查。共享委托、计算任务和世界发布状态已实际导出到独立检查点并对照重放。未切换在线数据库，治理凭据和外部状态仍依赖受信任读者。",
+      "gate": "在真实成员滚动切换中复核授权、外部履约、服务降级、旧写入者隔离、原子激活记录与故障重启。",
+      "physical": [],
+      "operation_review": [
+        {
+          "role": "migration_tool",
+          "operations": [
+            "assessCompatibility"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-framework/src/evolution.rs",
+          "test": {
+            "path": "crates/wrp-framework/tests/evolution.rs",
+            "name": "independently_versioned_host_module_wire_storage_rules_and_features"
+          },
+          "scope": "逐维检查宿主、模块、线协议、规则、存储和必需能力。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "stageUpgrade"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-framework/src/evolution.rs",
+          "test": {
+            "path": "crates/wrp-framework/tests/evolution.rs",
+            "name": "governance_window_and_peer_requirements_are_rechecked_immediately_before_switch"
+          },
+          "scope": "本机预演复核治理窗口和工件。治理输入由受信任验证器提供。"
+        },
+        {
+          "role": "domain_service",
+          "operations": [
+            "activateAtBoundary"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-framework/src/evolution.rs",
+          "test": {
+            "path": "crates/wrp-framework/tests/evolution.rs",
+            "name": "exact_saved_activation_is_lookup_only_and_reusing_old_artifact_needs_a_new_generation"
+          },
+          "scope": "生成待提交的切换记录并识别重复记录。尚未对在线域执行原子切换。"
+        },
+        {
+          "role": "migration_tool",
+          "operations": [
+            "migrateOrRetire"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/runtime/migration.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/host_lifecycle/migration.rs",
+            "name": "format_conversion_replays_revocation_retries_budget_and_pending_calls_without_io"
+          },
+          "scope": "共享任务原始状态导出独立检查点并复验。未替换在线库或执行退役。"
+        }
+      ]
     },
     {
       "id": "Examples",
       "proposal": "WRP-Examples",
-      "layer": "接入与演进",
+      "layer": "开发运维与演进",
       "requires": [
         "Runtime",
         "SDK"
@@ -1151,11 +3095,18 @@
         "experiments/wrp-link/src/main.rs",
         "crates/wrp-node/src/bin/wrp-pelagos.rs",
         "crates/wrp-replication/examples/workshop.rs",
-        "crates/wrp-node/src/bin/wrp-workshop-client.rs"
+        "crates/wrp-node/src/bin/wrp-workshop-client.rs",
+        "crates/wrp-node/src/bin/wrp-trial/create.rs",
+        "crates/wrp-node/tests/creation.rs",
+        "crates/wrp-node/src/bin/wrp-trial/create/report.rs",
+        "crates/wrp-node/src/bin/wrp-trial/quorum.rs",
+        "crates/wrp-node/src/bin/wrp-trial/cross.rs",
+        "crates/wrp-node/src/bin/wrp-trial/cross/authority.rs",
+        "crates/wrp-node/tests/crossing.rs"
       ],
       "status": "physical",
       "contract": "用独立客户端验证接口组合，暴露差异和失败。示例不定义全局协议。",
-      "current": "三类代表世界各有局部验证。工坊有独立 Rust 客户端和三机记录，尚缺虚拟设备端到端验收。",
+      "current": "三类代表世界各有局部验证。新创作试验在单进程内运行三个三投票者组，计算组换主并重新核对九个库。相邻区域交接另有两个三投票者组，切主后确认唯一接管。没有使用外部模型、独立运营者或真实设备。",
       "gate": "验证跨客户端共同创作、协作工坊及虚拟设备孪生。门户断开、丢回执、撤权和重启后可逐项对账。",
       "physical": [
         "link/auto",
@@ -1167,7 +3118,75 @@
       "two_host": [
         "controller-can-reconcile",
         "retained-controller-receipt"
+      ],
+      "operation_review": [
+        {
+          "role": "test_suite",
+          "operations": [
+            "composeScenario"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/bin/wrp-trial/service.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/trial_cli.rs",
+            "name": "suite_supervises_five_domains_and_cleans_up_after_launcher_exit"
+          },
+          "scope": "参考启动器组织五个本地场景。无公网结论。"
+        },
+        {
+          "role": "reference_app",
+          "operations": [
+            "composeScenario"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-framework/src/plan.rs",
+          "test": {
+            "path": "crates/wrp-framework/tests/composition.rs",
+            "name": "every_bundled_profile_has_a_complete_and_reversible_plan"
+          },
+          "scope": "组合试验检查所有内置模板，不自动启动任何域。"
+        },
+        {
+          "role": "test_suite",
+          "operations": [
+            "runScenario"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/bin/wrp-trial/main.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/trial_cli.rs",
+            "name": "check_runs_without_a_portal_and_reports_only_the_declared_fields"
+          },
+          "scope": "门户关闭后原生自检仍可运行。限回环环境。"
+        },
+        {
+          "role": "reference_app",
+          "operations": [
+            "runScenario"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/bin/wrp-trial/cluster.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/trial_cli.rs",
+            "name": "suite_supervises_five_domains_and_cleans_up_after_launcher_exit"
+          },
+          "scope": "五组本地进程的生命周期和清理试验。跨运营者场景待验。"
+        },
+        {
+          "role": "test_suite",
+          "operations": [
+            "exportTrialBundle"
+          ],
+          "level": "scenario",
+          "source": "crates/wrp-node/src/bin/wrp-trial/create/report.rs",
+          "test": {
+            "path": "crates/wrp-node/tests/creation.rs",
+            "name": "three_quic_groups_finish_creation_after_the_compute_leader_stops"
+          },
+          "scope": "仅按显式选项导出合成场景复验文件。独立客户端可离线重算，不能认证记录来源。无生产分发包。"
+        }
       ]
     }
-  ]
+  ],
+  "operation_review_version": "wrp-operation-review/1-candidate"
 }

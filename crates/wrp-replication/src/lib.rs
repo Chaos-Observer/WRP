@@ -10,16 +10,21 @@ pub mod account_region;
 pub mod accounts;
 pub mod agent;
 pub mod alpine;
-#[cfg(test)]
-mod alpine_tests;
 pub mod application;
+pub mod arbitration;
 pub mod assets;
+pub mod community;
+pub mod compute;
 pub mod im;
 pub mod instances;
+mod journal;
 pub mod pelagos;
+pub mod publication;
 pub mod quic;
 mod registry;
+pub mod seam;
 pub mod store;
+pub mod things;
 pub mod transfers;
 pub mod workshop;
 
@@ -141,10 +146,12 @@ impl State {
 mod tests;
 
 #[cfg(test)]
-mod cluster_tests;
-
-#[cfg(test)]
 mod social_tests;
 
+// Only tests that also need private state use the harness inside this crate.
+// Public application scenarios compile in separate integration test targets.
 #[cfg(test)]
+use crate as runtime;
+#[cfg(test)]
+#[path = "../tests/support/quic.rs"]
 mod foundation_cluster_tests;

@@ -1,0 +1,1106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openwrp.space/specs/architecture/module-contracts-v2-candidate.schema.json",
+  "title": "WRP candidate architecture and module functional contracts",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "design_status",
+    "catalog",
+    "scope",
+    "evidence_policy",
+    "architecture_model",
+    "entities",
+    "kinds",
+    "shared_contract",
+    "runtime_contract",
+    "deployment_profiles",
+    "workflows",
+    "delivery_stages",
+    "modules",
+    "module_aliases"
+  ],
+  "properties": {
+    "schema": {
+      "const": "wrp-module-contracts/2-candidate"
+    },
+    "design_status": {
+      "const": "candidate"
+    },
+    "catalog": {
+      "const": "specs/architecture/module-map-v1.json"
+    },
+    "scope": {
+      "$ref": "#/$defs/text"
+    },
+    "evidence_policy": {
+      "$ref": "#/$defs/text"
+    },
+    "entities": {
+      "type": "array",
+      "minItems": 4,
+      "items": {
+        "$ref": "#/$defs/entity"
+      }
+    },
+    "kinds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_contract",
+        "cross_cutting_policy",
+        "infrastructure_service",
+        "domain_service",
+        "runtime_subsystem",
+        "client_library",
+        "operations_tooling",
+        "evolution_contract",
+        "reference_suite"
+      ],
+      "properties": {
+        "protocol_contract": {
+          "$ref": "#/$defs/text"
+        },
+        "cross_cutting_policy": {
+          "$ref": "#/$defs/text"
+        },
+        "infrastructure_service": {
+          "$ref": "#/$defs/text"
+        },
+        "domain_service": {
+          "$ref": "#/$defs/text"
+        },
+        "runtime_subsystem": {
+          "$ref": "#/$defs/text"
+        },
+        "client_library": {
+          "$ref": "#/$defs/text"
+        },
+        "operations_tooling": {
+          "$ref": "#/$defs/text"
+        },
+        "evolution_contract": {
+          "$ref": "#/$defs/text"
+        },
+        "reference_suite": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "shared_contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "invocation_fields",
+        "result_states",
+        "operation_semantics",
+        "field_applicability",
+        "rules",
+        "result_contract",
+        "result_schema",
+        "result_rules"
+      ],
+      "properties": {
+        "invocation_fields": {
+          "$ref": "#/$defs/strings"
+        },
+        "result_states": {
+          "$ref": "#/$defs/strings"
+        },
+        "operation_semantics": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "command",
+            "query",
+            "subscription",
+            "pure",
+            "local_control",
+            "verification"
+          ],
+          "properties": {
+            "command": {
+              "$ref": "#/$defs/text"
+            },
+            "query": {
+              "$ref": "#/$defs/text"
+            },
+            "subscription": {
+              "$ref": "#/$defs/text"
+            },
+            "pure": {
+              "$ref": "#/$defs/text"
+            },
+            "local_control": {
+              "$ref": "#/$defs/text"
+            },
+            "verification": {
+              "$ref": "#/$defs/text"
+            }
+          }
+        },
+        "field_applicability": {
+          "$ref": "#/$defs/text"
+        },
+        "rules": {
+          "$ref": "#/$defs/strings"
+        },
+        "result_contract": {
+          "const": "wrp-call-observation/1-candidate"
+        },
+        "result_schema": {
+          "const": "specs/architecture/call-observation-1.schema.json"
+        },
+        "result_rules": {
+          "$ref": "#/$defs/strings"
+        }
+      }
+    },
+    "runtime_contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subsystems",
+        "interfaces",
+        "lifecycle_states",
+        "readiness_rules",
+        "assembly_rules"
+      ],
+      "properties": {
+        "subsystems": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/subsystem"
+          }
+        },
+        "interfaces": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/interface"
+          }
+        },
+        "lifecycle_states": {
+          "$ref": "#/$defs/strings"
+        },
+        "readiness_rules": {
+          "$ref": "#/$defs/strings"
+        },
+        "assembly_rules": {
+          "$ref": "#/$defs/strings"
+        }
+      }
+    },
+    "deployment_profiles": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/profile"
+      },
+      "maxItems": 128
+    },
+    "workflows": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/workflow"
+      }
+    },
+    "delivery_stages": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/stage"
+      }
+    },
+    "modules": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/module"
+      },
+      "maxItems": 128
+    },
+    "architecture_model": {
+      "$ref": "#/$defs/architectureModel"
+    },
+    "module_aliases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "alias",
+          "canonical",
+          "scope"
+        ],
+        "properties": {
+          "alias": {
+            "$ref": "#/$defs/id"
+          },
+          "canonical": {
+            "$ref": "#/$defs/id"
+          },
+          "scope": {
+            "$ref": "#/$defs/text"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 96,
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+      "not": {
+        "pattern": "[^A-Za-z0-9_-]"
+      }
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "\\S"
+    },
+    "strings": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    },
+    "references": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/id"
+      }
+    },
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "relationship",
+        "catalog_module"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "framework",
+            "distribution",
+            "runtime_subsystem",
+            "application",
+            "standard_system"
+          ]
+        },
+        "relationship": {
+          "$ref": "#/$defs/text"
+        },
+        "catalog_module": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "subsystem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "responsibility"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "responsibility": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "interface": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "purpose"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/id"
+        },
+        "purpose": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "extends",
+        "purpose",
+        "local_modules",
+        "optional_modules",
+        "role_constraints",
+        "acceptance",
+        "module_roles",
+        "local_domains",
+        "remote_domains"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "extends": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/id"
+            }
+          ]
+        },
+        "purpose": {
+          "$ref": "#/$defs/text"
+        },
+        "local_modules": {
+          "$ref": "#/$defs/references"
+        },
+        "optional_modules": {
+          "$ref": "#/$defs/references"
+        },
+        "role_constraints": {
+          "$ref": "#/$defs/strings"
+        },
+        "acceptance": {
+          "$ref": "#/$defs/strings"
+        },
+        "module_roles": {
+          "type": "array",
+          "minItems": 0,
+          "items": {
+            "$ref": "#/$defs/moduleRole"
+          },
+          "maxItems": 256
+        },
+        "local_domains": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/localDomain"
+          }
+        },
+        "remote_domains": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/remoteDomain"
+          }
+        }
+      }
+    },
+    "workflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "modules",
+        "steps",
+        "safety",
+        "failure_probe",
+        "domain_slots"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "modules": {
+          "$ref": "#/$defs/references"
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "description",
+              "examples"
+            ],
+            "properties": {
+              "description": {
+                "$ref": "#/$defs/text"
+              },
+              "examples": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/$defs/workflowCall"
+                }
+              }
+            }
+          }
+        },
+        "safety": {
+          "$ref": "#/$defs/text"
+        },
+        "failure_probe": {
+          "$ref": "#/$defs/text"
+        },
+        "domain_slots": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "participant",
+              "domain",
+              "authority"
+            ],
+            "properties": {
+              "participant": {
+                "$ref": "#/$defs/id"
+              },
+              "domain": {
+                "$ref": "#/$defs/id"
+              },
+              "authority": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          }
+        }
+      }
+    },
+    "stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "goal",
+        "modules",
+        "depends_on",
+        "exit"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "goal": {
+          "$ref": "#/$defs/text"
+        },
+        "modules": {
+          "$ref": "#/$defs/references"
+        },
+        "depends_on": {
+          "$ref": "#/$defs/references"
+        },
+        "exit": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "purpose",
+        "functions",
+        "state",
+        "operations",
+        "failure_rules",
+        "v1_scope",
+        "deferred",
+        "acceptance",
+        "roles",
+        "dependencies",
+        "role_contracts"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "protocol_contract",
+            "cross_cutting_policy",
+            "infrastructure_service",
+            "domain_service",
+            "runtime_subsystem",
+            "client_library",
+            "operations_tooling",
+            "evolution_contract",
+            "reference_suite"
+          ]
+        },
+        "purpose": {
+          "$ref": "#/$defs/text"
+        },
+        "functions": {
+          "$ref": "#/$defs/strings"
+        },
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "operations": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/operation"
+          }
+        },
+        "failure_rules": {
+          "$ref": "#/$defs/strings"
+        },
+        "v1_scope": {
+          "$ref": "#/$defs/strings"
+        },
+        "deferred": {
+          "$ref": "#/$defs/strings"
+        },
+        "acceptance": {
+          "$ref": "#/$defs/strings"
+        },
+        "roles": {
+          "$ref": "#/$defs/references"
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/dependency"
+          }
+        },
+        "role_contracts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/roleContract"
+          },
+          "maxItems": 64
+        }
+      }
+    },
+    "dependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "module",
+        "placement",
+        "requirement",
+        "consumer_roles",
+        "provider_roles",
+        "reason"
+      ],
+      "properties": {
+        "module": {
+          "$ref": "#/$defs/id"
+        },
+        "placement": {
+          "enum": [
+            "local",
+            "same_domain",
+            "remote_domain",
+            "selected_domain",
+            "reference"
+          ]
+        },
+        "consumer_roles": {
+          "$ref": "#/$defs/references"
+        },
+        "provider_roles": {
+          "$ref": "#/$defs/references"
+        },
+        "reason": {
+          "$ref": "#/$defs/text"
+        },
+        "requirement": {
+          "enum": [
+            "required",
+            "optional"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "binding_role": {
+          "$ref": "#/$defs/id"
+        },
+        "calls": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "required",
+            "conditional"
+          ],
+          "properties": {
+            "required": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "uniqueItems": true,
+              "maxItems": 128
+            },
+            "conditional": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "uniqueItems": true,
+              "maxItems": 128
+            },
+            "activation": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "conditional": {
+                    "minItems": 1
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "activation"
+                ]
+              },
+              "else": {
+                "not": {
+                  "required": [
+                    "activation"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "placement": {
+                "const": "remote_domain"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "binding_role"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "placement": {
+                "enum": [
+                  "local",
+                  "same_domain",
+                  "selected_domain",
+                  "reference"
+                ]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "binding_role"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "placement": {
+                "enum": [
+                  "remote_domain",
+                  "selected_domain"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "calls"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "calls"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "moduleRole": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "module",
+        "role"
+      ],
+      "properties": {
+        "module": {
+          "$ref": "#/$defs/id"
+        },
+        "role": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "localDomain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "role",
+        "module_roles"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "role": {
+          "$ref": "#/$defs/id"
+        },
+        "module_roles": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/moduleRole"
+          }
+        }
+      }
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authority",
+        "owns",
+        "derived",
+        "excludes"
+      ],
+      "properties": {
+        "authority": {
+          "enum": [
+            "none",
+            "local",
+            "domain",
+            "split"
+          ]
+        },
+        "owns": {
+          "$ref": "#/$defs/strings"
+        },
+        "derived": {
+          "$ref": "#/$defs/strings"
+        },
+        "excludes": {
+          "$ref": "#/$defs/strings"
+        }
+      }
+    },
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "mode",
+        "boundary",
+        "result",
+        "handler_roles",
+        "inputs"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/id"
+        },
+        "mode": {
+          "enum": [
+            "command",
+            "query",
+            "subscription",
+            "pure",
+            "local_control",
+            "verification"
+          ]
+        },
+        "boundary": {
+          "enum": [
+            "none",
+            "session",
+            "local",
+            "domain",
+            "external"
+          ]
+        },
+        "result": {
+          "$ref": "#/$defs/text"
+        },
+        "handler_roles": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "inputs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        }
+      }
+    },
+    "architectureModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "purpose",
+        "concepts",
+        "independent_dimensions",
+        "rules",
+        "system_component_crosswalk",
+        "relations"
+      ],
+      "properties": {
+        "purpose": {
+          "$ref": "#/$defs/text"
+        },
+        "concepts": {
+          "type": "array",
+          "minItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "category",
+              "scope"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "category": {
+                "$ref": "#/$defs/id"
+              },
+              "scope": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          }
+        },
+        "independent_dimensions": {
+          "$ref": "#/$defs/strings"
+        },
+        "rules": {
+          "$ref": "#/$defs/strings"
+        },
+        "system_component_crosswalk": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "modules"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "modules": {
+                "$ref": "#/$defs/references"
+              }
+            }
+          }
+        },
+        "relations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "relationship",
+              "to",
+              "cardinality",
+              "constraint"
+            ],
+            "properties": {
+              "from": {
+                "$ref": "#/$defs/id"
+              },
+              "relationship": {
+                "$ref": "#/$defs/id"
+              },
+              "to": {
+                "$ref": "#/$defs/id"
+              },
+              "cardinality": {
+                "enum": [
+                  "one_to_one",
+                  "one_to_many",
+                  "many_to_one",
+                  "many_to_many",
+                  "profile_defined"
+                ]
+              },
+              "constraint": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          }
+        }
+      }
+    },
+    "roleContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "scope",
+        "exposure",
+        "responsibility"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "scope": {
+          "enum": [
+            "node",
+            "domain",
+            "client",
+            "reference"
+          ]
+        },
+        "exposure": {
+          "enum": [
+            "local",
+            "domain_api",
+            "peer_protocol",
+            "none"
+          ]
+        },
+        "responsibility": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "remoteDomain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "binding_role",
+        "for_domain",
+        "module_roles"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "binding_role": {
+          "$ref": "#/$defs/id"
+        },
+        "for_domain": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/id"
+            }
+          ]
+        },
+        "module_roles": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/moduleRole"
+          }
+        }
+      }
+    },
+    "workflowCall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "participant",
+        "profile",
+        "domain",
+        "module",
+        "role",
+        "operation"
+      ],
+      "properties": {
+        "participant": {
+          "$ref": "#/$defs/id"
+        },
+        "profile": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/id"
+            }
+          ]
+        },
+        "domain": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/id"
+            }
+          ]
+        },
+        "module": {
+          "$ref": "#/$defs/id"
+        },
+        "role": {
+          "$ref": "#/$defs/id"
+        },
+        "operation": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    }
+  }
+}

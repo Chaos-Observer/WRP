@@ -1,0 +1,636 @@
+{
+  "schema": "wrp-standard-extension-registry/1",
+  "standard_version": "1.0.0-preview.1",
+  "release_channel": "preview",
+  "normative_status": "core-normative-with-profile-candidate",
+  "scope": "Registry for stable WRP core names and independently versioned extension profiles. It does not grant authority to the portal or any registry operator.",
+  "namespaces": [
+    {
+      "id": "wrp",
+      "kind": "reserved",
+      "owner": "WRP community",
+      "allocation": "only this registry may allocate normative identifiers"
+    },
+    {
+      "id": "wrp.experimental",
+      "kind": "experimental",
+      "owner": "WRP community",
+      "allocation": "may change or be removed before a stable release"
+    },
+    {
+      "id": "wrp.private",
+      "kind": "private",
+      "owner": "implementer",
+      "allocation": "local use only and must never be advertised as interoperable"
+    },
+    {
+      "id": "org.<reverse-dns>",
+      "kind": "private",
+      "owner": "implementer",
+      "allocation": "organization-controlled extensions"
+    }
+  ],
+  "profile_rules": {
+    "id_pattern": "^(wrp|wrp\\.experimental|org\\.<reverse-dns>)(\\.[a-z0-9-]+)+/[0-9]+(?:\\.[0-9]+){0,2}$",
+    "stable_id_requires": "wrp namespace, positive and negative vectors, schema or deterministic codec reference, two independent implementations, migration policy",
+    "experimental_id_requires": "wrp.experimental namespace and explicit expiry or promotion review",
+    "private_id_requires": "wrp.private or org.<reverse-dns> namespace and must be rejected by strict public profiles unless explicitly enabled",
+    "versioning": "major changes wire bytes, operation identity, state transitions, authority or evidence meaning. Minor adds optional fields or capabilities. Patch fixes interpretation without changing accepted canonical bytes.",
+    "deprecation": "deprecated profiles remain readable for the announced window and provide a replacement profile and end date"
+  },
+  "profiles": [
+    {
+      "id": "wrp.core.call-observation/1.0.0",
+      "kind": "core",
+      "status": "normative",
+      "schema": "specs/architecture/call-observation-1.schema.json",
+      "positive_vectors": [
+        "specs/architecture/call-observation-1.json"
+      ],
+      "negative_vectors": [
+        "specs/standards/vectors/call-observation-negative-v1.json"
+      ],
+      "implementations": [
+        "crates/wrp-protocol",
+        "conformance/python"
+      ],
+      "migration": "none for 1.x"
+    },
+    {
+      "id": "wrp.arch.module-contracts/2.0.0",
+      "kind": "architecture",
+      "status": "candidate",
+      "schema": "specs/architecture/module-contracts-v2-candidate.schema.json",
+      "positive_vectors": [
+        "specs/architecture/module-contracts-v2-candidate.json"
+      ],
+      "negative_vectors": [
+        "specs/standards/vectors/module-contracts-negative-v1.json"
+      ],
+      "implementations": [
+        "crates/wrp-framework",
+        "crates/wrp-node"
+      ],
+      "migration": "new profile for authority or role-scope changes"
+    },
+    {
+      "id": "wrp.connectivity.zero-config/1.0.0",
+      "kind": "transport-discovery",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/connectivity/zero-config-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/standards/vectors/connectivity-negative-v1.json"
+      ],
+      "implementations": [
+        "crates/wrp-protocol",
+        "crates/wrp-transport-quic"
+      ],
+      "migration": "retain old advertisement reader during transition"
+    },
+    {
+      "id": "wrp.p2p.peer-advertisement/1.0.0",
+      "kind": "transport-discovery",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/p2p/peer-advertisement-v1-vector.json"
+      ],
+      "negative_vectors": [
+        "specs/standards/vectors/p2p-negative-v1.json"
+      ],
+      "implementations": [
+        "conformance/node"
+      ],
+      "migration": "new major profile for endpoint or trust meaning changes"
+    },
+    {
+      "id": "wrp.im.binding/1.0.0",
+      "kind": "messaging",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/im/binding-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/standards/vectors/im-negative-v1.json"
+      ],
+      "implementations": [
+        "crates/wrp-im",
+        "conformance/node"
+      ],
+      "migration": "device session migration required"
+    },
+    {
+      "id": "wrp.assets.recovery/1.0.0",
+      "kind": "asset",
+      "status": "candidate",
+      "schema": "specs/assets/recovery.schema.json",
+      "positive_vectors": [
+        "specs/assets/recovery-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/standards/vectors/assets-negative-v1.json"
+      ],
+      "implementations": [
+        "crates/wrp-core",
+        "crates/wrp-replication"
+      ],
+      "migration": "checkpoint-bound recovery migration"
+    },
+    {
+      "id": "wrp.content.manifest/1.0.0",
+      "kind": "content",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/content/manifest-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/standards/vectors/content-negative-v1.json"
+      ],
+      "implementations": [
+        "crates/wrp-core",
+        "crates/wrp-node"
+      ],
+      "migration": "content manifests remain addressable by digest"
+    },
+    {
+      "id": "wrp.transfers.receipt/1.0.0",
+      "kind": "evidence",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/transfers/receipt-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/standards/vectors/transfers-negative-v1.json"
+      ],
+      "implementations": [
+        "crates/wrp-protocol",
+        "crates/wrp-replication"
+      ],
+      "migration": "receipt meaning changes require new major profile"
+    },
+    {
+      "id": "wrp.interop.bilateral-transfer/1.0.0",
+      "kind": "cross-domain",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/architecture/bilateral-transfer-v1-candidate-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/standards/vectors/interop-negative-v1.json"
+      ],
+      "implementations": [
+        "crates/wrp-protocol",
+        "crates/wrp-replication"
+      ],
+      "migration": "unfinished transfers remain recoverable under source profile"
+    },
+    {
+      "id": "wrp.interop.managed-seats/1.0.0",
+      "kind": "membership",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/architecture/managed-seats-v1-candidate-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/standards/vectors/membership-negative-v1.json"
+      ],
+      "implementations": [
+        "crates/wrp-protocol",
+        "crates/wrp-replication"
+      ],
+      "migration": "membership epoch and seat history are retained"
+    },
+    {
+      "id": "wrp.identity.account-authorization/1.0.0",
+      "kind": "identity-and-authorization",
+      "status": "candidate",
+      "schema": "specs/identity/account-authorization-v1-candidate.schema.json",
+      "positive_vectors": [
+        "specs/identity/account-authorization-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/identity/account-authorization-v1-negative-vectors.json"
+      ],
+      "implementations": [
+        "crates/wrp-core/src/account.rs",
+        "crates/wrp-replication/src/account_region.rs",
+        "crates/wrp-node/src/services/account_region.rs",
+        "crates/wrp-core/src/authorization.rs"
+      ],
+      "migration": "control epoch and account authority migration require signed checkpoints; profile CRUD additions remain candidate"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "wrp.capability.read/1",
+      "class": "required",
+      "scope": "all profiles",
+      "failure": "reject operation"
+    },
+    {
+      "id": "wrp.capability.write-intent/1",
+      "class": "required",
+      "scope": "state-changing profiles",
+      "failure": "reject operation"
+    },
+    {
+      "id": "wrp.capability.observe-history/1",
+      "class": "required",
+      "scope": "state and recovery profiles",
+      "failure": "return bounded history error"
+    },
+    {
+      "id": "wrp.capability.ipv6-quic/1",
+      "class": "conditional",
+      "scope": "network profiles",
+      "condition": "selected transport profile advertises QUIC over IPv6",
+      "failure": "use another negotiated transport or refuse"
+    },
+    {
+      "id": "wrp.capability.relay/1",
+      "class": "optional",
+      "scope": "network profiles",
+      "condition": "direct path unavailable",
+      "failure": "direct-only operations remain unavailable"
+    },
+    {
+      "id": "wrp.capability.e2ee/1",
+      "class": "required",
+      "scope": "private messaging",
+      "failure": "refuse private payload"
+    },
+    {
+      "id": "wrp.capability.external-effect/1",
+      "class": "conditional",
+      "scope": "device and compute operations",
+      "condition": "operator explicitly enables effect executor",
+      "failure": "persist intent without claiming fulfillment"
+    },
+    {
+      "id": "wrp.capability.migration/1",
+      "class": "conditional",
+      "scope": "storage upgrade",
+      "condition": "profile declares migration path",
+      "failure": "quarantine incompatible store"
+    }
+  ],
+  "error_codes": [
+    {
+      "id": "WRP-ERR-UNKNOWN_REQUIRED",
+      "class": "protocol",
+      "retryable": false,
+      "meaning": "required field, capability or profile is unknown"
+    },
+    {
+      "id": "WRP-ERR-BOUNDS",
+      "class": "protocol",
+      "retryable": false,
+      "meaning": "input exceeds declared bounds"
+    },
+    {
+      "id": "WRP-ERR-AUTHORITY",
+      "class": "authorization",
+      "retryable": false,
+      "meaning": "caller or delegation is not authorized at decision boundary"
+    },
+    {
+      "id": "WRP-ERR-CONFLICT",
+      "class": "state",
+      "retryable": true,
+      "meaning": "expected state or operation identity conflicts with authoritative state"
+    },
+    {
+      "id": "WRP-ERR-UNKNOWN-EFFECT",
+      "class": "effect",
+      "retryable": true,
+      "meaning": "external effect outcome cannot be proven"
+    },
+    {
+      "id": "WRP-ERR-HISTORY-GAP",
+      "class": "recovery",
+      "retryable": true,
+      "meaning": "requested history position is unavailable or unverified"
+    },
+    {
+      "id": "WRP-ERR-MIGRATION-REQUIRED",
+      "class": "evolution",
+      "retryable": false,
+      "meaning": "store or profile cannot be opened without declared migration"
+    },
+    {
+      "id": "WRP-ERR-RESOURCE-LIMIT",
+      "class": "resource",
+      "retryable": true,
+      "meaning": "declared queue, budget, concurrency or payload limit was reached"
+    }
+  ],
+  "evidence_types": [
+    {
+      "id": "wrp.evidence.signature/1",
+      "scope": "canonical record bytes and signer set",
+      "retention": "profile-defined"
+    },
+    {
+      "id": "wrp.evidence.checkpoint/1",
+      "scope": "domain history root and configuration epoch",
+      "retention": "domain-defined"
+    },
+    {
+      "id": "wrp.evidence.receipt/1",
+      "scope": "operation observation and durability position",
+      "retention": "operation-defined"
+    },
+    {
+      "id": "wrp.evidence.merkle-proof/1",
+      "scope": "bounded inclusion proof under a checkpoint",
+      "retention": "source-defined"
+    },
+    {
+      "id": "wrp.evidence.audit/1",
+      "scope": "operator action and security event",
+      "retention": "policy-defined"
+    }
+  ],
+  "storage_migrations": [
+    {
+      "id": "wrp.storage.checkpoint-replay/1",
+      "source": "same profile, older patch",
+      "target": "same profile, newer patch",
+      "online": false,
+      "rollback": "restore prior verified checkpoint"
+    },
+    {
+      "id": "wrp.storage.schema-migration/1",
+      "source": "profile N",
+      "target": "profile N+1",
+      "online": true,
+      "rollback": "dual-read until cutover checkpoint"
+    },
+    {
+      "id": "wrp.storage.domain-split/1",
+      "source": "one domain namespace",
+      "target": "multiple domain namespaces",
+      "online": false,
+      "rollback": "retain source history and replay signed split decision"
+    }
+  ],
+  "transport_profiles": [
+    {
+      "id": "wrp.transport.quic-ipv6/1",
+      "address_families": [
+        "ipv6"
+      ],
+      "security": "TLS 1.3 with peer identity binding",
+      "multiplexing": "QUIC streams",
+      "path_migration": true,
+      "relay": true
+    },
+    {
+      "id": "wrp.transport.quic-ipv4/1",
+      "address_families": [
+        "ipv4"
+      ],
+      "security": "TLS 1.3 with peer identity binding",
+      "multiplexing": "QUIC streams",
+      "path_migration": true,
+      "relay": true
+    },
+    {
+      "id": "wrp.transport.local-datagram/1",
+      "address_families": [
+        "local"
+      ],
+      "security": "authenticated local channel",
+      "multiplexing": "bounded datagrams",
+      "path_migration": false,
+      "relay": false,
+      "scope": "optimization only, never required for global interoperability"
+    }
+  ],
+  "conformance_levels": [
+    {
+      "id": "C0-schema",
+      "requires": [
+        "canonical encoding checks",
+        "bounds checks",
+        "registry namespace checks"
+      ]
+    },
+    {
+      "id": "C1-single-node",
+      "requires": [
+        "C0-schema",
+        "state transition vectors",
+        "recovery vectors",
+        "resource limits"
+      ]
+    },
+    {
+      "id": "C2-interoperable",
+      "requires": [
+        "C1-single-node",
+        "independent second implementation",
+        "positive and negative cross-language vectors",
+        "capability negotiation"
+      ]
+    },
+    {
+      "id": "C3-distributed",
+      "requires": [
+        "C2-interoperable",
+        "multi-node replication",
+        "membership change",
+        "checkpoint recovery",
+        "cross-domain transfer"
+      ]
+    },
+    {
+      "id": "C4-public-network",
+      "requires": [
+        "C3-distributed",
+        "public IPv6 or documented relay",
+        "operator-independent evidence",
+        "key rotation and incident response",
+        "load and abuse limits"
+      ]
+    }
+  ],
+  "release_gates": [
+    {
+      "id": "G01-registry",
+      "required_for": [
+        "preview",
+        "stable"
+      ],
+      "check": "all identifiers unique and namespaced"
+    },
+    {
+      "id": "G02-wire",
+      "required_for": [
+        "preview",
+        "stable"
+      ],
+      "check": "canonical bytes, bounds and unknown-field policy have positive and negative vectors"
+    },
+    {
+      "id": "G03-state",
+      "required_for": [
+        "preview",
+        "stable"
+      ],
+      "check": "state transitions, idempotency, recovery and unknown-result semantics are tested"
+    },
+    {
+      "id": "G04-security",
+      "required_for": [
+        "preview",
+        "stable"
+      ],
+      "check": "authentication, authorization, revocation, key rotation and private payload handling are tested"
+    },
+    {
+      "id": "G05-distribution",
+      "required_for": [
+        "preview"
+      ],
+      "check": "local multi-node and IPv6/QUIC loopback evidence exists"
+    },
+    {
+      "id": "G06-public-network",
+      "required_for": [
+        "stable"
+      ],
+      "check": "independent operators verify public IPv6 or relay, partition recovery and abuse controls"
+    },
+    {
+      "id": "G07-evolution",
+      "required_for": [
+        "preview",
+        "stable"
+      ],
+      "check": "storage, membership, profile and security-suite migrations have explicit rollback"
+    },
+    {
+      "id": "G08-implementations",
+      "required_for": [
+        "stable"
+      ],
+      "check": "two independent implementations pass C2 vectors and one independent operator passes C3"
+    },
+    {
+      "id": "G09-release",
+      "required_for": [
+        "preview",
+        "stable"
+      ],
+      "check": "reproducible artifacts, SBOM, signatures, provenance and security response metadata are published"
+    }
+  ],
+  "unknown_policy": {
+    "unknown_field": "ignore only when marked optional and covered by the selected profile. Unknown required fields fail closed.",
+    "unknown_capability": "negotiate down only for optional capabilities. Required capabilities reject the operation.",
+    "unknown_error": "preserve code and diagnostic metadata, never reinterpret it as success.",
+    "unknown_evidence": "do not treat unrecognized evidence as proof."
+  },
+  "module_catalog": {
+    "source": "specs/architecture/module-map-v1.json",
+    "required_modules": [
+      "Protocol",
+      "Security",
+      "IO",
+      "Connection",
+      "Identity",
+      "Domain",
+      "State",
+      "Authorization",
+      "Event",
+      "Store",
+      "Replication",
+      "Runtime",
+      "Content",
+      "Compute",
+      "Asset",
+      "Things",
+      "Interaction",
+      "Social",
+      "IM",
+      "Agent",
+      "Arbitration",
+      "World",
+      "Vault",
+      "SDK",
+      "Ops",
+      "Evolution",
+      "Examples"
+    ],
+    "hierarchy_reference": "specs/standards/WRP-1.0-baseline.md"
+  },
+  "architecture_layers": [
+    {
+      "id": "L0-standard",
+      "owner": "Specifications",
+      "scope": "normative protocol and evidence"
+    },
+    {
+      "id": "L1-framework",
+      "owner": "Framework",
+      "scope": "module contracts and composition"
+    },
+    {
+      "id": "L2-runtime",
+      "owner": "Runtime",
+      "scope": "node-local lifecycle and dispatch"
+    },
+    {
+      "id": "L3-node",
+      "owner": "Node",
+      "scope": "installable reference distribution"
+    },
+    {
+      "id": "L4-domain",
+      "owner": "DomainInstance",
+      "scope": "authoritative domain state"
+    },
+    {
+      "id": "L5-replica",
+      "owner": "ReplicaGroup",
+      "scope": "replication and recovery"
+    },
+    {
+      "id": "L6-platform",
+      "owner": "Platform",
+      "scope": "replaceable client and portal"
+    }
+  ],
+  "account_authorization": {
+    "contract": "specs/identity/account-authorization-v1-candidate.json",
+    "schema": "specs/identity/account-authorization-v1-candidate.schema.json",
+    "profile": "wrp.identity.account-authorization/1.0.0",
+    "current_account_control_operations": [
+      "AddDevice",
+      "RevokeDevice",
+      "ProposeRecovery",
+      "ApproveRecovery",
+      "CommitRecovery",
+      "CancelRecovery"
+    ],
+    "general_profile_crud": [
+      "CreateAccount",
+      "ReadAccount",
+      "UpdateAccount",
+      "DeleteAccount"
+    ],
+    "general_profile_crud_status": "candidate; Create is operator-genesis only in current native service, Read is app-specific, Update and Delete are not implemented as general operations",
+    "domain_authorization": "scoped per DomainId and resource, never inferred across domains",
+    "authorization_core": "crates/wrp-core/src/authorization.rs",
+    "authorization_core_status": "deterministic core reference state machine with unit tests; not yet replicated, serialized as a wire profile, or integrated into all domain services"
+  }
+}

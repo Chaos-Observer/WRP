@@ -1,21 +1,50 @@
-# WRP 开发者手册
+# WRP 工程与规范文档入口
 
-先读[分布式运行基线](current/first-distributed-design.md)，再按任务选择入口。工程以域为决定边界。身份、授权、资产、消息和世界状态由用户选择的节点维护。官方门户可以替换或关闭。
+这份索引是 WRP 当前首版的文档入口。标准、Framework、Runtime、Node 和 Platform 分属不同层次。账户、权限、资产、消息和世界状态由用户选择的域维护，官方门户只是可替换客户端。
 
-| 任务 | 契约与操作 | 对应实现 |
-| --- | --- | --- |
-| 体验和反馈 | [试用指南](../tools/release/preview-readme.md) · [报告格式](../specs/validation/trial-report-v1.json) | [原生启动器](../crates/wrp-node/src/bin/wrp-trial/) · [离线汇总](../tools/evidence/trial.py) |
-| 运行一个节点或三个副本 | [运行手册](current/operations/node-guide.md) | [Rust 节点](../crates/wrp-node/) |
-| 扩展一个模块 | [工程边界](current/architecture/modules.md) · [系统责任](current/architecture/system.md) · [实现组合与实例剖面](current/architecture/implementation-composition.md) | [模块到代码](current/architecture/module-index.md) |
-| 实现兼容客户端 | [协议与状态](current/architecture/protocol.md) · [原操作恢复](current/runtime/client-recovery.md) | [机器规约](../specs/) · [一致性检查](../conformance/) |
-| 接入个人服务 | [身份与资产库](current/architecture/personal.md) · [社交与消息](current/domains/social.md) | [账户](../crates/wrp-core/src/account.rs) · [社交](../crates/wrp-social/) |
-| 处理物品和交易 | [资产交互](current/domains/assets.md) · [跨域终局](current/architecture/state.md) | [交接协调器](../crates/wrp-core/src/transfer.rs) |
-| 运行 AI 共同创作 | [委托、额度与工具回执](current/domains/agents.md) | [代理](../crates/wrp-core/src/agent/) · [工坊](../crates/wrp-node/src/services/workshop/) |
-| 创建区域或世界 | [时空、生成与内容](current/architecture/worlds.md) | [世界规则](../crates/wrp-world/) · [门户客户端](https://github.com/Chaos-Observer/WRP-Platform/tree/main/src/worlds) |
-| 协调多个写入者 | [排序与故障](current/runtime/distributed-write-semantics-v1.md) · [成员变更提案](current/runtime/membership-transition-v1.md) | [复制](../crates/wrp-replication/) |
-| 连接独立主机 | [发现、路由与撤销](current/architecture/network.md) · [真机验证](current/operations/real-machine-validation-and-observability-v1.md) | [多机测试](../tools/multihost/README.md) |
-| 准备可分发版本 | [验收](current/acceptance.md) · [发布策略](current/release-design/README.md) · [打包](current/release-design/artifact-procedure.md) | [工具](../tools/) · [依赖矩阵](../specs/release/v1-design-plan.json) |
+## 首版核心文档
 
-[可核对的架构清单](current/architecture/traceability.md)包含 16 个组件、16 个接口、40 项需求与 24 个验收场景。接口描述的是逻辑边界，线上互操作必须使用已选剖面的确切编码、版本和测试向量。
+| 主题 | 文档 |
+| --- | --- |
+| 首版完成度、发布门槛和缺口 | [首版发布梳理](current/architecture/first-release-readiness.md) |
+| 模块与 crate 边界 | [工作区边界](current/architecture/workspace-boundaries.md)、[模块边界策略](current/architecture/module-boundary-policy.md) |
+| 模块契约与角色 | [模块功能与契约](current/architecture/module-functions.md)、[模块状态](current/architecture/module-status.md) |
+| 标准体系与版本演进 | [WRP 1.0 基线标准](../specs/standards/WRP-1.0-baseline.md)、[发布设计](../specs/release/v1-design-plan.json) |
+| 账户、设备和权限 | [账户授权边界](current/architecture/account-authorization.md)、[身份规范](../specs/identity/) |
+| 分布式写入与成员变更 | [分布式写入语义](current/runtime/distributed-write-semantics-v1.md)、[成员变更](current/runtime/membership-transition-v1.md) |
+| 世界、区域和跨世界 | [世界架构](current/architecture/worlds.md)、[网络架构](current/architecture/network.md) |
+| 发布与验收 | [首版验收](current/acceptance.md)、[发布过程](current/release-design/artifact-procedure.md) |
 
-Python 源码只属于[验证层](../conformance/python/README.md)，供模型、向量和实验夹具使用。生产节点和世界服务属于 Rust 工作区。
+## 工程实现
+
+- `crates/wrp-framework` 提供无副作用的模块目录、角色契约、装配计划和演进检查。
+- `crates/wrp-node/src/runtime` 提供节点本地 Runtime，包括输入、效果、活动、迁移、故障恢复和生命周期。
+- `crates/wrp-protocol`、`wrp-transport-quic` 和 `wrp-replication` 提供线协议、连接和复制参考实现。
+- `crates/wrp-core`、`wrp-world`、`wrp-social`、`wrp-im` 和 `wrp-store` 提供账户、世界、社交、消息和持久化边界。
+- `WRP-Platform` 提供可替换 Web 门户、运行工作台、3D 世界客户端和创作入口。
+
+## 验证命令
+
+在 WRP 仓库根目录执行模块、标准和契约检查。
+
+```powershell
+python tools/verify_module_boundaries.py
+python tools/verify_module_contracts.py
+python tools/verify_standard_baseline.py
+```
+
+在安装 Rust 1.89 后执行完整 Rust 工作区测试。
+
+```powershell
+cargo +1.89.0 test --workspace --locked
+```
+
+Web 门户的测试、构建、清单和静态发布检查在 `WRP-Platform` 仓库执行。
+
+```powershell
+pnpm check
+```
+
+## 发布声明
+
+当前版本可以作为小范围受控技术预览分发。它不应被描述为全球生产平台，除非同时提供独立运营者、公网 IPv6/QUIC、跨域信任、端到端加密审计、签名包来源和长期运行数据。任何示例世界的视觉状态都不能代替 WRP DomainInstance 的签名回执。

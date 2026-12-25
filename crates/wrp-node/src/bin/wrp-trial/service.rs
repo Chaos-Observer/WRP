@@ -4,8 +4,8 @@
 use ring::digest::{digest, SHA256};
 use serde_json::{json, Value};
 use std::{fs, path::Path};
+use wrp_node::runtime::group::REGISTRATIONS;
 use wrp_node::Result;
-use wrp_replication::application::Application;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Service {
@@ -61,28 +61,11 @@ impl Service {
     }
 
     pub fn profiles(self) -> (&'static str, &'static str) {
-        match self {
-            Self::Helios => (
-                wrp_node::replicated_world::PROFILE,
-                wrp_replication::quic::PROFILE,
-            ),
-            Self::Alpine => (
-                wrp_node::alpine::PROFILE,
-                wrp_replication::alpine::Alpine::REPLICATION_PROFILE,
-            ),
-            Self::Pelagos => (
-                wrp_node::account_region::PROFILE,
-                wrp_replication::account_region::AccountRegion::REPLICATION_PROFILE,
-            ),
-            Self::Assets => (
-                wrp_node::services::account_assets::PROFILE,
-                wrp_replication::account_assets::AccountAssets::REPLICATION_PROFILE,
-            ),
-            Self::Social => (
-                wrp_node::replicated_social::PROFILE,
-                wrp_replication::application::SocialApplication::REPLICATION_PROFILE,
-            ),
-        }
+        let registration = REGISTRATIONS
+            .iter()
+            .find(|r| r.program == self.program())
+            .expect("every built-in suite service has a registration");
+        (registration.host_profile, registration.replication_profile)
     }
 
     pub fn configure(self, folder: &Path, world: [u8; 32]) -> Result<Value> {

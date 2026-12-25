@@ -1,0 +1,15 @@
+{
+  "profile": "wrp.arch.module-contracts/2.0.0",
+  "cases": [
+    {
+      "id": "duplicate-role",
+      "class": "negative",
+      "expect": "WRP-ERR-CONFLICT"
+    },
+    {
+      "id": "unbound-required-dependency",
+      "class": "negative",
+      "expect": "WRP-ERR-AUTHORITY"
+    }
+  ]
+}

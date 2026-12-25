@@ -1,11 +1,14 @@
 //! One QUIC, policy and SQLite setup for trusted static-voter applications.
 //! Legacy import paths are re-exported by the services.
 mod governance;
+mod services;
 use crate::{config, Result, MAX_ENROLLED_PEERS};
 pub(crate) use governance::Genesis;
 pub use governance::{HostConfig, Member};
 use openraft::{BasicNode, Config};
 use rustls::RootCertStore;
+pub(crate) use services::Registered;
+pub use services::{Registration, REGISTRATIONS};
 use std::{
     collections::{BTreeMap, BTreeSet},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -24,6 +27,7 @@ use wrp_replication::{
 use wrp_transport_quic::{certificate_id, client_endpoint, server_endpoint, PeerPins};
 
 use crate::replicated_world::PROFILE;
+pub(crate) const WORK_LIMIT: usize = 8;
 pub const WORK_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub struct ReplicatedHost<A: Application = WorldApplication> {
@@ -49,37 +53,39 @@ pub struct Running<A: Application = WorldApplication> {
 
 /// Validate all enrollment and TLS configuration before opening durable state.
 pub async fn open(path: &Path) -> Result<Running> {
-    open_for(path, PROFILE).await
+    open_for(path).await
 }
 pub async fn open_alpine(path: &Path) -> Result<Running<wrp_replication::alpine::Alpine>> {
-    open_for(path, crate::alpine::PROFILE).await
+    open_for(path).await
 }
 pub async fn open_account_region(
     path: &Path,
 ) -> Result<Running<wrp_replication::account_region::AccountRegion>> {
-    open_for(path, crate::account_region::PROFILE).await
+    open_for(path).await
 }
 pub async fn open_workshop(
     path: &Path,
 ) -> Result<Running<wrp_replication::workshop::WorkshopApplication>> {
-    open_for(path, crate::workshop::PROFILE).await
+    open_for(path).await
 }
 pub async fn open_assets(path: &Path) -> Result<Running<wrp_replication::assets::Assets>> {
-    open_for(path, crate::asset_service::PROFILE).await
+    open_for(path).await
 }
 pub async fn open_account_assets(
     path: &Path,
 ) -> Result<Running<wrp_replication::account_assets::AccountAssets>> {
-    open_for(path, crate::services::account_assets::PROFILE).await
+    open_for(path).await
 }
-async fn open_for<A: Application>(path: &Path, profile: &str) -> Result<Running<A>> {
-    open_config(path, config::read_config(path)?, profile).await
+async fn open_for<A: Registered>(path: &Path) -> Result<Running<A>> {
+    open_config(path, config::read_config(path)?).await
 }
-pub(crate) async fn open_config<A: Application>(
+pub(crate) async fn open_config<A: Registered>(
     path: &Path,
     mut c: HostConfig,
-    profile: &str,
 ) -> Result<Running<A>> {
+    // The Rust application type selects the host, database and replication
+    // formats as a unit. Operator input may confirm that binding, never replace it.
+    let profile = A::REGISTRATION.host_profile;
     if c.host_profile.as_deref().unwrap_or(PROFILE) != profile {
         return Err("world host profile mismatch".into());
     }
@@ -202,7 +208,7 @@ pub(crate) async fn open_config<A: Application>(
         clients,
         raft,
         store,
-        admission: Arc::new(Semaphore::new(8)),
+        admission: Arc::new(Semaphore::new(WORK_LIMIT)),
         genesis,
     });
     Ok(Running {

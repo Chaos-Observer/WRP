@@ -23,6 +23,26 @@ pub struct Page {
 }
 
 impl State {
+    /// Position within this bounded application's *accepted* journal. An
+    /// elected voter supplies the separate fresh read barrier. There is no
+    /// disclosure of another account's events or of the journal bytes.
+    pub fn recorded_entries(&self) -> u64 {
+        self.log.len() as u64
+    }
+
+    /// Canonical prefix commitment for the trusted local reader. This does
+    /// not attest to finality or prove a right to access an account.
+    pub fn prefix_at(&self, count: u64) -> Option<[u8; 32]> {
+        use sha2::{Digest, Sha256};
+        let count = usize::try_from(count).ok()?;
+        if count == 0 {
+            return None;
+        }
+        let entries = self.log.get(..count)?;
+        let bytes = postcard::to_stdvec(&(AccountAssets::PROFILE, entries)).ok()?;
+        Some(Sha256::digest(bytes).into())
+    }
+
     pub fn access(&self, account: AccountId, peer: NodeId, now: u64) -> Option<Access> {
         if now == 0 || now < self.last_accepted_unix {
             return None;

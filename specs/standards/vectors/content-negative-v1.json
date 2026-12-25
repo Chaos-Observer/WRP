@@ -1,0 +1,15 @@
+{
+  "profile": "wrp.content.manifest/1.0.0",
+  "cases": [
+    {
+      "id": "digest-mismatch",
+      "class": "negative",
+      "expect": "WRP-ERR-CONFLICT"
+    },
+    {
+      "id": "oversized-manifest",
+      "class": "negative",
+      "expect": "WRP-ERR-BOUNDS"
+    }
+  ]
+}

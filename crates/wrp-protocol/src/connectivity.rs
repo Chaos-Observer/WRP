@@ -8,6 +8,7 @@
 //! Signatures and route withdrawals are checked independently. The operator
 //! supplies enrollment and policy. Neither proof establishes reachability,
 //! NAT traversal, relay availability or account permissions.
+pub mod path;
 pub mod withdrawal;
 use ring::signature::{Ed25519KeyPair, UnparsedPublicKey, ED25519};
 use serde::{Deserialize, Serialize};

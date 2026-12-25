@@ -1,0 +1,15 @@
+{
+  "profile": "wrp.core.call-observation/1.0.0",
+  "cases": [
+    {
+      "id": "unknown-required-field",
+      "class": "negative",
+      "expect": "WRP-ERR-UNKNOWN_REQUIRED"
+    },
+    {
+      "id": "oversized-payload",
+      "class": "negative",
+      "expect": "WRP-ERR-BOUNDS"
+    }
+  ]
+}

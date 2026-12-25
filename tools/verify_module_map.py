@@ -9,6 +9,7 @@ import argparse
 from collections import Counter
 from graphlib import TopologicalSorter, CycleError
 import json
+import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import tomllib
 
@@ -19,6 +20,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 MAP = "specs/architecture/module-map-v1.json"
+CONTRACTS = "specs/architecture/module-contracts-v2-candidate.json"
 INDEX = "docs/current/architecture/module-index.md"
 PLAN = "specs/architecture/v1.2.json"
 RELEASE = "specs/release/v1-design-plan.json"
@@ -29,7 +31,7 @@ LINK = "experiments/wrp-link/three-host-alpha2.json"
 PAIR = "specs/validation/runs/workshop-pair-20261222.json"
 WORKSHOP = "specs/validation/runs/workshop-journal-physical-20261222.json"
 EARLIER_WORKSHOP = "specs/validation/runs/workshop-physical-20261222.json"
-LAYERS = ("基础", "决定与恢复", "资源与计算", "应用", "接入与演进")
+LAYERS = ('协议与接入', '身份与治理', '状态与复制', '节点运行时', '资源与计算', '应用体验', '开发运维与演进')
 ORIGINAL = {
     "Connection": "Link/WRP-Connection", "Identity": "ID", "Compute": "Calc",
     "Social": "Society", "Interaction": "Interact", "Arbitration": "Arbitrament",
@@ -166,6 +168,69 @@ def pair_checks(report):
     return set(cases)
 
 
+REVIEW_LEVELS = {"scenario": "相关场景测试", "building_block": "相关基础代码", "unmapped": "未定位实现"}
+
+
+def review_pairs(row, contract, cache=None):
+    """Check links, labels and exact operation/role coverage, never test success."""
+    cache = {} if cache is None else cache
+    name = row["id"]
+    expected = [(role, op["name"]) for op in contract["operations"] for role in op["handler_roles"]]
+    actual = []
+    items = row.get("operation_review")
+    require(isinstance(items, list) and items, f"{name} missing operation review")
+    for item in items:
+        require(isinstance(item, dict) and set(item) == {"role", "operations", "level", "source", "test", "scope"},
+                f"{name} malformed operation review")
+        role, ops, level = item["role"], item["operations"], item["level"]
+        require(isinstance(role, str) and isinstance(ops, list) and ops and all(isinstance(op, str) for op in ops)
+                and isinstance(level, str) and level in REVIEW_LEVELS, f"{name} invalid review target")
+        actual.extend((role, op) for op in ops)
+        text, src, test = item["scope"], item["source"], item["test"]
+        require(isinstance(text, str) and text.strip() and not any(c in text for c in "\n\r|"),
+                f"{name} invalid review scope")
+        if level == "unmapped":
+            require(src is None and test is None, f"{name} unsupported evidence for unmapped operation")
+            continue
+        require(isinstance(src, str) and src.endswith((".rs", ".py")) and
+                src.startswith(("crates/", "experiments/", "tools/")), f"{name} invalid implementation")
+        local_file(src)
+        if level == "building_block":
+            require(test is None, f"{name} building block cannot claim a scenario")
+            continue
+        require(isinstance(test, dict) and set(test) == {"path", "name"}, f"{name} invalid scenario")
+        path, target = test["path"], test["name"]
+        require(isinstance(path, str) and path.startswith("crates/") and path.endswith(".rs") and
+                isinstance(target, str) and re.fullmatch(r"[a-zA-Z_]\w*", target), f"{name} invalid test reference")
+        if path not in cache:
+            source = local_file(path).read_text(encoding="utf8")
+            cache[path] = Counter(re.findall(
+                r"(?m)^[ \t]*#\[(?:tokio::)?test(?:\([^\n]*?\))?\]\s*(?:async )?fn (\w+)\(", source))
+        require(cache[path][target] == 1, f"{name} missing or ambiguous scenario {target}")
+    one_each(actual, expected, f"{name} role/operation review")
+
+
+def review_counts(rows):
+    return Counter(item["level"] for row in rows for item in row["operation_review"]
+                   for _ in item["operations"])
+
+
+def render_operation_review(row):
+    counts = review_counts([row])
+    total = sum(counts.values())
+    lines = ["", f"<details><summary>查看 {total} 组角色与操作的实现依据</summary>", "",
+             "| 角色 | 操作 | 关联范围 | 实现入口与测试 | 适用范围和缺口 |", "|---|---|---|---|---|"]
+    for entry in row["operation_review"]:
+        source, test = entry["source"], entry["test"]
+        proof = f"[源码](../../../{source})" if source else "待接入"
+        if test:
+            proof += f""" · [测试](../../../{test['path']} "{test['name']}")"""
+        operations = "、".join(f"`{n}`" for n in entry["operations"])
+        lines.append(f"| `{entry['role']}` | {operations} | {REVIEW_LEVELS[entry['level']]} | "
+                     f"{proof} | {entry['scope']} |")
+    return lines + ["", "</details>"]
+
+
 def validate(data):
     arch, release = load(PLAN), load(RELEASE)
     require(data["schema"] == "wrp-module-map/1" and data["baseline"] == arch["design_version"]
@@ -173,6 +238,15 @@ def validate(data):
     rows = data["components"]
     require(isinstance(rows, list) and all(isinstance(r, dict) for r in rows), "bad module list")
     one_each((r["id"] for r in rows), [*ORIGINAL, *SUPPORT], "module ids")
+    contracts = load(CONTRACTS)
+    one_each((r["id"] for r in contracts["modules"]), (r["id"] for r in rows), "functional contract ids")
+    require(all(r["kind"] in contracts["kinds"] for r in contracts["modules"]), "unknown architecture kind")
+    require(data.get("operation_review_version") == "wrp-operation-review/1-candidate",
+            "unknown operation review version")
+    contracts_by_id = {r["id"]: r for r in contracts["modules"]}
+    cache = {}
+    for row in rows:
+        review_pairs(row, contracts_by_id[row["id"]], cache)
     checks = historical_checks()
     paired = pair_checks(load(PAIR))
     for row in rows:
@@ -259,11 +333,15 @@ def release_impact(rows, plan):
 
 def render(data, graph):
     rows = data["components"]
+    contracts = load(CONTRACTS)
+    kinds = {r["id"]: contracts["kinds"][r["kind"]] for r in contracts["modules"]}
     reports = {"link": LINK, "account-assets": ACCOUNT_ASSETS}
     lines = [
         "# WRP 模块、代码与验收索引", "",
         "从 [模块设计](modules.md) 进入。此页由 `python tools/verify_module_map.py --write` 生成。",
         "调整职责时先修改[模块清单](../../../" + MAP + ")，再重建本页。", "",
+        "目录同时索引功能模块、节点运行子系统、客户端库、运维工具与参考实例。"
+        "它们具有不同架构类型，功能组也不等于部署拓扑。完整功能与组合流程见[功能契约](module-functions.md)。", "",
         "“仅设计”缺独立实现。“分散实现”有相关代码，尚无统一能力。“局部验证”限于已有局部测试。"
         "“部分两机”与“部分三机”限于下方列出的当前检查，不能当作整个模块、所有源码或独立运营者通过验收。"
         "工坊两机试验有三个进程，其中两个在同一台 Linux 主机。", "",
@@ -281,13 +359,32 @@ def render(data, graph):
         lines.append(f"| [{name}](../../../{rel}/Cargo.toml) | {', '.join(sorted(dependencies)) or '无'} |")
     lines += ["", "## 建议的责任分工", "",
               "依赖列表示需要理解的逻辑契约，不规定进程、数据库或网络调用。", "",
-              "| 提议 | 推荐名称 | 证据范围 | 所需契约 | 关联组件及接口 | 牵头事项 |", "|---|---|---|---|---|---|"]
+              "| 提议 | 推荐名称 | 架构类型 | 证据范围 | 所需契约 | 关联组件及接口 | 牵头事项 |", "|---|---|---|---|---|---|---|"]
     for row in rows:
         name = row["id"]
         refs = " ".join(row["components"] + row["interfaces"])
         leads = " ".join(row["architecture"] + row["release"]) or "协作验收"
         lines.append(f"| {row['proposal'] or '补充'} | [WRP-{name}](#wrp-{name.lower()}) | "
-                     f"{STATUS[row['status']]} | {', '.join(row['requires']) or '无'} | {refs} | {leads} |")
+                     f"{kinds[name]} | {STATUS[row['status']]} | {', '.join(row['requires']) or '无'} | {refs} | {leads} |")
+    counts = review_counts(rows)
+    lines += ["", "## 按角色核对操作实现", "",
+              f"共有 {sum(counts.values())} 组角色与操作。同一接口在两个角色下分别核对。"
+              "每项下方的折叠表列出源码、相关测试及其限制。", "",
+              "| 依据 | 组合数 | 可以据此确认什么 |", "|---|---|---|",
+              f"| 相关场景测试 | {counts['scenario']} | 有具名的 Rust 测试可核对具体行为。测试可能只覆盖候选操作的一部分 |",
+              f"| 相关基础代码 | {counts['building_block']} | 找到了可复用的实现，但尚未关联到该角色下的操作场景 |",
+              f"| 未定位实现 | {counts['unmapped']} | 尚无可引用的实现入口。先补充设计或实现，再补测试 |", "",
+              "索引校验只确认引用存在且每组恰好登记一次。测试须另行运行，历史三机证据单列。"
+              "这些数字不能当作完成比例或发布结论。"]
+    remaining = [(row["id"], item) for row in rows for item in row["operation_review"]
+                 if item["level"] != "scenario"]
+    if remaining:
+        lines += ["", "### 尚缺角色场景的操作", "",
+                  "用 `wrp-trial plan --gaps` 可读取同一清单。已有局部场景的限制仍见各模块的下一项验收。", "",
+                  "| 目录项与角色 | 候选操作 | 当前边界 |", "|---|---|---|"]
+        for mid, item in remaining:
+            operations = "、".join(f"`{op}`" for op in item["operations"])
+            lines.append(f"| [{mid}](#wrp-{mid.lower()}) · `{item['role']}` | {operations} | {item['scope']} |")
     lines += release_impact(rows, load(RELEASE))
     for layer in LAYERS:
         lines += ["", "## " + layer]
@@ -299,6 +396,7 @@ def render(data, graph):
                       "**下一项验收**　" + row["gate"]]
             if row["code"]:
                 lines += ["", " · ".join(f"[`{rel}`](../../../{rel})" for rel in row["code"])]
+            lines += render_operation_review(row)
             if row["physical"]:
                 refs = [f"[`{case}`](../../../{reports.get(case.split('/')[0], COMPARISON)})"
                         for case in row["physical"]]
@@ -323,7 +421,7 @@ def main():
     except (KeyError, OSError, TypeError, ValueError) as error:
         print(f"FAIL module map: {error}")
         return 1
-    print(f"PASS structural traceability only: {len(data['components'])} logical modules, "
+    print(f"PASS structural traceability only: {len(data['components'])} catalog entries, "
           f"{len(graph) - 1} workspace members + Link, "
           f"{len(load(PLAN)['requirements'])} architecture and {len(load(RELEASE)['requirements'])} release items")
     return 0

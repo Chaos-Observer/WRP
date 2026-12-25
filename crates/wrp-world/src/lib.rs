@@ -6,7 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use wrp_core::{IdentityId, OperationId};
 
 pub mod alpine;
+pub mod motion;
 pub mod pelagos;
+pub mod publication;
+pub mod seam;
 pub mod workshop;
 
 pub const PROFILE: &str = "helios-local/2";

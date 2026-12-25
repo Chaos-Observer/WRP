@@ -1,0 +1,40 @@
+{
+  "profile": "wrp.identity.account-authorization/1-candidate",
+  "cases": [
+    {
+      "id": "controller-device-enrollment",
+      "class": "positive",
+      "expect": "durable-decision"
+    },
+    {
+      "id": "recovery-threshold-commit",
+      "class": "positive",
+      "expect": "new-control-epoch-and-old-devices-revoked"
+    },
+    {
+      "id": "scoped-moderator-role",
+      "class": "positive",
+      "expect": "community-only-capability"
+    },
+    {
+      "id": "agent-budgeted-delegation",
+      "class": "positive",
+      "expect": "bounded-expiring-domain-delegation"
+    },
+    {
+      "id": "close-request-with-grace-period",
+      "class": "positive",
+      "expect": "close-pending-and-cancellable"
+    },
+    {
+      "id": "account-authority-migration-two-sided",
+      "class": "positive",
+      "expect": "stable-account-id-and-single-active-authority"
+    },
+    {
+      "id": "versioned-role-catalog-activation",
+      "class": "positive",
+      "expect": "new-policy-epoch-and-immutable-existing-role-definitions"
+    }
+  ]
+}

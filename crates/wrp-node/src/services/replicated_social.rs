@@ -7,29 +7,23 @@ use crate::social_service::{
 };
 use crate::{config, runtime::group, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
-use openraft::{raft::ReadPolicy, BasicNode};
+use openraft::raft::ReadPolicy;
 use serde::Deserialize;
 use serde::Serialize;
 use std::{
-    collections::BTreeMap,
     net::SocketAddr,
     path::{Path, PathBuf},
-    sync::Arc,
 };
 use tokio::{sync::OwnedSemaphorePermit, time::timeout};
 use wrp_core::IdentityId;
 use wrp_protocol::{Frame, MessageKind, WorldId};
-use wrp_replication::{
-    application::{
-        SocialApplication, SocialRequest as Proposal, SocialResponse as Decision,
-        MAX_SOCIAL_REPLICA_STATE_BYTES,
-    },
-    quic::ApplicationNetwork,
+use wrp_replication::application::{
+    SocialApplication, SocialRequest as Proposal, SocialResponse as Decision,
+    MAX_SOCIAL_REPLICA_STATE_BYTES,
 };
 use wrp_transport_quic::{receive_request, respond};
 
 pub const PROFILE: &str = "social-raft-host/1";
-type Network = ApplicationNetwork<SocialApplication>;
 pub type ReplicatedHost = group::ReplicatedHost<SocialApplication>;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -60,14 +54,7 @@ pub struct HostConfig {
     pub clients: Vec<config::Enrollment>,
 }
 
-pub struct Running {
-    pub replica_endpoint: quinn::Endpoint,
-    pub client_endpoint: quinn::Endpoint,
-    pub replica_network: Network,
-    pub host: Arc<ReplicatedHost>,
-    pub members: BTreeMap<u64, BasicNode>,
-    pub member: u64,
-}
+pub type Running = group::Running<SocialApplication>;
 
 /// Validate all enrollment and TLS configuration before opening durable state.
 pub async fn open(path: &Path) -> Result<Running> {
@@ -88,15 +75,7 @@ pub async fn open(path: &Path) -> Result<Running> {
         workshop_genesis: None,
         account_assets_genesis: None,
     };
-    let group = group::open_config::<SocialApplication>(path, common, PROFILE).await?;
-    Ok(Running {
-        replica_endpoint: group.replica_endpoint,
-        client_endpoint: group.client_endpoint,
-        replica_network: group.replica_network,
-        host: group.host,
-        members: group.members,
-        member: group.member,
-    })
+    group::open_config::<SocialApplication>(path, common).await
 }
 
 impl ReplicatedHost {
@@ -259,6 +238,8 @@ impl ReplicatedHost {
 mod envelope_tests {
     use super::*;
     use openraft::{async_runtime::WatchReceiver, Config};
+    use std::{collections::BTreeMap, sync::Arc};
+    type Network = wrp_replication::quic::ApplicationNetwork<SocialApplication>;
     use tokio::sync::Semaphore;
     use wrp_protocol::NodeId;
     use wrp_replication::{quic::Peer, store::ApplicationStore};

@@ -1,8 +1,10 @@
 //! Enrolled service front ends. State transitions live in the domain crates.
 pub mod account_assets;
 pub mod account_region;
+pub mod activity;
 pub mod alpine;
 pub mod asset_service;
+pub mod creation;
 pub mod replicated_social;
 pub mod replicated_world;
 pub mod social_service;

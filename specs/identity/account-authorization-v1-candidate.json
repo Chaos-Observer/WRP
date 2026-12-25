@@ -1,0 +1,442 @@
+{
+  "schema": "wrp-identity-account-authorization/1-candidate",
+  "status": "candidate",
+  "scope": "Cross-world account identity, account control, domain-scoped authorization, lifecycle and CRUD semantics. This candidate is not a claim that all operations are implemented.",
+  "identity_model": {
+    "account_id": {
+      "type": "32-byte opaque stable identifier",
+      "creation": "random 256-bit value or collision-resistant derivation with proof of possession",
+      "rotation": "account ID is stable across controller and device key rotation",
+      "global_registry_required": false
+    },
+    "device_id": {
+      "type": "32-byte account-scoped device identifier",
+      "key_binding": "enrolled public key, capability set, expiry and control epoch"
+    },
+    "agent_id": {
+      "type": "stable actor identity with explicit human account sponsor",
+      "key_binding": "agent key and sponsor delegation"
+    },
+    "domain_id": {
+      "type": "independent authority and state boundary"
+    },
+    "identity_document": {
+      "fields": [
+        "account_id",
+        "control_epoch",
+        "controller_set_digest",
+        "recovery_policy_digest",
+        "profile_reference",
+        "service_endpoints",
+        "issued_at_position",
+        "signature_set"
+      ],
+      "private_data": "excluded"
+    },
+    "directory": {
+      "authority": "optional replicated discovery and caching service",
+      "must_not_be": "a global account creator, owner, revoker or single point of availability"
+    }
+  },
+  "account_lifecycle": {
+    "states": [
+      "provisioning",
+      "active",
+      "restricted",
+      "close_pending",
+      "closed_tombstone"
+    ],
+    "transitions": [
+      {
+        "from": "provisioning",
+        "to": "active",
+        "condition": "initial controller proof, recovery policy and first durable checkpoint"
+      },
+      {
+        "from": "active",
+        "to": "restricted",
+        "condition": "controller decision or domain-specific abuse policy with appeal reference"
+      },
+      {
+        "from": "restricted",
+        "to": "active",
+        "condition": "authorized appeal or recovery decision"
+      },
+      {
+        "from": "active",
+        "to": "close_pending",
+        "condition": "controller-signed closure intent, explicit grace period, export policy and a best-effort list of known domain references; the list is not asserted to be globally complete"
+      },
+      {
+        "from": "close_pending",
+        "to": "active",
+        "condition": "controller cancels before final checkpoint"
+      },
+      {
+        "from": "close_pending",
+        "to": "closed_tombstone",
+        "condition": "grace period elapsed, account-domain export and retention duties accounted for, controller keys revoked, and a final checkpoint committed; remote-domain obligations are listed as unresolved or acknowledged and are never represented as globally settled by the identity domain"
+      }
+    ],
+    "tombstone": {
+      "keeps": [
+        "account_id",
+        "final_control_epoch",
+        "final_checkpoint",
+        "revocation_digest",
+        "retention_policy_reference"
+      ],
+      "erases_or_expires": "private profile payload and recoverable content only according to domain policy",
+      "never_claim": "cryptographic erasure of copies already held by other users"
+    },
+    "account_creation": "No global registration authority is required. A client creates a self-controlled account record and proposes it to a user-selected account-control domain. That domain decides uniqueness only in its own state namespace. A portable account reference carries the stable AccountId and the authority domain whose control proof is being verified. Independent domains can observe the same AccountId but must reject conflicting control histories rather than silently merge them.",
+    "account_migration": "Account authority migration preserves AccountId and is an idempotent workflow with a shared migration reference: the source domain locks a pending transition, the destination domain verifies the source checkpoint and recovery-capable proof and records acceptance, the source commits a final relinquishment checkpoint, and the destination activates only against that final proof. Before source finalization the migration can be cancelled under source rules. After finalization the destination activation is retryable from the saved proof. At no point may both domains be active control authorities.",
+    "closure_boundary": "Account closure finalizes the account-control domain and its own profile references. The identity authority has no complete global inventory of worlds, assets, communities, jobs or copies. The account owner may supply known domain references, but they are not proof of completeness. Each external domain independently applies its own settlement, retention, appeal and tombstone handling. Unreachable external obligations stay visibly unresolved and are not silently declared complete.",
+    "uniqueness_scope": "Cryptographic collisions are negligible, while protocol-level uniqueness and controller authority are scoped to the selected identity domain. The protocol makes no global uniqueness claim without an independently specified global registry. A conflicting signed authority history is an explicit conflict, never an automatic account merge."
+  },
+  "crud_contract": [
+    {
+      "operation": "CreateAccount",
+      "intent": "create or register account-control state and first recovery policy",
+      "authority": "proof of possession plus account-domain admission policy",
+      "current_status": "implemented_scoped",
+      "existing_coverage": [
+        "crates/wrp-core/src/account_directory.rs",
+        "crates/wrp-core/src/account.rs",
+        "crates/wrp-replication/src/account_region.rs",
+        "crates/wrp-node/src/services/account_region.rs"
+      ],
+      "gap": "deterministic directory lifecycle is implemented in core, but no open self-service registration wire API is exposed"
+    },
+    {
+      "operation": "ReadAccount",
+      "intent": "read public identity document or private profile",
+      "authority": "public fields require valid signed descriptor; private fields require subject/device policy and freshness",
+      "current_status": "implemented_scoped",
+      "existing_coverage": [
+        "crates/wrp-core/src/account_directory.rs",
+        "crates/wrp-node/src/services/account_region.rs",
+        "crates/wrp-node/src/clients/account_client.rs"
+      ],
+      "gap": "stable bounded directory lookup exists in core, but no general signed identity/profile query API is exposed"
+    },
+    {
+      "operation": "UpdateAccount",
+      "intent": "change profile reference, contact preferences or discoverability",
+      "authority": "active controller, expected control/profile revision, signed operation and durable decision",
+      "current_status": "implemented_scoped",
+      "existing_coverage": [
+        "crates/wrp-core/src/account_directory.rs",
+        "crates/wrp-core/src/account.rs"
+      ],
+      "gap": "display-name update is deterministic and controller-bound in core, but profile/reference policy is not yet a general wire API"
+    },
+    {
+      "operation": "DeleteAccount",
+      "intent": "request delayed closure, export selected data, revoke account-control keys and commit an identity-domain tombstone",
+      "authority": "current controller for request and cancellation; configured recovery threshold or explicit high-risk policy for final control closure",
+      "current_status": "implemented_scoped",
+      "existing_coverage": [
+        "crates/wrp-core/src/account_directory.rs",
+        "crates/wrp-core/src/account.rs"
+      ],
+      "gap": "controller-bound close tombstone exists in core, but delayed close-pending, cancellation, export accounting and final recovery-threshold closure are not yet a general wire API"
+    },
+    {
+      "operation": "AddDevice",
+      "intent": "enroll public key with bounded capabilities and expiry",
+      "authority": "current controller and expected control epoch",
+      "current_status": "implemented_scoped",
+      "existing_coverage": [
+        "crates/wrp-core/src/account.rs",
+        "crates/wrp-replication/src/account_region.rs"
+      ]
+    },
+    {
+      "operation": "RevokeDevice",
+      "intent": "invalidate a device enrollment at a durable control position",
+      "authority": "current controller or account recovery transition",
+      "current_status": "implemented_scoped",
+      "existing_coverage": [
+        "crates/wrp-core/src/account.rs",
+        "crates/wrp-replication/src/account_region.rs"
+      ]
+    },
+    {
+      "operation": "RecoverAccount",
+      "intent": "replace controller and recovery sets while fencing prior devices",
+      "authority": "threshold of current recovery members, expected control epoch",
+      "current_status": "implemented_scoped",
+      "existing_coverage": [
+        "crates/wrp-core/src/account.rs",
+        "crates/wrp-replication/src/account_region.rs"
+      ]
+    },
+    {
+      "operation": "UpdateRecoveryPolicy",
+      "intent": "replace recovery members or threshold without allowing an ordinary profile update to weaken account security",
+      "authority": "current control epoch plus configured independent threshold approvals",
+      "current_status": "not_implemented_as_general_lifecycle_operation",
+      "existing_coverage": [
+        "crates/wrp-core/src/account.rs",
+        "crates/wrp-replication/src/account_region.rs"
+      ],
+      "gap": "recovery policy proposal and threshold activation are not yet an interoperable account API"
+    },
+    {
+      "operation": "MigrateControlAuthority",
+      "intent": "move account control authority between user-selected identity domains while preserving AccountId",
+      "authority": "source-domain control proof, destination acceptance and a source relinquishment checkpoint",
+      "current_status": "not_implemented",
+      "existing_coverage": [
+        "crates/wrp-core/src/account.rs",
+        "crates/wrp-replication/src/account_region.rs"
+      ],
+      "gap": "no bilateral pending/accept/relinquish/activate workflow or restart recovery contract"
+    }
+  ],
+  "authorization_model": {
+    "layers": [
+      "authenticated_actor",
+      "account_controller_policy",
+      "domain_membership_role",
+      "resource_capability",
+      "context_and_purpose_policy",
+      "runtime_enforcement"
+    ],
+    "evaluation_order": [
+      "verify transport-bound key and signed operation",
+      "bind account and device to the exact control epoch and enrollment",
+      "resolve target domain and resource",
+      "load domain role and capability at a verified state position",
+      "apply context restrictions including purpose, time, data class and budget",
+      "deny if any required authority or proof is missing",
+      "persist authorization-relevant decision and revocation position"
+    ],
+    "principal_kinds": [
+      "human_account",
+      "device",
+      "agent",
+      "service",
+      "domain_operator",
+      "governance_council"
+    ],
+    "role_catalog": [
+      {
+        "id": "account_controller",
+        "scope": "one account control domain",
+        "can": [
+          "manage controllers through recovery procedure",
+          "enroll and revoke devices",
+          "set recovery policy",
+          "approve account closure"
+        ],
+        "cannot": [
+          "override a domain decision",
+          "grant itself external domain roles"
+        ]
+      },
+      {
+        "id": "domain_owner",
+        "scope": "one domain instance",
+        "can": [
+          "configure domain policy",
+          "grant bounded domain roles",
+          "initiate membership change"
+        ],
+        "cannot": [
+          "read private account data without a separate capability",
+          "change another domain"
+        ]
+      },
+      {
+        "id": "administrator",
+        "scope": "one domain or resource set",
+        "can": [
+          "manage specified members and settings"
+        ],
+        "cannot": [
+          "change root governance or unrelated domains"
+        ]
+      },
+      {
+        "id": "moderator",
+        "scope": "one community or content collection",
+        "can": [
+          "apply documented moderation actions and appeals"
+        ],
+        "cannot": [
+          "control account keys, assets or private messages"
+        ]
+      },
+      {
+        "id": "member",
+        "scope": "one domain",
+        "can": [
+          "use operations explicitly granted by role policy"
+        ],
+        "cannot": [
+          "imply membership or rights in another domain"
+        ]
+      },
+      {
+        "id": "guest",
+        "scope": "one resource and bounded session",
+        "can": [
+          "read explicitly public or invited resources"
+        ],
+        "cannot": [
+          "write or retain privileged access"
+        ]
+      },
+      {
+        "id": "worker",
+        "scope": "one job lease or execution task",
+        "can": [
+          "read assigned inputs and submit a bounded result"
+        ],
+        "cannot": [
+          "read unrelated tasks, account control material or mint assets"
+        ]
+      },
+      {
+        "id": "auditor",
+        "scope": "one evidence namespace",
+        "can": [
+          "read explicitly granted audit evidence"
+        ],
+        "cannot": [
+          "mutate business state or inspect undeclared private payloads"
+        ]
+      }
+    ],
+    "role_inheritance": "none by default; delegation must name each permission, scope and expiry",
+    "deny_rule": "deny by default; explicit deny and revocation take precedence over cached grants",
+    "cross_domain": "role names and grants never imply authority in another DomainId; cross-domain actions require separate proofs and domain decisions Control authority migration is a bilateral protocol with separate source and destination decisions, a shared idempotency reference and a single active-authority handoff.",
+    "device_capabilities": "bounded operation names only; not a general role and not transferable",
+    "agent_delegation": [
+      "sponsor_account",
+      "agent_id",
+      "domain_id",
+      "resource_scope",
+      "allowed_operations",
+      "data_classification",
+      "budget",
+      "issued_position",
+      "expires_at",
+      "revocation_epoch",
+      "effect_policy"
+    ],
+    "high_risk_changes": [
+      "controller replacement",
+      "recovery policy weakening",
+      "root governance transfer",
+      "asset minting policy",
+      "moderation-wide suspension",
+      "security suite downgrade"
+    ],
+    "high_risk_rule": "require configured threshold approval, independent signer roles, expected epoch, delay or appeal where applicable, and durable evidence",
+    "operator_boundary": "Node operators can maintain their node and refuse service under published policy. They do not receive account controller rights or plaintext by hosting a replica.",
+    "portal_boundary": "A portal is an untrusted replaceable client. It cannot grant a role, issue an account, reset recovery or turn local cache into authority.",
+    "role_catalog_lifecycle": {
+      "scope": "one DomainId and one policy epoch",
+      "initial_catalog": "each domain publishes a versioned, bounded role catalog whose definitions bind immutable role IDs, capabilities, data-class ceiling and delegation rules",
+      "change_flow": [
+        "listRoleCatalog returns a filtered, bounded view at a specified policy epoch",
+        "proposeRoleCatalog submits additions and explicit retirements against an expected epoch",
+        "the domain governance policy gathers required approvals and decides the proposal",
+        "activateRoleCatalog commits the new catalog at a specified history position and increments the policy epoch"
+      ],
+      "immutability": "a published role ID cannot be edited in place; changing capabilities or semantics requires a new role ID and an explicit migration",
+      "retirement": "a retired role cannot receive new grants; existing grants continue under their original immutable definition until explicit revocation or expiry",
+      "deletion": "a role definition with historical grants is retained as a tombstoned definition for replay and audit, and is never silently erased",
+      "authorization_revision": "each grant/revoke changes the grant revision; catalog activation changes the policy epoch; receipts and cursors bind both",
+      "high_risk": "changing a domain-wide role catalog uses the configured domain governance threshold, independent signer rules, activation position, delay or appeal when specified"
+    },
+    "role_hierarchy": "The candidate profile has no implicit parent roles. Composite authority is an explicit capability set on a role, evaluated within the exact domain, resource, purpose, data-class, validity and budget bounds.",
+    "role_catalog_scope": "The listed role names are examples. Every role catalog is controlled by one DomainId and no role name or definition grants authority in another domain."
+  },
+  "required_invariants": [
+    "Every successful mutation has a stable OperationRef and expected state or control epoch.",
+    "Unknown write results are recoverable by the original operation and never become an invented success.",
+    "Device revocation is enforced at the decision boundary, not only at login or connection establishment.",
+    "No role or grant crosses domain boundaries implicitly.",
+    "Privileged-role changes are auditable and protected against self-escalation.",
+    "Read and list operations apply authorization before pagination and recheck before presentation.",
+    "Account closure revokes keys and publishes a tombstone without claiming global deletion of replicas or user-held copies.",
+    "Private profile payloads and recovery secrets do not enter public immutable history.",
+    "Capability strings are versioned, bounded and registered by profile; a typo cannot silently grant broader authority.",
+    "Recovery cannot restore a device, session or agent delegation revoked in an earlier control epoch.",
+    "Role catalog changes are domain-scoped and cannot silently enlarge a published role identifier.",
+    "A retired role cannot receive new grants, and historical grants remain interpretable under their original role definition.",
+    "Account closure records unresolved remote-domain obligations and never claims global deletion or settlement.",
+    "Control authority migration is idempotent and has at most one active identity authority at every committed stage."
+  ],
+  "account_workflows": [
+    {
+      "id": "new-account",
+      "steps": [
+        "generate stable account ID and controller key",
+        "choose recovery threshold and independent recovery members",
+        "submit signed create intent to selected account-control domain",
+        "obtain durable registration decision and checkpoint",
+        "publish signed identity document to multiple optional directories"
+      ]
+    },
+    {
+      "id": "role-grant",
+      "steps": [
+        "owner or authorized admin proposes scoped grant",
+        "validate target principal, role, resource, duration and policy epoch",
+        "collect threshold approvals when high risk",
+        "domain decides and records grant position",
+        "recipient acknowledges and begins use at that position"
+      ]
+    },
+    {
+      "id": "device-revocation",
+      "steps": [
+        "controller submits idempotent revoke intent",
+        "domain decides at next control epoch or revision",
+        "replicas invalidate active sessions and cached permits",
+        "clients refresh trusted history floor",
+        "recovery and reads reject requests beyond stale authorization"
+      ]
+    },
+    {
+      "id": "account-closure",
+      "steps": [
+        "controller submits an idempotent closure request with export preferences and a best-effort list of known domains",
+        "identity domain records the grace interval and the obligations it can verify in its own state",
+        "the account owner may cancel before the final identity-domain checkpoint",
+        "each known external domain independently acknowledges or retains its unresolved obligation under its own policy",
+        "identity domain commits its own control-key revocation and tombstone without claiming global deletion or settlement"
+      ]
+    },
+    {
+      "id": "account-authority-migration",
+      "steps": [
+        "source identity domain commits a pending migration lock",
+        "destination identity domain verifies the source checkpoint and records a pending acceptance",
+        "source identity domain commits a final relinquishment checkpoint",
+        "destination activates using the saved final proof and shared migration reference",
+        "retries query the original migration reference and never create a second active authority"
+      ]
+    },
+    {
+      "id": "role-catalog-evolution",
+      "steps": [
+        "read a filtered role catalog at policy epoch",
+        "propose new immutable roles or retire old IDs against that epoch",
+        "collect domain-governance approvals and decide the proposal",
+        "activate at one domain history position and advance policy epoch",
+        "preserve historical definitions while existing grants expire or are revoked"
+      ]
+    }
+  ],
+  "conformance": {
+    "positive_vectors": "specs/identity/account-authorization-v1-vectors.json",
+    "negative_vectors": "specs/identity/account-authorization-v1-negative-vectors.json",
+    "required_cross_implementation": "account create, read, update, close, device revocation, role grant/revoke, stale epoch, wrong domain, expired delegation, unknown capability and recovery replay, role catalog immutability and retirement, unresolved external closure obligations, bilateral control migration recovery"
+  }
+}

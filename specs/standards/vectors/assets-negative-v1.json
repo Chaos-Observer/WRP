@@ -1,0 +1,15 @@
+{
+  "profile": "wrp.assets.recovery/1.0.0",
+  "cases": [
+    {
+      "id": "checkpoint-mismatch",
+      "class": "negative",
+      "expect": "WRP-ERR-HISTORY-GAP"
+    },
+    {
+      "id": "duplicate-asset-instance",
+      "class": "negative",
+      "expect": "WRP-ERR-CONFLICT"
+    }
+  ]
+}
