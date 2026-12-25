@@ -158,6 +158,7 @@ pub enum ErrorCode {
 impl From<DirectoryError> for ErrorCode {
     fn from(value: DirectoryError) -> Self {
         match value {
+            DirectoryError::InvalidOperation => Self::InvalidRequest,
             DirectoryError::InvalidAccount => Self::InvalidAccount,
             DirectoryError::InvalidController => Self::InvalidController,
             DirectoryError::InvalidDisplayName => Self::InvalidDisplayName,
@@ -202,13 +203,27 @@ pub fn encode(response: &Response) -> Result<Vec<u8>, ErrorCode> {
     Ok(bytes)
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Default, Eq, PartialEq)]
 pub struct Service {
     directory: AccountDirectory,
     document_domain: Option<DomainId>,
     document_key_pkcs8: Option<Zeroizing<Vec<u8>>>,
     durable_checkpoint: Option<DurableCheckpoint>,
     require_durable_checkpoint: bool,
+}
+
+impl std::fmt::Debug for Service {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("Service")
+            .field("revision", &self.revision())
+            .field("document_domain", &self.document_domain)
+            .field("has_signer", &self.document_key_pkcs8.is_some())
+            .field(
+                "require_durable_checkpoint",
+                &self.require_durable_checkpoint,
+            )
+            .finish_non_exhaustive()
+    }
 }
 
 impl Service {
@@ -386,6 +401,23 @@ impl Service {
             return Err(ErrorCode::InvalidRequest);
         }
         let envelope = decode(&frame.payload)?;
+        SessionBinding::new(
+            binding.actor,
+            binding.account,
+            binding.control_epoch,
+            binding.enrollment,
+        )?;
+        if frame.header.request.0 == [0; 16]
+            || self
+                .directory
+                .get(binding.account)
+                .map_or(binding.control_epoch != 0, |record| {
+                    record.control_epoch != binding.control_epoch
+                        || record.controller != binding.actor
+                })
+        {
+            return Err(ErrorCode::SessionBinding);
+        }
         match &envelope.request {
             Request::Get { account } | Request::GetSigned { account }
                 if *account != binding.account =>
@@ -401,7 +433,7 @@ impl Service {
                         *account
                     }
                 };
-                if account != binding.account {
+                if account != binding.account || intent.operation != frame.header.request {
                     return Err(ErrorCode::SessionBinding);
                 }
                 let epoch = match &intent.command {
@@ -419,7 +451,8 @@ impl Service {
                     return Err(ErrorCode::SessionBinding);
                 }
             }
-            Request::Probe | Request::Page { .. } => {}
+            Request::Page { .. } => return Err(ErrorCode::SessionBinding),
+            Request::Probe => {}
         }
         Ok(self.handle(binding.actor, envelope.request))
     }
@@ -795,10 +828,57 @@ mod tests {
             },
         })
         .unwrap();
+        let mut write = frame(valid);
+        assert_eq!(
+            service.handle_bound_session(binding(6, 0), &write),
+            Err(ErrorCode::SessionBinding)
+        );
+        write.header.request = operation(14);
         assert!(matches!(
-            service.handle_bound_session(binding(6, 0), &frame(valid)),
+            service.handle_bound_session(binding(6, 0), &write),
             Ok(Response::Decision(_))
         ));
+        let read = |request| {
+            frame(
+                serde_json::to_vec(&Envelope {
+                    profile: PROFILE.to_owned(),
+                    request,
+                })
+                .unwrap(),
+            )
+        };
+        assert_eq!(
+            service.handle_bound_session(
+                binding(6, 0),
+                &read(Request::Page {
+                    after: None,
+                    limit: 2
+                })
+            ),
+            Err(ErrorCode::SessionBinding)
+        );
+        assert_eq!(
+            service.handle_bound_session(
+                binding(6, 1),
+                &read(Request::Get {
+                    account: account(6)
+                })
+            ),
+            Err(ErrorCode::SessionBinding)
+        );
+        assert_eq!(
+            service.handle_bound_session(
+                SessionBinding {
+                    actor: id(1),
+                    ..binding(6, 0)
+                },
+                &read(Request::Get {
+                    account: account(6)
+                })
+            ),
+            Err(ErrorCode::SessionBinding)
+        );
+        assert_eq!(service.revision(), 1);
         let wrong_account = serde_json::to_vec(&Envelope {
             profile: PROFILE.to_owned(),
             request: Request::Get {
@@ -824,8 +904,10 @@ mod tests {
             },
         })
         .unwrap();
+        let mut stale = frame(stale_write);
+        stale.header.request = operation(15);
         assert_eq!(
-            service.handle_bound_session(binding(6, 0), &frame(stale_write)),
+            service.handle_bound_session(binding(6, 0), &stale),
             Err(ErrorCode::SessionBinding)
         );
     }

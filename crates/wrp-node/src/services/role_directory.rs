@@ -356,12 +356,24 @@ impl Service {
         if frame.header.kind != MessageKind::Intent || frame.payload.len() > MAX_INPUT {
             return Err(ErrorCode::InvalidRequest);
         }
-        if self.directory.catalog().policy.domain != binding.domain {
+        SessionBinding::new(
+            binding.actor,
+            binding.domain,
+            binding.policy_epoch,
+            binding.enrollment,
+        )?;
+        if self.directory.catalog().policy.domain != binding.domain
+            || self.directory.catalog().policy.epoch != binding.policy_epoch
+            || frame.header.world.0 != binding.domain.0
+            || frame.header.request.0 == [0; 16]
+        {
             return Err(ErrorCode::SessionBinding);
         }
         let envelope = decode(&frame.payload)?;
         if let Request::Apply { intent } = &envelope.request {
-            if intent.expected_epoch != binding.policy_epoch {
+            if intent.expected_epoch != binding.policy_epoch
+                || intent.operation != frame.header.request
+            {
                 return Err(ErrorCode::SessionBinding);
             }
         }
@@ -436,7 +448,7 @@ mod tests {
                 kind: MessageKind::Intent,
                 request: wrp_core::OperationId([9; 16]),
                 sender: NodeId([7; 32]),
-                world: WorldId([8; 32]),
+                world: WorldId([7; 32]),
                 hop: 0,
                 ttl_seconds: 30,
             },
@@ -518,11 +530,31 @@ mod tests {
             service.handle_bound_session(binding(9, 1), &frame(probe)),
             Ok(Response::Ready { epoch: 1, .. })
         ));
+        let restricted = frame(
+            serde_json::to_vec(&Envelope {
+                profile: PROFILE.to_owned(),
+                request: Request::Audit {
+                    after: None,
+                    limit: 1,
+                },
+            })
+            .unwrap(),
+        );
+        assert_eq!(
+            service.handle_bound_session(binding(1, 2), &restricted),
+            Err(ErrorCode::SessionBinding)
+        );
+        let mut wrong_world = restricted;
+        wrong_world.header.world = WorldId([8; 32]);
+        assert_eq!(
+            service.handle_bound_session(binding(1, 1), &wrong_world),
+            Err(ErrorCode::SessionBinding)
+        );
         let stale = serde_json::to_vec(&Envelope {
             profile: PROFILE.to_owned(),
             request: Request::Apply {
                 intent: Box::new(RoleDirectoryIntent {
-                    operation: operation(8),
+                    operation: operation(9),
                     expected_epoch: 2,
                     effective_at_unix: 1,
                     command: wrp_core::role_directory::RoleDirectoryCommand::Approve {

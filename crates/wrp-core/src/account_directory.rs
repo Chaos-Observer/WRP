@@ -77,6 +77,7 @@ pub struct DirectoryDecision {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DirectoryError {
+    InvalidOperation,
     InvalidAccount,
     InvalidController,
     InvalidDisplayName,
@@ -159,6 +160,9 @@ impl AccountDirectory {
         actor: IdentityId,
         intent: DirectoryIntent,
     ) -> Result<DirectoryDecision, DirectoryError> {
+        if intent.operation.0 == [0; 16] {
+            return Err(DirectoryError::InvalidOperation);
+        }
         if let Some(previous) = self.operations.get(&intent.operation) {
             if previous.actor == actor && previous.intent == intent {
                 let mut decision = previous.decision.clone();
@@ -387,6 +391,16 @@ mod tests {
         assert_eq!(record.status, AccountStatus::Closed);
         assert_eq!(record.control_epoch, 1);
         assert_eq!(directory.page(None, 10).len(), 1);
+    }
+
+    #[test]
+    fn zero_operation_never_creates_a_record_or_history() {
+        let mut directory = AccountDirectory::default();
+        assert_eq!(
+            directory.apply(id(7), create(0, 0, 7)),
+            Err(DirectoryError::InvalidOperation)
+        );
+        assert_eq!(directory, AccountDirectory::default());
     }
 
     #[test]

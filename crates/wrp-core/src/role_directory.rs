@@ -35,7 +35,7 @@ impl CatalogRole {
             || self.definition.capabilities.is_empty()
             || self.introduced_epoch == 0
             || self.introduced_epoch > current_epoch
-            || (self.retired && self.retired_epoch.is_none())
+            || (self.retired != self.retired_epoch.is_some())
             || self
                 .retired_epoch
                 .is_some_and(|epoch| epoch <= self.introduced_epoch || epoch > current_epoch)
@@ -98,7 +98,9 @@ impl RoleCatalog {
             || usize::from(self.approval_threshold) > self.governors.len()
             || self.roles.len() != self.policy.roles.len()
             || self.roles.iter().any(|(role, entry)| {
-                role != &entry.definition.role || entry.validate(self.policy.epoch).is_err()
+                role != &entry.definition.role
+                    || self.policy.roles.get(role) != Some(&entry.definition)
+                    || entry.validate(self.policy.epoch).is_err()
             })
         {
             return Err(RoleDirectoryError::InvalidCatalog);
@@ -280,7 +282,14 @@ impl RoleDirectory {
         &self.authorization
     }
     pub fn is_governor(&self, principal: Principal) -> bool {
-        self.catalog.governors.contains(&principal.id)
+        // The v1 governor set contains account IDs. Its single explicitly
+        // typed exception is the policy owner. An identical ID presented by
+        // a different kind of principal must not inherit governance rights.
+        if principal.id == self.catalog.policy.owner.id {
+            return principal == self.catalog.policy.owner;
+        }
+        principal == Principal::account(principal.id)
+            && self.catalog.governors.contains(&principal.id)
     }
     pub fn proposal(&self, id: OperationId) -> Option<&RoleCatalogProposal> {
         self.proposals.get(&id).map(|proposal| &proposal.proposal)
@@ -349,6 +358,21 @@ impl RoleDirectory {
             return Err(RoleDirectoryError::Capacity);
         }
 
+        if intent.effective_at_unix == 0
+            || self.audit.last().is_some_and(|last| {
+                self.operations.get(&last.operation).is_none_or(|previous| {
+                    intent.effective_at_unix < previous.intent.effective_at_unix
+                })
+            })
+        {
+            return Err(RoleDirectoryError::Authorization(
+                AuthorizationError::ClockRegression,
+            ));
+        }
+        let next_sequence = self
+            .sequence
+            .checked_add(1)
+            .ok_or(RoleDirectoryError::RevisionExhausted)?;
         let (outcome, authorization) = match &intent.command {
             RoleDirectoryCommand::Propose { proposal } => {
                 self.apply_propose(actor, proposal)?;
@@ -362,21 +386,29 @@ impl RoleDirectory {
                 self.apply_activate(actor, *proposal)?;
                 (RoleDirectoryOutcome::Activated, None)
             }
-            RoleDirectoryCommand::Grant { authorization } => {
-                self.ensure_grant_role(&authorization.command)?;
+            RoleDirectoryCommand::Grant { authorization }
+            | RoleDirectoryCommand::Revoke { authorization } => {
+                if authorization.operation != intent.operation
+                    || authorization.effective_at_unix != intent.effective_at_unix
+                {
+                    return Err(RoleDirectoryError::InvalidOperation);
+                }
+                let outcome = match (&intent.command, &authorization.command) {
+                    (RoleDirectoryCommand::Grant { .. }, AuthorizationCommand::Grant(request)) => {
+                        self.ensure_grant_role(&request.role)?;
+                        RoleDirectoryOutcome::Granted
+                    }
+                    (RoleDirectoryCommand::Revoke { .. }, AuthorizationCommand::Revoke { .. }) => {
+                        RoleDirectoryOutcome::Revoked
+                    }
+                    _ => return Err(RoleDirectoryError::InvalidOperation),
+                };
                 let decision = self.authorization.apply(actor, authorization.clone())?;
-                (RoleDirectoryOutcome::Granted, Some(decision))
-            }
-            RoleDirectoryCommand::Revoke { authorization } => {
-                let decision = self.authorization.apply(actor, authorization.clone())?;
-                (RoleDirectoryOutcome::Revoked, Some(decision))
+                (outcome, Some(decision))
             }
         };
 
-        self.sequence = self
-            .sequence
-            .checked_add(1)
-            .ok_or(RoleDirectoryError::RevisionExhausted)?;
+        self.sequence = next_sequence;
         let decision = RoleDirectoryDecision {
             operation: intent.operation,
             catalog_epoch: self.catalog.policy.epoch,
@@ -409,7 +441,7 @@ impl RoleDirectory {
         actor: Principal,
         proposal: &RoleCatalogProposal,
     ) -> Result<(), RoleDirectoryError> {
-        if !self.catalog.governors.contains(&actor.id)
+        if !self.is_governor(actor)
             || proposal.proposal == OperationId([0; MAX_OPERATION_ID_BYTES])
             || proposal.base_epoch != self.catalog.policy.epoch
             || proposal.additions.is_empty() && proposal.retire_roles.is_empty()
@@ -440,10 +472,7 @@ impl RoleDirectory {
                 return Err(RoleDirectoryError::RoleRetired);
             }
         }
-        let mut approvals = BTreeSet::new();
-        if self.catalog.governors.contains(&actor.id) {
-            approvals.insert(actor.id);
-        }
+        let approvals = BTreeSet::from([actor.id]);
         self.proposals.insert(
             proposal.proposal,
             StoredProposal {
@@ -456,8 +485,12 @@ impl RoleDirectory {
         Ok(())
     }
 
-    fn apply_approve(&mut self, actor: Principal, proposal: OperationId) -> Result<(), RoleDirectoryError> {
-        if !self.catalog.governors.contains(&actor.id) {
+    fn apply_approve(
+        &mut self,
+        actor: Principal,
+        proposal: OperationId,
+    ) -> Result<(), RoleDirectoryError> {
+        if !self.is_governor(actor) {
             return Err(RoleDirectoryError::NotGovernor);
         }
         let stored = self
@@ -467,12 +500,22 @@ impl RoleDirectory {
         if stored.activated_epoch.is_some() {
             return Err(RoleDirectoryError::ProposalAlreadyActivated);
         }
+        if stored.proposal.base_epoch != self.catalog.policy.epoch {
+            return Err(RoleDirectoryError::StaleEpoch {
+                expected: stored.proposal.base_epoch,
+                actual: self.catalog.policy.epoch,
+            });
+        }
         stored.approvals.insert(actor.id);
         Ok(())
     }
 
-    fn apply_activate(&mut self, actor: Principal, proposal: OperationId) -> Result<(), RoleDirectoryError> {
-        if !self.catalog.governors.contains(&actor.id) {
+    fn apply_activate(
+        &mut self,
+        actor: Principal,
+        proposal: OperationId,
+    ) -> Result<(), RoleDirectoryError> {
+        if !self.is_governor(actor) {
             return Err(RoleDirectoryError::NotGovernor);
         }
         let stored = self
@@ -535,13 +578,14 @@ impl RoleDirectory {
             entry.retired = true;
             entry.retired_epoch = Some(new_epoch);
         }
-        self.catalog = RoleCatalog {
+        let next_catalog = RoleCatalog {
             policy: next_policy,
             governors: self.catalog.governors.clone(),
             approval_threshold: self.catalog.approval_threshold,
             roles: next_roles,
         };
-        self.catalog.validate()?;
+        next_catalog.validate()?;
+        self.catalog = next_catalog;
         self.authorization = next_authorization;
         self.proposals
             .get_mut(&proposal)
@@ -550,14 +594,11 @@ impl RoleDirectory {
         Ok(())
     }
 
-    fn ensure_grant_role(&self, command: &AuthorizationCommand) -> Result<(), RoleDirectoryError> {
-        let AuthorizationCommand::Grant(request) = command else {
-            return Ok(());
-        };
+    fn ensure_grant_role(&self, id: &RoleId) -> Result<(), RoleDirectoryError> {
         let role = self
             .catalog
             .roles
-            .get(&request.role)
+            .get(id)
             .ok_or(RoleDirectoryError::RoleNotFound)?;
         if role.retired {
             return Err(RoleDirectoryError::RoleRetired);
@@ -578,7 +619,10 @@ mod tests {
         IdentityId([value; 32])
     }
     fn principal(value: u8) -> Principal {
-        Principal { kind: PrincipalKind::Account, id: id(value) }
+        Principal {
+            kind: PrincipalKind::Account,
+            id: id(value),
+        }
     }
     fn op(value: u8) -> OperationId {
         OperationId([value; MAX_OPERATION_ID_BYTES])
@@ -695,11 +739,197 @@ mod tests {
                     operation: op(4),
                     expected_epoch: 2,
                     effective_at_unix: 10,
-                    command: RoleDirectoryCommand::Grant { authorization: request },
+                    command: RoleDirectoryCommand::Grant {
+                        authorization: request
+                    },
                 }
             ),
             Err(RoleDirectoryError::RoleRetired)
         ));
+    }
+
+    #[test]
+    fn governors_are_typed_and_stale_proposals_cannot_collect_approvals() {
+        let mut directory = directory();
+        let intent = |operation, epoch, command| RoleDirectoryIntent {
+            operation: op(operation),
+            expected_epoch: epoch,
+            effective_at_unix: 10,
+            command,
+        };
+        let propose = |id| RoleDirectoryCommand::Propose {
+            proposal: RoleCatalogProposal {
+                proposal: op(id),
+                base_epoch: 1,
+                additions: vec![],
+                retire_roles: [role("member")].into(),
+            },
+        };
+        for actor in [
+            Principal::agent(id(1)),
+            Principal::device(id(2)),
+            Principal::service(id(3)),
+        ] {
+            let before = directory.clone();
+            assert!(!directory.is_governor(actor));
+            assert!(directory.apply(actor, intent(1, 1, propose(10))).is_err());
+            assert_eq!(directory, before);
+        }
+        directory
+            .apply(principal(1), intent(1, 1, propose(10)))
+            .unwrap();
+        directory
+            .apply(principal(1), intent(2, 1, propose(11)))
+            .unwrap();
+        let approve = |id| RoleDirectoryCommand::Approve { proposal: op(id) };
+        let before = directory.clone();
+        assert_eq!(
+            directory.apply(Principal::device(id(2)), intent(3, 1, approve(10))),
+            Err(RoleDirectoryError::NotGovernor)
+        );
+        assert_eq!(directory, before);
+        directory
+            .apply(principal(2), intent(3, 1, approve(10)))
+            .unwrap();
+        directory
+            .apply(
+                principal(1),
+                intent(4, 1, RoleDirectoryCommand::Activate { proposal: op(10) }),
+            )
+            .unwrap();
+        let before = directory.clone();
+        assert_eq!(
+            directory.apply(principal(2), intent(5, 2, approve(11))),
+            Err(RoleDirectoryError::StaleEpoch {
+                expected: 1,
+                actual: 2
+            })
+        );
+        assert_eq!(directory, before);
+    }
+
+    #[test]
+    fn catalog_rejects_mismatched_policy_role_and_hidden_retirement() {
+        let mut catalog = directory().catalog().clone();
+        catalog
+            .roles
+            .get_mut(&role("member"))
+            .unwrap()
+            .definition
+            .delegable = false;
+        assert_eq!(catalog.validate(), Err(RoleDirectoryError::InvalidCatalog));
+        let mut catalog = directory().catalog().clone();
+        catalog.policy.epoch = 2;
+        catalog
+            .roles
+            .get_mut(&role("member"))
+            .unwrap()
+            .retired_epoch = Some(2);
+        assert_eq!(catalog.validate(), Err(RoleDirectoryError::InvalidCatalog));
+    }
+
+    #[test]
+    fn authorization_kind_operation_and_time_must_match_the_audit_record() {
+        let mut directory = directory();
+        let grant = AuthorizationIntent {
+            operation: op(1),
+            expected_revision: 0,
+            effective_at_unix: 10,
+            command: AuthorizationCommand::Grant(GrantRequest {
+                grant_id: op(12),
+                subject: principal(4),
+                role: role("member"),
+                scope: GrantScope::Domain,
+                purposes: BTreeSet::new(),
+                not_before_unix: 10,
+                expires_at_unix: 0,
+                maximum_budget: 0,
+            }),
+        };
+        let wrap = |command| RoleDirectoryIntent {
+            operation: op(1),
+            expected_epoch: 1,
+            effective_at_unix: 10,
+            command,
+        };
+        for command in [
+            RoleDirectoryCommand::Revoke {
+                authorization: grant.clone(),
+            },
+            RoleDirectoryCommand::Grant {
+                authorization: AuthorizationIntent {
+                    operation: op(2),
+                    ..grant.clone()
+                },
+            },
+            RoleDirectoryCommand::Grant {
+                authorization: AuthorizationIntent {
+                    effective_at_unix: 11,
+                    ..grant.clone()
+                },
+            },
+            RoleDirectoryCommand::Grant {
+                authorization: AuthorizationIntent {
+                    command: AuthorizationCommand::Revoke { grant_id: op(12) },
+                    ..grant.clone()
+                },
+            },
+        ] {
+            let before = directory.clone();
+            assert_eq!(
+                directory.apply(principal(1), wrap(command)),
+                Err(RoleDirectoryError::InvalidOperation)
+            );
+            assert_eq!(directory, before);
+        }
+        directory
+            .apply(
+                principal(1),
+                wrap(RoleDirectoryCommand::Grant {
+                    authorization: grant,
+                }),
+            )
+            .unwrap();
+        let before = directory.clone();
+        assert_eq!(
+            directory.apply(
+                principal(1),
+                RoleDirectoryIntent {
+                    operation: op(2),
+                    expected_epoch: 1,
+                    effective_at_unix: 9,
+                    command: RoleDirectoryCommand::Approve { proposal: op(8) }
+                }
+            ),
+            Err(RoleDirectoryError::Authorization(
+                AuthorizationError::ClockRegression
+            ))
+        );
+        assert_eq!(directory, before);
+        let result = directory
+            .apply(
+                principal(1),
+                RoleDirectoryIntent {
+                    operation: op(2),
+                    expected_epoch: 1,
+                    effective_at_unix: 11,
+                    command: RoleDirectoryCommand::Revoke {
+                        authorization: AuthorizationIntent {
+                            operation: op(2),
+                            expected_revision: 1,
+                            effective_at_unix: 11,
+                            command: AuthorizationCommand::Revoke { grant_id: op(12) },
+                        },
+                    },
+                },
+            )
+            .unwrap();
+        assert_eq!(result.outcome, RoleDirectoryOutcome::Revoked);
+        assert!(result.authorization.unwrap().revoked);
+        assert_eq!(
+            directory.grants_page(None, 1)[0].revoked_at_revision,
+            Some(2)
+        );
     }
 
     #[test]
@@ -724,7 +954,9 @@ mod tests {
             operation: op(9),
             expected_epoch: 1,
             effective_at_unix: 10,
-            command: RoleDirectoryCommand::Grant { authorization: request },
+            command: RoleDirectoryCommand::Grant {
+                authorization: request,
+            },
         };
         let first = directory.apply(principal(1), intent.clone()).unwrap();
         let retry = directory.apply(principal(1), intent).unwrap();
