@@ -137,6 +137,23 @@ impl ControlMigrationApplication {
         };
         Ok(Request::Apply(command))
     }
+
+    /// Verify remote evidence and apply the one phase transition it permits.
+    ///
+    /// This helper is intentionally small so a QUIC/OpenRaft host can keep
+    /// proof verification and state-machine admission in one call boundary.
+    /// A failed proof or phase mapping cannot mutate `state`. The returned
+    /// [`Response::Rejected`] remains a deterministic application result and
+    /// must be persisted by the caller using its normal replication path.
+    pub fn authenticated_apply(
+        state: &mut ControlMigration,
+        proof: &SignedControlMigrationReceipt,
+        enrollment: &ControlReceiptTrustAnchor,
+        expected_checkpoint: [u8; 32],
+    ) -> Result<Response, AdmissionError> {
+        let request = Self::authenticated_command(proof, enrollment, expected_checkpoint)?;
+        Ok(Self::apply(state, request))
+    }
 }
 
 #[cfg(test)]
@@ -235,5 +252,44 @@ mod tests {
             ControlMigrationApplication::authenticated_command(&active, &anchor, [10; 32]),
             Err(AdmissionError::InvalidProof)
         );
+    }
+
+    #[test]
+    fn authenticated_apply_fences_invalid_proof_before_state_mutation() {
+        let key = Ed25519KeyPair::from_seed_unchecked(&[9; 32]).unwrap();
+        let receipt = wrp_core::control_migration::Receipt {
+            contract: contract(),
+            phase: Phase::Locked,
+            domain: domain(2),
+            revision: 1,
+        };
+        let proof =
+            SignedControlMigrationReceipt::sign(receipt, domain(2), [10; 32], &key).unwrap();
+        let anchor = ControlReceiptTrustAnchor::new(
+            domain(2),
+            key.public_key().as_ref().try_into().unwrap(),
+        )
+        .unwrap();
+        let mut state = ControlMigration::new(domain(3));
+        let before = state.clone();
+        assert_eq!(
+            ControlMigrationApplication::authenticated_apply(
+                &mut state,
+                &proof,
+                &anchor,
+                [11; 32]
+            ),
+            Err(AdmissionError::InvalidProof)
+        );
+        assert_eq!(state, before);
+        assert!(matches!(
+            ControlMigrationApplication::authenticated_apply(
+                &mut state,
+                &proof,
+                &anchor,
+                [10; 32]
+            ),
+            Ok(Response::Applied(_))
+        ));
     }
 }
