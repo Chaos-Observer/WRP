@@ -110,7 +110,7 @@
         "specs/identity/account-authorization-v1-candidate.json"
       ],
       "verification": "bounded versioned role service passes proposal, approval, epoch activation, immutable-role retirement, grant/revoke, audit and malformed-input tests; authenticated QUIC/session mounting and governance-signature verification remain open",
-      "local_evidence": "cargo test -p wrp-core --lib role_directory --locked -j 1 passed 2 tests and cargo test -p wrp-node --lib role_directory --locked -j 1 passed 2 tests in the decoded verification workspace"
+      "local_evidence": "bounded role service passes proposal, approval, epoch activation, immutable-role retirement, grant/revoke, audit and malformed-input tests; the authenticated session adapter binds the domain and policy epoch and rejects stale writes; authenticated QUIC/session mounting, governance-signature verification and replicated decision binding remain open"
     },
     {
       "id": "multiwriter-replication",

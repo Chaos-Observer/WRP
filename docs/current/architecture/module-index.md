@@ -269,11 +269,11 @@
 
 有序核验用途、域、设备代次、共享预算与撤销。预检查不消费额度。
 
-**当前边界**　Rust core 已新增按 DomainId 隔离的确定性授权状态模型，支持固定角色目录、能力集合、资源范围、用途、数据分类、可信时间、预算、授权授予/撤销和操作幂等。仍未接入通用复制服务、wire profile、客户端管理 API 与所有业务域。
+**当前边界**　Rust core 已新增按 DomainId 隔离的确定性授权状态模型，支持固定角色目录、能力集合、资源范围、用途、数据分类、可信时间、预算、授权授予/撤销和操作幂等。role-directory wire service 已有 bounded 读取、治理操作和已认证会话适配器，会话绑定域与 policy epoch 并拒绝旧 epoch 写入。仍未接入通用复制服务、真实 QUIC 会话安装、治理签名验证、客户端管理 API 与所有业务域。
 
 **下一项验收**　为授权 profile 提供规范编码和跨语言向量，集成复制决定边界，验证域隔离、管理员防提权、撤权及时性、缓存失效和分区恢复。
 
-[`crates/wrp-core/src/authorization.rs`](../../../crates/wrp-core/src/authorization.rs) · [`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-core/src/agent.rs`](../../../crates/wrp-core/src/agent.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs) · [`crates/wrp-node/tests/workshop_cli.rs`](../../../crates/wrp-node/tests/workshop_cli.rs) · [`crates/wrp-core/src/agent/shared.rs`](../../../crates/wrp-core/src/agent/shared.rs) · [`crates/wrp-replication/src/account_assets/admission.rs`](../../../crates/wrp-replication/src/account_assets/admission.rs) · [`crates/wrp-node/src/services/account_assets/mod.rs`](../../../crates/wrp-node/src/services/account_assets/mod.rs) · [`crates/wrp-node/src/clients/personal/control.rs`](../../../crates/wrp-node/src/clients/personal/control.rs) · [`crates/wrp-node/tests/personal.rs`](../../../crates/wrp-node/tests/personal.rs)
+[`crates/wrp-core/src/authorization.rs`](../../../crates/wrp-core/src/authorization.rs) · [`crates/wrp-core/src/account.rs`](../../../crates/wrp-core/src/account.rs) · [`crates/wrp-core/src/agent.rs`](../../../crates/wrp-core/src/agent.rs) · [`crates/wrp-replication/src/account_region.rs`](../../../crates/wrp-replication/src/account_region.rs) · [`crates/wrp-node/src/services/role_directory.rs`](../../../crates/wrp-node/src/services/role_directory.rs) · [`crates/wrp-world/src/workshop.rs`](../../../crates/wrp-world/src/workshop.rs) · [`crates/wrp-node/tests/workshop_cli.rs`](../../../crates/wrp-node/tests/workshop_cli.rs) · [`crates/wrp-core/src/agent/shared.rs`](../../../crates/wrp-core/src/agent/shared.rs) · [`crates/wrp-replication/src/account_assets/admission.rs`](../../../crates/wrp-replication/src/account_assets/admission.rs) · [`crates/wrp-node/src/services/account_assets/mod.rs`](../../../crates/wrp-node/src/services/account_assets/mod.rs) · [`crates/wrp-node/src/clients/personal/control.rs`](../../../crates/wrp-node/src/clients/personal/control.rs) · [`crates/wrp-node/tests/personal.rs`](../../../crates/wrp-node/tests/personal.rs)
 
 <details><summary>查看 10 组角色与操作的实现依据</summary>
 

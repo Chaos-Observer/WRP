@@ -6,20 +6,50 @@
 //! and transport framing remain responsibilities of the node adapter.
 
 use serde::{Deserialize, Serialize};
-use wrp_protocol::{Frame, MessageKind};
 use wrp_core::{
-    authorization::{Principal, StoredGrant},
+    authorization::{AuthorizationDomain, Principal, StoredGrant},
     role_directory::{
-        CatalogRole, RoleCatalogProposal, RoleDirectory, RoleDirectoryAudit,
-        RoleDirectoryDecision, RoleDirectoryError, RoleDirectoryIntent,
+        CatalogRole, RoleCatalogProposal, RoleDirectory, RoleDirectoryAudit, RoleDirectoryDecision,
+        RoleDirectoryError, RoleDirectoryIntent,
     },
-    IdentityId,
+    IdentityId, OperationId,
 };
+use wrp_protocol::{Frame, MessageKind};
 
 pub const PROFILE: &str = "wrp.identity.role-directory/1.0.0";
 pub const MAX_INPUT: usize = 32 * 1024;
 pub const MAX_OUTPUT: usize = 64 * 1024;
 pub const MAX_PAGE: u16 = 256;
+
+/// A transport adapter creates this only after authenticating a principal and
+/// its enrollment. The binding prevents a stale session from writing against
+/// a newer role-policy epoch or another domain.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SessionBinding {
+    pub actor: Principal,
+    pub domain: AuthorizationDomain,
+    pub policy_epoch: u64,
+    pub enrollment: OperationId,
+}
+
+impl SessionBinding {
+    pub fn new(
+        actor: Principal,
+        domain: AuthorizationDomain,
+        policy_epoch: u64,
+        enrollment: OperationId,
+    ) -> Result<Self, ErrorCode> {
+        if actor.id.0 == [0; 32] || domain.0 == [0; 32] || enrollment.0 == [0; 16] {
+            return Err(ErrorCode::SessionBinding);
+        }
+        Ok(Self {
+            actor,
+            domain,
+            policy_epoch,
+            enrollment,
+        })
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,7 +113,9 @@ pub enum Response {
         proposal: Option<RoleCatalogProposal>,
     },
     Decision(RoleDirectoryDecision),
-    Rejected { code: ErrorCode },
+    Rejected {
+        code: ErrorCode,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -109,6 +141,7 @@ pub enum ErrorCode {
     Capacity,
     RevisionExhausted,
     Authorization,
+    SessionBinding,
 }
 
 impl From<RoleDirectoryError> for ErrorCode {
@@ -137,7 +170,8 @@ pub fn decode(bytes: &[u8]) -> Result<Envelope, ErrorCode> {
     if bytes.len() > MAX_INPUT {
         return Err(ErrorCode::Oversized);
     }
-    let envelope: Envelope = serde_json::from_slice(bytes).map_err(|_| ErrorCode::InvalidRequest)?;
+    let envelope: Envelope =
+        serde_json::from_slice(bytes).map_err(|_| ErrorCode::InvalidRequest)?;
     if envelope.profile != PROFILE {
         return Err(ErrorCode::InvalidProfile);
     }
@@ -190,12 +224,18 @@ impl Service {
                 limit,
             } => {
                 if !(1..=MAX_PAGE).contains(&limit) {
-                    return Response::Rejected { code: ErrorCode::InvalidPage };
+                    return Response::Rejected {
+                        code: ErrorCode::InvalidPage,
+                    };
                 }
                 let after = match after {
                     Some(value) => match wrp_core::authorization::RoleId::new(value) {
                         Ok(role) => Some(role),
-                        Err(_) => return Response::Rejected { code: ErrorCode::InvalidRole },
+                        Err(_) => {
+                            return Response::Rejected {
+                                code: ErrorCode::InvalidRole,
+                            }
+                        }
                     },
                     None => None,
                 };
@@ -213,10 +253,14 @@ impl Service {
             }
             Request::Grants { after, limit } => {
                 if !self.directory.is_governor(actor) {
-                    return Response::Rejected { code: ErrorCode::NotGovernor };
+                    return Response::Rejected {
+                        code: ErrorCode::NotGovernor,
+                    };
                 }
                 if !(1..=MAX_PAGE).contains(&limit) {
-                    return Response::Rejected { code: ErrorCode::InvalidPage };
+                    return Response::Rejected {
+                        code: ErrorCode::InvalidPage,
+                    };
                 }
                 let after = after.map(wrp_core::OperationId);
                 let records = self.directory.grants_page(after, limit as usize);
@@ -230,10 +274,14 @@ impl Service {
             }
             Request::Audit { after, limit } => {
                 if !self.directory.is_governor(actor) {
-                    return Response::Rejected { code: ErrorCode::NotGovernor };
+                    return Response::Rejected {
+                        code: ErrorCode::NotGovernor,
+                    };
                 }
                 if !(1..=MAX_PAGE).contains(&limit) {
-                    return Response::Rejected { code: ErrorCode::InvalidPage };
+                    return Response::Rejected {
+                        code: ErrorCode::InvalidPage,
+                    };
                 }
                 let records = self.directory.audit_page(after, limit as usize);
                 let next_after = records.last().map(|record| record.sequence);
@@ -245,9 +293,14 @@ impl Service {
             }
             Request::Proposal { proposal } => {
                 if !self.directory.is_governor(actor) {
-                    return Response::Rejected { code: ErrorCode::NotGovernor };
+                    return Response::Rejected {
+                        code: ErrorCode::NotGovernor,
+                    };
                 }
-                let proposal = self.directory.proposal(wrp_core::OperationId(proposal)).cloned();
+                let proposal = self
+                    .directory
+                    .proposal(wrp_core::OperationId(proposal))
+                    .cloned();
                 Response::Proposal {
                     epoch: self.directory.catalog().policy.epoch,
                     proposal,
@@ -260,11 +313,7 @@ impl Service {
         }
     }
 
-    pub fn handle_json(
-        &mut self,
-        actor: IdentityId,
-        request: &[u8],
-    ) -> Result<Vec<u8>, ErrorCode> {
+    pub fn handle_json(&mut self, actor: IdentityId, request: &[u8]) -> Result<Vec<u8>, ErrorCode> {
         self.handle_json_principal(Principal::account(actor), request)
     }
 
@@ -295,6 +344,29 @@ impl Service {
         let envelope = decode(&frame.payload)?;
         Ok(self.handle(actor, envelope.request))
     }
+
+    /// Serve a request through an authenticated domain session. The session
+    /// identity and policy epoch are supplied by the transport adapter, never
+    /// by the JSON payload. Writes must carry the same epoch as the binding.
+    pub fn handle_bound_session(
+        &mut self,
+        binding: SessionBinding,
+        frame: &Frame,
+    ) -> Result<Response, ErrorCode> {
+        if frame.header.kind != MessageKind::Intent || frame.payload.len() > MAX_INPUT {
+            return Err(ErrorCode::InvalidRequest);
+        }
+        if self.directory.catalog().policy.domain != binding.domain {
+            return Err(ErrorCode::SessionBinding);
+        }
+        let envelope = decode(&frame.payload)?;
+        if let Request::Apply { intent } = &envelope.request {
+            if intent.expected_epoch != binding.policy_epoch {
+                return Err(ErrorCode::SessionBinding);
+            }
+        }
+        Ok(self.handle(binding.actor, envelope.request))
+    }
 }
 
 #[cfg(test)]
@@ -309,6 +381,18 @@ mod tests {
 
     fn id(value: u8) -> IdentityId {
         IdentityId([value; 32])
+    }
+    fn operation(value: u8) -> OperationId {
+        OperationId([value; 16])
+    }
+    fn binding(value: u8, epoch: u64) -> SessionBinding {
+        SessionBinding::new(
+            Principal::account(id(value)),
+            AuthorizationDomain([7; 32]),
+            epoch,
+            operation(value),
+        )
+        .unwrap()
     }
     fn directory() -> RoleDirectory {
         let manage = CapabilityId::new("wrp.authz.manage").unwrap();
@@ -397,25 +481,89 @@ mod tests {
             Err(ErrorCode::InvalidProfile)
         );
         assert!(matches!(
-            service.handle(Principal::account(id(1)), Request::Audit { after: None, limit: 0 }),
-            Response::Rejected { code: ErrorCode::InvalidPage }
+            service.handle(
+                Principal::account(id(1)),
+                Request::Audit {
+                    after: None,
+                    limit: 0
+                }
+            ),
+            Response::Rejected {
+                code: ErrorCode::InvalidPage
+            }
         ));
         assert!(matches!(
             service.handle(
                 Principal::account(id(9)),
-                Request::Audit { after: None, limit: 1 },
+                Request::Audit {
+                    after: None,
+                    limit: 1
+                },
             ),
-            Response::Rejected { code: ErrorCode::NotGovernor }
+            Response::Rejected {
+                code: ErrorCode::NotGovernor
+            }
         ));
+    }
+
+    #[test]
+    fn bound_session_fences_domain_and_policy_epoch() {
+        let mut service = Service::new(directory());
+        let probe = serde_json::to_vec(&Envelope {
+            profile: PROFILE.to_owned(),
+            request: Request::Probe,
+        })
+        .unwrap();
+        assert!(matches!(
+            service.handle_bound_session(binding(9, 1), &frame(probe)),
+            Ok(Response::Ready { epoch: 1, .. })
+        ));
+        let stale = serde_json::to_vec(&Envelope {
+            profile: PROFILE.to_owned(),
+            request: Request::Apply {
+                intent: RoleDirectoryIntent {
+                    operation: operation(8),
+                    expected_epoch: 2,
+                    effective_at_unix: 1,
+                    command: wrp_core::role_directory::RoleDirectoryCommand::Approve {
+                        proposal: operation(3),
+                    },
+                },
+            },
+        })
+        .unwrap();
+        assert_eq!(
+            service.handle_bound_session(binding(9, 1), &frame(stale)),
+            Err(ErrorCode::SessionBinding)
+        );
+        let wrong_domain = SessionBinding::new(
+            Principal::account(id(9)),
+            AuthorizationDomain([8; 32]),
+            1,
+            operation(9),
+        )
+        .unwrap();
+        let probe = serde_json::to_vec(&Envelope {
+            profile: PROFILE.to_owned(),
+            request: Request::Probe,
+        })
+        .unwrap();
+        assert_eq!(
+            service.handle_bound_session(wrong_domain, &frame(probe)),
+            Err(ErrorCode::SessionBinding)
+        );
     }
 
     #[test]
     fn authenticated_frame_adapter_rejects_non_intent_before_decoding() {
         let mut service = Service::new(directory());
-        let mut frame = frame(serde_json::to_vec(&Envelope {
-            profile: PROFILE.to_owned(),
-            request: Request::Probe,
-        }).unwrap());
+        let mut frame = frame(
+            serde_json::to_vec(&Envelope {
+                profile: PROFILE.to_owned(),
+                request: Request::Probe,
+            })
+            .unwrap(),
+        );
         frame.header.kind = MessageKind::Decision;
         assert_eq!(
             service.handle_authenticated_frame(Principal::account(id(1)), &frame),
