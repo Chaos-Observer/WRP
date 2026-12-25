@@ -242,9 +242,13 @@
         "specs/identity/account-directory-wire-v1-negative-vectors.json"
       ],
       "implementations": [
-        "crates/wrp-node/src/services/account_directory.rs"
+        "crates/wrp-replication/src/directory.rs",
+        "crates/wrp-node/src/services/directory/mod.rs",
+        "crates/wrp-node/src/services/directory/wire.rs",
+        "crates/wrp-node/tests/directory.rs",
+        "crates/wrp-node/tests/directory/native.rs"
       ],
-      "migration": "authenticated session mounting and signed identity-document responses remain required before promotion"
+      "migration": "three-voter authenticated QUIC/mTLS, replicated account CRUD, lifecycle, signed checkpoint reads, no-quorum refusal and restart recovery are implemented for Genesis-enrolled accounts; dynamic public self-registration, device service integration and trusted time remain required before promotion"
     },
     {
       "id": "wrp.identity.account-document/1.0.0",
@@ -424,6 +428,24 @@
         "crates/wrp-im/src/moderation.rs"
       ],
       "migration": "reports retain their operation identity and status history; evidence payloads remain private and are referenced by digest"
+    },
+    {
+      "id": "wrp.identity.account-onboarding/1.0.0",
+      "kind": "identity-and-authorization",
+      "status": "candidate",
+      "schema": "specs/identity/account-onboarding-v1-candidate.schema.json",
+      "positive_vectors": [
+        "specs/identity/account-onboarding-v1-vectors.json",
+        "specs/identity/device-enrollment-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/identity/account-onboarding-v1-negative-vectors.json",
+        "specs/identity/device-enrollment-v1-negative-vectors.json"
+      ],
+      "implementations": [
+        "tools/test_account_onboarding.py"
+      ],
+      "migration": "Genesis-enrolled directory service remains available while public application-signature registration and dynamic account/device key bindings are introduced behind a new profile; no existing AccountId may be reinterpreted or silently rebound"
     }
   ],
   "capabilities": [
@@ -826,9 +848,13 @@
       "UpdateAccount",
       "DeleteAccount"
     ],
-    "general_profile_crud_status": "candidate; Create is operator-genesis only in current native service, Read is app-specific, Update and Delete are not implemented as general operations",
+    "general_profile_crud_status": "scope is implemented for Genesis-enrolled accounts through three-voter QUIC/mTLS profile read/update and replicated delayed-close lifecycle; open registration, dynamic user-key bindings, broad profile privacy fields and user-facing device lifecycle remain candidate",
     "domain_authorization": "scoped per DomainId and resource, never inferred across domains",
     "authorization_core": "crates/wrp-core/src/authorization.rs",
-    "authorization_core_status": "deterministic core reference state machine with unit tests; not yet replicated, serialized as a wire profile, or integrated into all domain services"
+    "authorization_core_status": "deterministic core reference state machine with unit tests; not yet replicated, serialized as a wire profile, or integrated into all domain services",
+    "onboarding_contract": "specs/identity/account-onboarding-v1-candidate.json",
+    "onboarding_schema": "specs/identity/account-onboarding-v1-candidate.schema.json",
+    "onboarding_status": "candidate only; Python canonical-CBOR and Ed25519 registration/device vectors pass, but Rust runtime still pre-registers each account, guardian and duty service in Genesis",
+    "account_time_boundary": "closure waiting currently uses a replicated leader-sampled Unix wall-clock value; consensus orders the sample but does not attest real time"
   }
 }

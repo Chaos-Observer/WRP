@@ -45,7 +45,7 @@ def plan(quick, node):
     for script in ("verify_module_boundaries.py", "verify_nonpublic_readiness.py", "test_first_release.py",
                    "verify_module_map.py", "test_module_map.py", "verify_module_contracts.py", "test_module_contracts.py",
                    "verify_release_design.py", "verify_standard_baseline.py", "test_standard_baseline.py",
-                   "models/test_simulate_region_capacity.py", "test_prebuilt_replicas.py", "test_replica_diagnostics.py",
+                   "test_account_onboarding.py", "models/test_simulate_region_capacity.py", "test_prebuilt_replicas.py", "test_replica_diagnostics.py",
                    "evidence/test_trial.py", "evidence/test_replication_run.py", "evidence/test_preview.py",
                    "release/test_preview.py",
                    "release/test_audit_github.py", "release/test_hosted_evidence.py"):

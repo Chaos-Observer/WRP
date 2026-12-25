@@ -36,6 +36,19 @@
     "directory": {
       "authority": "optional replicated discovery and caching service",
       "must_not_be": "a global account creator, owner, revoker or single point of availability"
+    },
+    "self_registration": {
+      "profile": "wrp.identity.account-registration/1.0.0",
+      "specification": "specs/identity/account-onboarding-v1-candidate.json",
+      "authority": "user-selected account-control domain only",
+      "transport_identity": "application-level key proof of possession; no pre-installed client CA",
+      "current_status": "candidate_profile_not_implemented_end_to_end"
+    },
+    "device_enrollment": {
+      "profile": "wrp.identity.device-enrollment/1.0.0",
+      "specification": "specs/identity/account-onboarding-v1-candidate.json",
+      "authority": "current account controller or configured recovery threshold plus new-device proof of possession",
+      "current_status": "core_state_machine_exists_but_dynamic_account_service_binding_is_incomplete"
     }
   },
   "account_lifecycle": {
@@ -89,12 +102,45 @@
       "erases_or_expires": "private profile payload and recoverable content only according to domain policy",
       "never_claim": "cryptographic erasure of copies already held by other users"
     },
-    "account_creation": "No global registration authority is required. A client creates a self-controlled account record and proposes it to a user-selected account-control domain. That domain decides uniqueness only in its own state namespace. A portable account reference carries the stable AccountId and the authority domain whose control proof is being verified. Independent domains can observe the same AccountId but must reject conflicting control histories rather than silently merge them.",
+    "account_creation": "A client generates a stable random AccountId and proposes a self-service registration to a user-selected account-control domain under specs/identity/account-onboarding-v1-candidate.json. That profile is not implemented end-to-end. Current network registration is restricted to domain Genesis pre-enrollment. The domain decides uniqueness only in its own committed namespace. No global registration authority is required.",
     "account_migration": "Account authority migration preserves AccountId and is an idempotent workflow with a shared migration reference: the source domain locks a pending transition, the destination domain verifies the source checkpoint and recovery-capable proof and records acceptance, the source commits a final relinquishment checkpoint, and the destination activates only against that final proof. Before source finalization the migration can be cancelled under source rules. After finalization the destination activation is retryable from the saved proof. At no point may both domains be active control authorities.",
     "closure_boundary": "Account closure finalizes the account-control domain and its own profile references. The identity authority has no complete global inventory of worlds, assets, communities, jobs or copies. The account owner may supply known domain references, but they are not proof of completeness. Each external domain independently applies its own settlement, retention, appeal and tombstone handling. Unreachable external obligations stay visibly unresolved and are not silently declared complete.",
     "uniqueness_scope": "Cryptographic collisions are negligible, while protocol-level uniqueness and controller authority are scoped to the selected identity domain. The protocol makes no global uniqueness claim without an independently specified global registry. A conflicting signed authority history is an explicit conflict, never an automatic account merge."
   },
   "crud_contract": [
+    {
+      "operation": "AddDevice",
+      "intent": "enroll public key with bounded capabilities and expiry",
+      "authority": "current controller and expected control epoch",
+      "current_status": "implemented_scoped",
+      "existing_coverage": [
+        "crates/wrp-core/src/account.rs",
+        "crates/wrp-replication/src/account_region.rs"
+      ],
+      "gap": "Core AccountState supports bounded device grants and revocation. Device enrollment is not integrated with the new dynamic directory account lifecycle and public user-signature QUIC path."
+    },
+    {
+      "operation": "RevokeDevice",
+      "intent": "invalidate a device enrollment at a durable control position",
+      "authority": "current controller or account recovery transition",
+      "current_status": "implemented_scoped",
+      "existing_coverage": [
+        "crates/wrp-core/src/account.rs",
+        "crates/wrp-replication/src/account_region.rs"
+      ],
+      "gap": "Core revocation is tested. Unified service-side decision checks and revocation propagation across all account, social, IM, asset and world services are incomplete."
+    },
+    {
+      "operation": "RecoverAccount",
+      "intent": "replace controller and recovery sets while fencing prior devices",
+      "authority": "threshold of current recovery members, expected control epoch",
+      "current_status": "implemented_scoped",
+      "existing_coverage": [
+        "crates/wrp-core/src/account.rs",
+        "crates/wrp-replication/src/account_region.rs"
+      ],
+      "gap": "Core recovery is tested. Current replicated directory supports policy change with Genesis-known candidates but not a public self-service recovery-key registry or cross-service restore."
+    },
     {
       "operation": "CreateAccount",
       "intent": "create or register account-control state and first recovery policy",
@@ -106,7 +152,7 @@
         "crates/wrp-replication/src/account_region.rs",
         "crates/wrp-node/src/services/account_region.rs"
       ],
-      "gap": "deterministic directory lifecycle is implemented in core, but no open self-service registration wire API is exposed"
+      "gap": "The replicated account service initializes account control from Genesis. Open self-service registration, dynamic key binding, signed request verification and admission policy enforcement are not exposed end-to-end."
     },
     {
       "operation": "ReadAccount",
@@ -114,11 +160,13 @@
       "authority": "public fields require valid signed descriptor; private fields require subject/device policy and freshness",
       "current_status": "implemented_scoped",
       "existing_coverage": [
-        "crates/wrp-core/src/account_directory.rs",
-        "crates/wrp-node/src/services/account_region.rs",
-        "crates/wrp-node/src/clients/account_client.rs"
+        "crates/wrp-node/src/services/account_directory.rs",
+        "crates/wrp-node/src/services/directory/mod.rs",
+        "crates/wrp-node/tests/directory.rs",
+        "crates/wrp-node/tests/directory/native.rs",
+        "crates/wrp-protocol/src/identity_document.rs"
       ],
-      "gap": "stable bounded directory lookup exists in core, but no general signed identity/profile query API is exposed"
+      "gap": "Account-range QUIC reads and signed documents tied to a matching committed checkpoint work for enrolled accounts; public account discovery, field-level privacy and cross-domain resolution remain open."
     },
     {
       "operation": "UpdateAccount",
@@ -126,10 +174,11 @@
       "authority": "active controller, expected control/profile revision, signed operation and durable decision",
       "current_status": "implemented_scoped",
       "existing_coverage": [
-        "crates/wrp-core/src/account_directory.rs",
-        "crates/wrp-core/src/account.rs"
+        "crates/wrp-node/src/services/account_directory.rs",
+        "crates/wrp-node/src/services/directory/mod.rs",
+        "crates/wrp-node/tests/directory.rs"
       ],
-      "gap": "display-name update is deterministic and controller-bound in core, but profile/reference policy is not yet a general wire API"
+      "gap": "Display-name update is replicated, revision-checked, account-scoped and idempotent. General private profile fields and independent field-level authorization are not exposed."
     },
     {
       "operation": "DeleteAccount",
@@ -137,62 +186,40 @@
       "authority": "current controller for request and cancellation; configured recovery threshold or explicit high-risk policy for final control closure",
       "current_status": "implemented_scoped",
       "existing_coverage": [
-        "crates/wrp-core/src/account_directory.rs",
-        "crates/wrp-core/src/account.rs"
+        "crates/wrp-core/src/account_directory/lifecycle.rs",
+        "crates/wrp-node/src/services/directory/mod.rs",
+        "crates/wrp-node/tests/directory.rs",
+        "crates/wrp-replication/src/directory/tests.rs"
       ],
-      "gap": "controller-bound close tombstone exists in core, but delayed close-pending, cancellation, export accounting and final recovery-threshold closure are not yet a general wire API"
-    },
-    {
-      "operation": "AddDevice",
-      "intent": "enroll public key with bounded capabilities and expiry",
-      "authority": "current controller and expected control epoch",
-      "current_status": "implemented_scoped",
-      "existing_coverage": [
-        "crates/wrp-core/src/account.rs",
-        "crates/wrp-replication/src/account_region.rs"
-      ]
-    },
-    {
-      "operation": "RevokeDevice",
-      "intent": "invalidate a device enrollment at a durable control position",
-      "authority": "current controller or account recovery transition",
-      "current_status": "implemented_scoped",
-      "existing_coverage": [
-        "crates/wrp-core/src/account.rs",
-        "crates/wrp-replication/src/account_region.rs"
-      ]
-    },
-    {
-      "operation": "RecoverAccount",
-      "intent": "replace controller and recovery sets while fencing prior devices",
-      "authority": "threshold of current recovery members, expected control epoch",
-      "current_status": "implemented_scoped",
-      "existing_coverage": [
-        "crates/wrp-core/src/account.rs",
-        "crates/wrp-replication/src/account_region.rs"
-      ]
+      "gap": "Request, cancellation, recovery approval, duty record and tombstone are replicated and replayable for pre-enrolled accounts. Waiting time uses a leader-sampled wall clock, each account requires a pre-enrolled duty service, and remote obligations cannot be proven complete."
     },
     {
       "operation": "UpdateRecoveryPolicy",
       "intent": "replace recovery members or threshold without allowing an ordinary profile update to weaken account security",
       "authority": "current control epoch plus configured independent threshold approvals",
-      "current_status": "not_implemented_as_general_lifecycle_operation",
+      "current_status": "implemented_scoped",
       "existing_coverage": [
-        "crates/wrp-core/src/account.rs",
-        "crates/wrp-replication/src/account_region.rs"
+        "crates/wrp-core/src/account_directory/lifecycle.rs",
+        "crates/wrp-node/src/services/directory/mod.rs",
+        "crates/wrp-node/tests/directory.rs",
+        "crates/wrp-replication/src/directory/tests.rs"
       ],
-      "gap": "recovery policy proposal and threshold activation are not yet an interoperable account API"
+      "gap": "Replicated proposal, configured recovery-threshold approval and control-epoch fencing work for candidates already admitted in Genesis. Dynamic recovery-key binding and public signed governance evidence remain open."
     },
     {
       "operation": "MigrateControlAuthority",
       "intent": "move account control authority between user-selected identity domains while preserving AccountId",
       "authority": "source-domain control proof, destination acceptance and a source relinquishment checkpoint",
-      "current_status": "not_implemented",
+      "current_status": "implemented_scoped",
       "existing_coverage": [
-        "crates/wrp-core/src/account.rs",
-        "crates/wrp-replication/src/account_region.rs"
+        "crates/wrp-core/src/control_migration.rs",
+        "crates/wrp-replication/src/control_migration/host.rs",
+        "crates/wrp-replication/tests/control_migration.rs",
+        "crates/wrp-protocol/src/control_migration_proof.rs",
+        "tools/control_migration_oracle.py",
+        "specs/validation/runs/control-migration-oracle-20261225.json"
       ],
-      "gap": "no bilateral pending/accept/relinquish/activate workflow or restart recovery contract"
+      "gap": "Two-domain replicated workflow, signed receipts and independent Python vector checks are exercised on IPv6 loopback. User-authorized account-directory integration, remote inter-domain QUIC, production trust rotation and public discovery remain open."
     }
   ],
   "authorization_model": {
@@ -374,6 +401,33 @@
   ],
   "account_workflows": [
     {
+      "id": "self-service-account-registration-candidate",
+      "profile": "wrp.identity.account-registration/1.0.0",
+      "steps": [
+        "client creates stable random AccountId, controller key, recovery keys and first device key",
+        "client selects and authenticates one account-control domain descriptor and its current admission policy",
+        "controller, each recovery member and initial device prove possession over the same canonical domain-bound registration subject",
+        "selected domain checks policy epoch, size, keys, proofs, limits and local AccountId uniqueness",
+        "domain commits one idempotent registration entry through its replicated state machine",
+        "client verifies a signed receipt tied to the committed checkpoint and may publish a signed identity document",
+        "retry uses the original OperationId and exact original payload"
+      ],
+      "status": "candidate_only; current account network Genesis still pre-enumerates each account, recovery candidate and duty service"
+    },
+    {
+      "id": "device-enrollment-candidate",
+      "profile": "wrp.identity.device-enrollment/1.0.0",
+      "steps": [
+        "new device generates a device key and one-time enrollment operation",
+        "current controller or recovery threshold signs domain, AccountId, control epoch, revision, key, capabilities and expiry",
+        "new device proves possession of its own key over the identical subject",
+        "account-control domain commits the enrollment and returns a checkpoint-bound receipt",
+        "all services bind sessions to the committed device incarnation and recheck current epoch at write decision",
+        "controller submits an idempotent revocation and services reject stale grants after the decision is committed"
+      ],
+      "status": "core state machine and adjacent validations exist; integrated dynamic public account service remains incomplete"
+    },
+    {
       "id": "new-account",
       "steps": [
         "generate stable account ID and controller key",
@@ -437,6 +491,6 @@
   "conformance": {
     "positive_vectors": "specs/identity/account-authorization-v1-vectors.json",
     "negative_vectors": "specs/identity/account-authorization-v1-negative-vectors.json",
-    "required_cross_implementation": "account create, read, update, close, device revocation, role grant/revoke, stale epoch, wrong domain, expired delegation, unknown capability and recovery replay, role catalog immutability and retirement, unresolved external closure obligations, bilateral control migration recovery"
+    "required_cross_implementation": "account create, read, update, close, device revocation, role grant/revoke, stale epoch, wrong domain, expired delegation, unknown capability and recovery replay, role catalog immutability and retirement, unresolved external closure obligations, bilateral control migration recovery, account self-registration proof, recovery-member consent, initial-device proof, replay conflict, same-AccountId conflict, dynamic device enrollment and stale-device rejection"
   }
 }

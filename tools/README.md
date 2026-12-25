@@ -5,7 +5,7 @@
 | 工作 | 入口 | 范围 |
 | --- | --- | --- |
 | 首版综合检查 | [验收入口](verify_first_release.py) · [使用说明](../docs/current/architecture/first-release-verification.md) | 核对源码结构、门户声明、受控目录与 ZIP 内容。分发前加 `--require-current` 核对两个干净检出的提交 |
-| 标准冻结基线 | [verify_standard_baseline.py](verify_standard_baseline.py) · [test_standard_baseline.py](test_standard_baseline.py) | 注册剖面、能力、错误、证据、迁移、传输、模块层级和发布门槛 |
+| 标准冻结基线 | [verify_standard_baseline.py](verify_standard_baseline.py) · [test_standard_baseline.py](test_standard_baseline.py) · [账户与设备首次登记验证](test_account_onboarding.py) | 注册剖面、能力、错误、证据、迁移、传输、模块层级和发布门槛 |
 | 本地规约回归 | [verify.py](verify.py) · [验证目录](../conformance/README.md) | 支持快速向量、本地并行复验、模块映射与功能契约测试。单独运行 Rust 测试 |
 | 架构与发布需求 | [verify_architecture.py](verify_architecture.py) · [verify_module_map.py](verify_module_map.py) · [verify_module_contracts.py](verify_module_contracts.py) · [verify_release_design.py](verify_release_design.py) | 模块类型、系统交叉表、角色依赖、剖面绑定与生成视图检查。变更映射后生成索引，变更功能契约后生成模块功能文档 |
 | 模型与容量 | [模型目录](models/) · [区域容量模拟](models/simulate_region_capacity.py) · [跨域转移](models/model_federated_transfer.py) | 固定种子或状态空间模型，不能直接作为单区实测人数上限 |

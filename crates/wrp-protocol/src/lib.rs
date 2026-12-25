@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fmt, net::IpAddr, str::FromStr};
 use wrp_core::{Intent, OperationId};
 
+pub mod account_onboarding;
 pub mod connectivity;
 pub mod content;
 pub mod control_migration_proof;
@@ -527,6 +528,14 @@ pub enum ProtocolError {
     InvalidAccountDocument,
     AccountDocumentBinding,
     AccountDocumentSignature,
+    InvalidAccountRegistration,
+    AccountRegistrationBinding,
+    AccountRegistrationSignature,
+    InvalidDeviceEnrollment,
+    DeviceEnrollmentBinding,
+    DeviceEnrollmentSignature,
+    DeviceEnrollmentStaleEpoch,
+    DeviceEnrollmentStaleRevision,
 }
 
 impl fmt::Display for ProtocolError {

@@ -99,6 +99,16 @@ def test_account_crud_contract_complete() -> None:
     assert {"CreateAccount", "ReadAccount", "UpdateAccount", "DeleteAccount"} <= names
 
 
+def test_account_onboarding_profile_registered_and_scoped() -> None:
+    contract = load_json(ROOT / "specs/identity/account-onboarding-v1-candidate.json")
+    registry = base()
+    profile = next(item for item in registry["profiles"] if item["id"] == "wrp.identity.account-onboarding/1.0.0")
+    assert profile["status"] == "candidate"
+    assert contract["authority_model"]["global_registry"] is False
+    assert contract["anti_abuse_and_connectivity"]["global_sybil_solution"] is False
+    assert (ROOT / "tools/test_account_onboarding.py").is_file()
+
+
 def test_account_permissions_do_not_inherit_across_domains() -> None:
     contract = load_json(ROOT / "specs/identity/account-authorization-v1-candidate.json")
     authorization = contract["authorization_model"]

@@ -1,0 +1,442 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openwrp.space/schemas/account-onboarding-v1-candidate.json",
+  "title": "WRP domain-scoped account and device onboarding candidate",
+  "type": "object",
+  "required": [
+    "schema",
+    "status",
+    "scope",
+    "authority_model",
+    "identifiers",
+    "registration",
+    "device_lifecycle",
+    "replay_and_concurrency",
+    "anti_abuse_and_connectivity",
+    "required_invariants",
+    "required_scenarios",
+    "implementation_status",
+    "conformance"
+  ],
+  "properties": {
+    "schema": {
+      "const": "wrp-identity-account-onboarding/1-candidate"
+    },
+    "status": {
+      "const": "candidate"
+    },
+    "scope": {
+      "type": "string",
+      "minLength": 80
+    },
+    "authority_model": {
+      "type": "object",
+      "required": [
+        "account_authority",
+        "domain_governance",
+        "global_registry",
+        "public_discovery",
+        "transport",
+        "portal"
+      ],
+      "properties": {
+        "global_registry": {
+          "const": false
+        },
+        "account_authority": {
+          "type": "string",
+          "minLength": 20
+        },
+        "domain_governance": {
+          "type": "string",
+          "minLength": 20
+        },
+        "public_discovery": {
+          "type": "string",
+          "minLength": 20
+        },
+        "transport": {
+          "type": "string",
+          "minLength": 40
+        },
+        "portal": {
+          "type": "string",
+          "minLength": 20
+        }
+      }
+    },
+    "identifiers": {
+      "type": "object",
+      "required": [
+        "account_id",
+        "device_id",
+        "operation_id",
+        "key_id"
+      ],
+      "properties": {
+        "account_id": {
+          "type": "string",
+          "minLength": 60
+        },
+        "device_id": {
+          "type": "string",
+          "minLength": 40
+        },
+        "operation_id": {
+          "type": "string",
+          "minLength": 35
+        },
+        "key_id": {
+          "type": "object",
+          "required": [
+            "algorithm",
+            "input_hex_prefix",
+            "suite_code",
+            "suite",
+            "input_suffix",
+            "rule"
+          ],
+          "properties": {
+            "algorithm": {
+              "const": "SHA-256"
+            },
+            "input_hex_prefix": {
+              "const": "7772702e6964656e746974792e6b65792d69642f3100"
+            },
+            "suite_code": {
+              "const": 1
+            },
+            "suite": {
+              "const": "Ed25519"
+            },
+            "input_suffix": {
+              "type": "string"
+            },
+            "rule": {
+              "type": "string",
+              "minLength": 40
+            }
+          }
+        }
+      }
+    },
+    "registration": {
+      "type": "object",
+      "required": [
+        "profile",
+        "commit_model",
+        "signed_subject",
+        "proofs",
+        "admission_checks",
+        "receipt",
+        "limits"
+      ],
+      "properties": {
+        "profile": {
+          "const": "wrp.identity.account-registration/1.0.0"
+        },
+        "commit_model": {
+          "type": "string",
+          "minLength": 100
+        },
+        "signed_subject": {
+          "type": "object",
+          "required": [
+            "encoding",
+            "fields_in_order"
+          ],
+          "properties": {
+            "encoding": {
+              "type": "string",
+              "minLength": 60
+            },
+            "fields_in_order": {
+              "type": "array",
+              "minItems": 12,
+              "uniqueItems": true,
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "proofs": {
+          "type": "object",
+          "required": [
+            "controller",
+            "recovery",
+            "initial_device",
+            "signature_encoding"
+          ],
+          "properties": {
+            "controller": {
+              "type": "string",
+              "minLength": 30
+            },
+            "recovery": {
+              "type": "string",
+              "minLength": 30
+            },
+            "initial_device": {
+              "type": "string",
+              "minLength": 30
+            },
+            "signature_encoding": {
+              "type": "string",
+              "minLength": 30
+            }
+          }
+        },
+        "admission_checks": {
+          "type": "array",
+          "minItems": 9,
+          "items": {
+            "type": "string",
+            "minLength": 20
+          }
+        },
+        "receipt": {
+          "type": "string",
+          "minLength": 100
+        },
+        "limits": {
+          "type": "object",
+          "required": [
+            "max_encoded_request_bytes",
+            "max_recovery_members",
+            "max_capabilities",
+            "max_capability_utf8_bytes",
+            "account_id_bytes",
+            "device_id_bytes",
+            "operation_id_bytes",
+            "key_id_bytes",
+            "public_key_bytes",
+            "signature_bytes"
+          ],
+          "properties": {
+            "max_encoded_request_bytes": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 65536
+            },
+            "max_recovery_members": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "max_capabilities": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 128
+            },
+            "max_capability_utf8_bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1024
+            },
+            "account_id_bytes": {
+              "const": 32
+            },
+            "device_id_bytes": {
+              "const": 32
+            },
+            "operation_id_bytes": {
+              "const": 16
+            },
+            "key_id_bytes": {
+              "const": 32
+            },
+            "public_key_bytes": {
+              "const": 32
+            },
+            "signature_bytes": {
+              "const": 64
+            }
+          }
+        }
+      }
+    },
+    "device_lifecycle": {
+      "type": "object",
+      "required": [
+        "profile",
+        "grant_subject",
+        "commit",
+        "revocation",
+        "same_key_reenrollment",
+        "time_boundary"
+      ],
+      "properties": {
+        "profile": {
+          "const": "wrp.identity.device-enrollment/1.0.0"
+        },
+        "grant_subject": {
+          "type": "object",
+          "required": [
+            "encoding",
+            "fields_in_order",
+            "signatures",
+            "recovery_context"
+          ],
+          "properties": {
+            "encoding": {
+              "type": "string",
+              "minLength": 40
+            },
+            "fields_in_order": {
+              "type": "array",
+              "minItems": 11,
+              "maxItems": 11,
+              "uniqueItems": true,
+              "items": {
+                "type": "string"
+              }
+            },
+            "signatures": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "string",
+                "minLength": 40
+              }
+            },
+            "recovery_context": {
+              "type": "string",
+              "minLength": 80
+            }
+          }
+        },
+        "commit": {
+          "type": "string",
+          "minLength": 60
+        },
+        "revocation": {
+          "type": "string",
+          "minLength": 60
+        },
+        "same_key_reenrollment": {
+          "type": "string",
+          "minLength": 50
+        },
+        "time_boundary": {
+          "type": "string",
+          "minLength": 60
+        }
+      }
+    },
+    "replay_and_concurrency": {
+      "type": "object",
+      "minProperties": 6
+    },
+    "anti_abuse_and_connectivity": {
+      "type": "object",
+      "required": [
+        "global_sybil_solution",
+        "domain_policy",
+        "transport_controls",
+        "application_authority",
+        "relay",
+        "discovery"
+      ],
+      "properties": {
+        "global_sybil_solution": {
+          "const": false
+        },
+        "domain_policy": {
+          "type": "string",
+          "minLength": 80
+        },
+        "transport_controls": {
+          "type": "string",
+          "minLength": 30
+        },
+        "application_authority": {
+          "type": "string",
+          "minLength": 60
+        },
+        "relay": {
+          "type": "string",
+          "minLength": 30
+        },
+        "discovery": {
+          "type": "string",
+          "minLength": 30
+        }
+      }
+    },
+    "required_invariants": {
+      "type": "array",
+      "minItems": 10,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 40
+      }
+    },
+    "required_scenarios": {
+      "type": "array",
+      "minItems": 12,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 25
+      }
+    },
+    "implementation_status": {
+      "type": "object",
+      "required": [
+        "current",
+        "existing_scoped_components",
+        "required_changes"
+      ],
+      "properties": {
+        "current": {
+          "const": "not_implemented_as_a_complete_self_service_profile"
+        },
+        "existing_scoped_components": {
+          "type": "array",
+          "minItems": 4
+        },
+        "required_changes": {
+          "type": "array",
+          "minItems": 5
+        }
+      }
+    },
+    "conformance": {
+      "type": "object",
+      "required": [
+        "positive_vectors",
+        "negative_vectors",
+        "canonical_encoding",
+        "required_cross_implementation",
+        "device_positive_vectors",
+        "device_negative_vectors"
+      ],
+      "properties": {
+        "positive_vectors": {
+          "const": "specs/identity/account-onboarding-v1-vectors.json"
+        },
+        "negative_vectors": {
+          "const": "specs/identity/account-onboarding-v1-negative-vectors.json"
+        },
+        "canonical_encoding": {
+          "type": "string",
+          "minLength": 30
+        },
+        "required_cross_implementation": {
+          "type": "string",
+          "minLength": 40
+        },
+        "device_positive_vectors": {
+          "const": "specs/identity/device-enrollment-v1-vectors.json"
+        },
+        "device_negative_vectors": {
+          "const": "specs/identity/device-enrollment-v1-negative-vectors.json"
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

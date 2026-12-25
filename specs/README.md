@@ -23,6 +23,7 @@
 
 | 账户、身份与分级授权 | [候选账户授权契约](identity/account-authorization-v1-candidate.json) · [账户正向向量](identity/account-authorization-v1-vectors.json) · [账户负向向量](identity/account-authorization-v1-negative-vectors.json) | `python tools/verify_standard_baseline.py` 与 `python tools/test_standard_baseline.py` |
 
+| 账户首次登记与设备加入 | [候选规约](identity/account-onboarding-v1-candidate.json) · [schema](identity/account-onboarding-v1-candidate.schema.json) · [账户注册向量](identity/account-onboarding-v1-vectors.json) · [设备加入向量](identity/device-enrollment-v1-vectors.json) | `python -m pytest tools/test_account_onboarding.py` |
 ## 标准冻结基线
 
 [WRP 1.0 首版标准基线](standards/WRP-1.0-baseline.md)统一定义标准、Framework、Runtime、Node、Domain、ReplicaGroup 和 Platform 的层级边界。

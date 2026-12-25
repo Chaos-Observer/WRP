@@ -1,0 +1,71 @@
+{
+  "schema": "wrp-identity-device-enrollment-negative-vectors/1",
+  "profile": "wrp.identity.device-enrollment/1.0.0",
+  "cases": [
+    {
+      "id": "wrong-domain",
+      "mutation": "replace domain_id without resigning",
+      "expect": "signature-invalid"
+    },
+    {
+      "id": "wrong-account",
+      "mutation": "replace account_id without resigning",
+      "expect": "signature-invalid"
+    },
+    {
+      "id": "stale-epoch",
+      "mutation": "submit expected_control_epoch below committed current epoch",
+      "expect": "stale-epoch"
+    },
+    {
+      "id": "stale-revision",
+      "mutation": "submit expected_account_revision below committed current revision",
+      "expect": "stale-revision"
+    },
+    {
+      "id": "controller-proof-missing",
+      "mutation": "omit controller and recovery authority proof",
+      "expect": "unauthorized"
+    },
+    {
+      "id": "insufficient-recovery-threshold",
+      "mutation": "supply fewer than threshold distinct recovery proofs",
+      "expect": "recovery-threshold"
+    },
+    {
+      "id": "new-device-proof-missing",
+      "mutation": "omit new device signature",
+      "expect": "missing-device-proof"
+    },
+    {
+      "id": "device-grant-modified",
+      "mutation": "add capability or change expiry after controller signed",
+      "expect": "signature-invalid"
+    },
+    {
+      "id": "device-key-id-mismatch",
+      "mutation": "replace device KeyId without replacing the public key",
+      "expect": "key-id-mismatch"
+    },
+    {
+      "id": "revoked-device-replay",
+      "mutation": "reuse an operation or enrollment incarnation after revocation",
+      "expect": "revoked-device"
+    },
+    {
+      "id": "unknown-capability",
+      "mutation": "request capability absent from the domain registry",
+      "expect": "unknown-capability"
+    },
+    {
+      "id": "minority-enrollment",
+      "mutation": "attempt commit without domain quorum",
+      "expect": "unavailable-no-mutation"
+    },
+    {
+      "id": "device-key-aliases-authority",
+      "mutation": "set the new device key equal to the current controller or a recovery key",
+      "expect": "authority-key-separation"
+    }
+  ]
+}

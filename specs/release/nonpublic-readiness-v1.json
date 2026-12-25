@@ -1,6 +1,6 @@
 {
   "schema": "wrp-nonpublic-readiness/1",
-  "baseline": "0.1.0-alpha.13",
+  "baseline": "WRP 01229d8; WRP-Platform 5d38112; validated 2026-12-25",
   "generated_from": "docs/current/architecture/nonpublic-readiness.md",
   "status_vocabulary": [
     "done-scoped",
@@ -35,40 +35,38 @@
     {
       "id": "account-service-wire",
       "area": "Identity",
-      "status": "partial-local",
-      "blocker_class": "local-implementation",
+      "status": "done-scoped",
+      "blocker_class": "none",
       "local_required": true,
       "evidence": [
-        "crates/wrp-core/src/account_directory.rs",
+        "crates/wrp-node/src/services/directory/mod.rs",
+        "crates/wrp-node/src/services/directory/wire.rs",
         "crates/wrp-node/src/services/account_directory.rs",
-        "crates/wrp-node/src/services/account_region.rs",
-        "crates/wrp-node/src/services/account_assets/wire.rs",
+        "crates/wrp-node/tests/directory.rs",
+        "crates/wrp-node/tests/directory/native.rs",
         "crates/wrp-protocol/src/identity_document.rs",
-        "docs/current/runtime/account-document-v1.md",
         "specs/identity/account-document-v1-vectors.json",
         "specs/identity/account-document-v1-negative-vectors.json"
       ],
-      "verification": "transport-neutral bounded CRUD wire service passes create/read/update/close, controller binding, idempotence, paging, malformed-input and signed-document tests; strict durable publication rejects missing or stale replicated checkpoints; authenticated QUIC/session mounting, durable publisher keys, replicated checkpoint freshness beyond the injected adapter and independent implementation remain open",
-      "local_evidence": "transport-neutral bounded CRUD wire service and signed account-document generation/verification pass focused tests; an authenticated session adapter binds account scope and control epoch and rejects payload substitution or stale writes; strict durable-publication mode now requires the replication host to install a checkpoint at the current revision and rejects stale or absent confirmation; authenticated QUIC/session mounting, durable key custody and independent implementation remain open"
+      "verification": "Three-voter directory host provides native QUIC/mTLS account reads and writes, immutable account binding, expected-revision and control-epoch checks, operation lookup, signed GetSigned documents tied to a matching ReadIndex checkpoint, no-quorum refusal, leader/voter loss and three-process restart recovery. The scope is Genesis-enrolled clients and locally provisioned signing keys.",
+      "local_evidence": "Native portal-free three-process test passes account mutation, signature verification against the committed checkpoint, leader loss, minority refusal, full restart and exact original-operation lookup. No open registration, public client certificate onboarding, production key custody or cross-operator proof is claimed."
     },
     {
-      "id": "account-recovery-migration",
+      "id": "account-lifecycle-governance",
       "area": "Identity",
-      "status": "partial-local",
-      "blocker_class": "local-implementation",
+      "status": "done-scoped",
+      "blocker_class": "none",
       "local_required": true,
       "evidence": [
-        "crates/wrp-replication/tests/control_migration.rs",
-        "crates/wrp-core/src/account.rs",
-        "crates/wrp-replication/src/accounts.rs",
-        "crates/wrp-core/src/control_migration.rs",
-        "crates/wrp-replication/src/control_migration.rs",
-        "specs/identity/control-migration-v1-vectors.json",
-        "specs/identity/control-migration-v1-negative-vectors.json",
-        "docs/current/runtime/control-migration-v1.md"
+        "crates/wrp-core/src/account_directory/lifecycle.rs",
+        "crates/wrp-core/src/account_directory/lifecycle/tests.rs",
+        "crates/wrp-replication/src/directory/tests.rs",
+        "crates/wrp-node/tests/directory.rs",
+        "crates/wrp-node/tests/directory/native.rs",
+        "docs/current/architecture/account-authorization.md"
       ],
-      "verification": "close-pending, cancellation, threshold closure and bilateral control-authority migration must survive replay and restart",
-      "local_evidence": "Recovery threshold, cancellation, control-epoch checks and canonical account checkpoints are tested separately. The migration host tests two three-voter domains and durable recovery on loopback. Account closure stages, coupled recovery and cross-domain epoch fencing remain open."
+      "verification": "For pre-enrolled account policies, recovery-policy proposal and threshold approval, epoch fencing, close-pending request, cancellation, duty record, guardian approval, waiting interval, final tombstone and idempotent result lookup commit through the replicated directory. Domain-scoped wall-clock and duty-service trust assumptions remain explicit.",
+      "local_evidence": "Rust core tests and replicated three-voter QUIC lifecycle tests cover changed policy, old-session fencing, close/cancel/finalize and receipt lookup; replication snapshot round-trip and portal-free restart test preserve committed account state. Clock authenticity and non-Genesis recovery admission are excluded from this scoped gate."
     },
     {
       "id": "control-migration",
@@ -112,16 +110,19 @@
     {
       "id": "role-directory-wire",
       "area": "Authorization",
-      "status": "partial-local",
-      "blocker_class": "local-implementation",
+      "status": "done-scoped",
+      "blocker_class": "none",
       "local_required": true,
       "evidence": [
         "crates/wrp-core/src/role_directory.rs",
         "crates/wrp-node/src/services/role_directory.rs",
-        "specs/identity/account-authorization-v1-candidate.json"
+        "crates/wrp-node/src/services/directory/mod.rs",
+        "crates/wrp-node/tests/directory/roles.rs",
+        "crates/wrp-node/tests/directory/fixture.rs",
+        "docs/current/architecture/module-status.md"
       ],
-      "verification": "bounded versioned role service passes proposal, approval, epoch activation, immutable-role retirement, grant/revoke, audit and malformed-input tests; authenticated QUIC/session mounting and governance-signature verification remain open",
-      "local_evidence": "bounded role service passes proposal, approval, epoch activation, immutable-role retirement, grant/revoke, audit and malformed-input tests; the authenticated session adapter binds the domain and policy epoch and rejects stale writes; authenticated QUIC/session mounting, governance-signature verification and replicated decision binding remain open"
+      "verification": "A three-voter directory group provides domain-bound native QUIC/mTLS role-catalog, proposal, threshold approval, epoch activation, immutable-role retirement, grant/revoke, audit paging and session-fencing behavior for Genesis-enrolled governance actors.",
+      "local_evidence": "Rust role state tests plus actual QUIC replicated browser-independent service tests pass with stale epoch, wrong domain, malformed operation, grant/revoke, lost acknowledgement and committed receipt recovery. Governance identities and node public keys remain locally provisioned. Independent-operator key rotation is outside this scope."
     },
     {
       "id": "multiwriter-replication",
@@ -231,7 +232,7 @@
         "docs/current/runtime/im-moderation-v1.md"
       ],
       "verification": "mailbox retry, multi-device state, abuse report, revoke and offline delivery operations need explicit service contracts",
-      "local_evidence": "wrp-im moderation module compiles with cargo check in decoded verification workspace; existing encrypted MLS vector fixture prevents the aggregate wrp-im test target from running here, while the module has actor-bound, stale-write and terminal-transition unit coverage"
+      "local_evidence": "The complete Rust workspace all-target test run passed in a low-debug verification build, including the current IM MLS, device enrollment, backup and moderation unit tests. Product-level IM operations remain partial because mailbox service contracts, crash-safe outbox, multi-device state and independent E2EE review are still incomplete."
     },
     {
       "id": "im-production-crypto",
@@ -342,16 +343,87 @@
         "docs/current/architecture/system-gap-register.md"
       ],
       "verification": "jurisdiction, retention, data-subject and incident-response policies reviewed by responsible operators"
+    },
+    {
+      "id": "account-self-registration",
+      "area": "Identity",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "docs/current/architecture/account-onboarding.md",
+        "specs/identity/account-onboarding-v1-candidate.json",
+        "specs/identity/account-onboarding-v1-candidate.schema.json",
+        "specs/identity/account-onboarding-v1-vectors.json",
+        "specs/identity/account-onboarding-v1-negative-vectors.json",
+        "tools/test_account_onboarding.py",
+        "specs/identity/device-enrollment-v1-vectors.json",
+        "specs/identity/device-enrollment-v1-negative-vectors.json",
+        "crates/wrp-protocol/src/account_onboarding.rs",
+        "crates/wrp-replication/src/directory.rs"
+      ],
+      "verification": "Cross-check a user-selected-domain account registration and device-enrollment proof profile, exact canonical signing bytes, replay semantics and admission limits. Dynamic key binding and unique AccountId registration still need integration into the replicated account-control authority without per-user Genesis seats.",
+      "local_evidence": "Rust wrp-protocol and an independent Python oracle agree on canonical CBOR, Ed25519 proofs, exact committed account scope/control epoch/revision, authority-key separation, and positive/negative registration and device vectors. The Rust network service still pre-enumerates accounts, recovery members and closure duty services in Genesis, so no self-service registration claim is made."
+    },
+    {
+      "id": "trusted-account-time",
+      "area": "Security/Identity",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "docs/current/architecture/account-authorization.md",
+        "docs/current/architecture/account-onboarding.md",
+        "crates/wrp-core/src/account_directory/lifecycle.rs",
+        "crates/wrp-replication/src/directory.rs"
+      ],
+      "verification": "Define the trust and recovery profile for expiry, closure grace intervals, challenge freshness and cross-domain checkpoint freshness; a single leader-sampled wall clock is not independent proof of elapsed time.",
+      "local_evidence": "Current leader time sample is committed consistently and clock regression is rejected, but time truth is not proven. Protocol-level time attestations, quorum/monotonic clock policy and forged-fast-clock tests remain open."
+    },
+    {
+      "id": "cross-service-identity-authorization",
+      "area": "Identity/Authorization",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "crates/wrp-core/src/authorization.rs",
+        "crates/wrp-core/src/account.rs",
+        "crates/wrp-node/src/services/account_directory.rs",
+        "crates/wrp-node/src/services/account_assets",
+        "crates/wrp-node/src/services/social_service.rs",
+        "crates/wrp-node/src/services/replicated_social.rs",
+        "specs/identity/account-onboarding-v1-candidate.json"
+      ],
+      "verification": "Every asset, world, social, IM, Agent and account service must consume the same domain-scoped account/device binding and recheck current revocation epoch at its committed decision boundary. Cross-service retries must retain one account operation and evidence reference.",
+      "local_evidence": "Account, asset, social and service-specific auth boundaries have dedicated state and QUIC tests, but no single shared account-control source and decision adapter is mounted across every business service. Shared revocation and recovery race tests remain open."
+    },
+    {
+      "id": "portal-live-account-service",
+      "area": "Platform",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "WRP-Platform/src/platform/PlatformConsole.tsx",
+        "WRP-Platform/src/platform/PlatformConsole.test.tsx",
+        "WRP-Platform/docs/platform-console.md",
+        "crates/wrp-node/src/bin/wrp-directory-client.rs",
+        "docs/current/architecture/account-onboarding.md"
+      ],
+      "verification": "A replaceable browser portal must discover and validate a chosen WRP domain, bind its user-selected account and device, connect to the native protocol service, show verified receipt/checkpoint state and recover unknown commits with the original operation ID. A third-party native client must retain parity.",
+      "local_evidence": "Current /console is explicitly a static preview and its buttons make no network request. Native account directory CLI and QUIC service work independently of the portal. Browser wallet/key custody, public user-key transport, account directory lookup and web-to-node authenticated connection remain unimplemented."
     }
   ],
   "latest_local_progress": {
-    "account_directory_wire": "implemented_and_tested_transport_neutral",
-    "role_directory_core_and_wire": "implemented_and_tested_transport_neutral",
-    "remaining_boundary": "node transport authentication, durable signatures, quorum evidence and signed identity documents are still required before either service is called a complete network endpoint",
-    "build_note": "full wrp-node test builds require low-debug settings on the current Windows host because the default page file is insufficient",
-    "content_provenance": "implemented_and_tested_bounded_manifest_binding",
-    "release_signing": "implemented_and_tested_offline_ed25519_manifest_tooling",
-    "control_migration": "implemented_and_tested_transport_neutral_bilateral_state_machine",
-    "account_document": "implemented_and_tested_bounded_signed_account_directory_document"
+    "account_directory_quic": "three-voter native QUIC/mTLS account and role directory, signed snapshot-bound reads, replay lookup, leader-loss refusal and process restart pass for Genesis-enrolled users",
+    "account_lifecycle_governance": "recovery threshold, cancellation, local duty record, wait, final tombstone and epoch fencing are committed through the directory log for pre-enrolled accounts",
+    "account_self_registration": "candidate profile, schema, vectors and Python oracle added; runtime remains Genesis-pre-enrolled",
+    "platform_console": "/console was corrected to static sample-only mode; it does not claim node connectivity",
+    "open_gaps": "self-service public user proof, dynamic device/key bindings, trusted time, shared cross-service revocation, account-backed browser adapter, public IPv6/multi-operator validation and signed production release"
+  },
+  "validated_commits": {
+    "WRP": "01229d8",
+    "WRP-Platform": "5d38112"
   }
 }

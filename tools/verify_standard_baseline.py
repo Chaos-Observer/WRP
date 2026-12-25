@@ -151,6 +151,24 @@ def validate_registry(registry: dict[str, Any]) -> list[str]:
     require(registered_account is not None, "account authorization profile is not registered")
     require(registered_account.get("schema") == "specs/identity/account-authorization-v1-candidate.schema.json", "account profile schema mismatch")
 
+    onboarding_path = ROOT / "specs/identity/account-onboarding-v1-candidate.json"
+    onboarding_schema_path = ROOT / "specs/identity/account-onboarding-v1-candidate.schema.json"
+    onboarding = load_json(onboarding_path)
+    onboarding_schema = load_json(onboarding_schema_path)
+    require(onboarding.get("schema") == "wrp-identity-account-onboarding/1-candidate", "account onboarding contract schema mismatch")
+    require(onboarding_schema.get("properties", {}).get("schema", {}).get("const") == onboarding["schema"], "account onboarding schema does not bind its contract")
+    require(onboarding.get("authority_model", {}).get("global_registry") is False, "account onboarding must not require a global registry")
+    require(onboarding.get("anti_abuse_and_connectivity", {}).get("global_sybil_solution") is False, "domain admission must not be misrepresented as global Sybil resistance")
+    onboarding_profile = next((item for item in profiles if item["id"] == "wrp.identity.account-onboarding/1.0.0"), None)
+    require(onboarding_profile is not None, "account onboarding profile is not registered")
+    require(onboarding_profile.get("schema") == "specs/identity/account-onboarding-v1-candidate.schema.json", "account onboarding profile schema mismatch")
+    for key in ("positive_vectors", "negative_vectors", "device_positive_vectors", "device_negative_vectors"):
+        target = ROOT / onboarding.get("conformance", {}).get(key, "")
+        require(target.is_file(), f"account onboarding missing {key}")
+        vector = load_json(target)
+        require(vector.get("cases"), f"account onboarding {key} has no cases")
+    require((ROOT / "tools/test_account_onboarding.py").is_file(), "account onboarding independent verifier is missing")
+
     module_catalog = registry.get("module_catalog", {})
     catalog_path = ROOT / module_catalog.get("source", "")
     require(catalog_path.is_file(), "module catalog source is missing")

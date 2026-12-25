@@ -1,0 +1,100 @@
+{
+  "schema": "wrp-identity-device-enrollment-vectors/1",
+  "cases": [
+    {
+      "profile": "wrp.identity.device-enrollment/1.0.0",
+      "id": "controller-approved",
+      "class": "positive",
+      "subject": {
+        "domain_id": "1111111111111111111111111111111111111111111111111111111111111111",
+        "account_id": "2222222222222222222222222222222222222222222222222222222222222222",
+        "operation_id": "1112131415161718191a1b1c1d1e1f20",
+        "expected_control_epoch": 2,
+        "expected_account_revision": 9,
+        "device_id": "5555555555555555555555555555555555555555555555555555555555555555",
+        "device_key_id": "26ba6eeb8a082d423bc7c2a698303a3a803fe0d6675447a15e434c461c29653b",
+        "device_public_key": "4fd099ccd47d7893dfe9ec24414ecb0d9b5420232aad30d91c465be33cbe65c4",
+        "capabilities": [
+          "social.read",
+          "world.interact"
+        ],
+        "expires_at_unix": 2000000000
+      },
+      "canonical_cbor_hex": "8b78247772702e6964656e746974792e6465766963652d656e726f6c6c6d656e742f312e302e305820111111111111111111111111111111111111111111111111111111111111111158202222222222222222222222222222222222222222222222222222222222222222501112131415161718191a1b1c1d1e1f20020958205555555555555555555555555555555555555555555555555555555555555555582026ba6eeb8a082d423bc7c2a698303a3a803fe0d6675447a15e434c461c29653b58204fd099ccd47d7893dfe9ec24414ecb0d9b5420232aad30d91c465be33cbe65c4826b736f6369616c2e726561646e776f726c642e696e7465726163741a77359400",
+      "proofs": {
+        "controller_signature_hex": "2d43a295778a3c484073a677b03d0efe175c7170404b20178fae7a530e37fb5457abe4e91ead96f5058f418d1d664ec2af1a3ccc55a633d0f5ec330b4b1b6208",
+        "recovery_signatures_hex": {},
+        "new_device_signature_hex": "c718a64fc57998ab5a4be3e2a47f7efee86c75a88b4c326158d059dc6d465773bab16a27a13263da4c7ff4547ce7b013086d25603385698c48ff73b2424f0f01"
+      },
+      "request_digest_sha256": "ecb3f82b8a372dcfbe5fdbe46d8ccfe7e68eaaaa32349af66681fac14f22f230",
+      "expected": "valid",
+      "account_context": {
+        "current_domain_id": "1111111111111111111111111111111111111111111111111111111111111111",
+        "current_account_id": "2222222222222222222222222222222222222222222222222222222222222222",
+        "current_control_epoch": 2,
+        "current_account_revision": 9,
+        "controller_public_key": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "recovery_threshold": 2,
+        "recovery_members": [
+          {
+            "key_id": "bca0fdbfde1fa4d3ed086cb84e75f9a3628c13693e5cce8e8957c756d7b6d0a4",
+            "public_key": "2543b92ff1095511476adc8369db6ddc933665a11978dda1404ee1066ca9559d"
+          },
+          {
+            "key_id": "c07e6e67ea0288f51a9bb142962a5062f48dc2312a4427cd6ccf8ba3cedb8397",
+            "public_key": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7"
+          }
+        ]
+      }
+    },
+    {
+      "profile": "wrp.identity.device-enrollment/1.0.0",
+      "id": "threshold-recovery-approved",
+      "class": "positive",
+      "subject": {
+        "domain_id": "1111111111111111111111111111111111111111111111111111111111111111",
+        "account_id": "2222222222222222222222222222222222222222222222222222222222222222",
+        "operation_id": "1112131415161718191a1b1c1d1e1f20",
+        "expected_control_epoch": 2,
+        "expected_account_revision": 9,
+        "device_id": "5555555555555555555555555555555555555555555555555555555555555555",
+        "device_key_id": "26ba6eeb8a082d423bc7c2a698303a3a803fe0d6675447a15e434c461c29653b",
+        "device_public_key": "4fd099ccd47d7893dfe9ec24414ecb0d9b5420232aad30d91c465be33cbe65c4",
+        "capabilities": [
+          "social.read",
+          "world.interact"
+        ],
+        "expires_at_unix": 2000000000
+      },
+      "canonical_cbor_hex": "8b78247772702e6964656e746974792e6465766963652d656e726f6c6c6d656e742f312e302e305820111111111111111111111111111111111111111111111111111111111111111158202222222222222222222222222222222222222222222222222222222222222222501112131415161718191a1b1c1d1e1f20020958205555555555555555555555555555555555555555555555555555555555555555582026ba6eeb8a082d423bc7c2a698303a3a803fe0d6675447a15e434c461c29653b58204fd099ccd47d7893dfe9ec24414ecb0d9b5420232aad30d91c465be33cbe65c4826b736f6369616c2e726561646e776f726c642e696e7465726163741a77359400",
+      "proofs": {
+        "controller_signature_hex": null,
+        "recovery_signatures_hex": {
+          "bca0fdbfde1fa4d3ed086cb84e75f9a3628c13693e5cce8e8957c756d7b6d0a4": "c7f3aad130ed1fe316371e68c3afb340a967ab7aabdf1e0298dc4d2e84ff092111935e24ddac83ead816a76754feead997b527b77c83ef09781d824794ade507",
+          "c07e6e67ea0288f51a9bb142962a5062f48dc2312a4427cd6ccf8ba3cedb8397": "19f8be0cff4c1be580760162599009ae4e6d57df81bb39cef745cc18ba00efd5cb80a6db3875e6a6b2aee85399c2c51d66d2f5b45b29a60ce6e6cfef98ea7d03"
+        },
+        "new_device_signature_hex": "c718a64fc57998ab5a4be3e2a47f7efee86c75a88b4c326158d059dc6d465773bab16a27a13263da4c7ff4547ce7b013086d25603385698c48ff73b2424f0f01"
+      },
+      "request_digest_sha256": "ecb3f82b8a372dcfbe5fdbe46d8ccfe7e68eaaaa32349af66681fac14f22f230",
+      "expected": "valid",
+      "account_context": {
+        "current_domain_id": "1111111111111111111111111111111111111111111111111111111111111111",
+        "current_account_id": "2222222222222222222222222222222222222222222222222222222222222222",
+        "current_control_epoch": 2,
+        "current_account_revision": 9,
+        "controller_public_key": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "recovery_threshold": 2,
+        "recovery_members": [
+          {
+            "key_id": "bca0fdbfde1fa4d3ed086cb84e75f9a3628c13693e5cce8e8957c756d7b6d0a4",
+            "public_key": "2543b92ff1095511476adc8369db6ddc933665a11978dda1404ee1066ca9559d"
+          },
+          {
+            "key_id": "c07e6e67ea0288f51a9bb142962a5062f48dc2312a4427cd6ccf8ba3cedb8397",
+            "public_key": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7"
+          }
+        ]
+      }
+    }
+  ]
+}

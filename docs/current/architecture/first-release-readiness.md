@@ -23,7 +23,7 @@
 | Security | preview | `wrp-transport-quic`、账户/角色/生命周期复制会话 | 生产密钥托管、密钥轮换、可验证时间证明和独立安全审计 |
 | IO | preview | Runtime input/effect、store journal | 真实硬件适配、长期压测和崩溃注入矩阵 |
 | Link / Connection | preview | discovery、QUIC、IPv6、迁移、中继 | 公网 IPv6、跨运营者目录和零配置验收 |
-| ID | preview | 预登记账户策略、QUIC/mTLS 账户目录、签名账户读取、恢复策略审批、可撤销关闭等待期和墓碑 | 开放注册、账户设备自助登记、多运营者时间证明、密钥轮换和完整控制域迁移 |
+| ID | preview | 预登记账户策略、三副本 QUIC/mTLS 目录、签名账户读取、恢复策略审批、可撤销关闭等待期和墓碑；[自助登记候选 profile](account-onboarding.md) 有 schema、签名向量和Rust canonical-CBOR/Ed25519 proof verifier 与 Python oracle | 目录仍按账户、恢复成员和 duty service 预登记；动态密钥绑定、应用层公开开户服务、设备目录接入、可信时间证明、多运营者 key rotation 和用户授权控制域迁移 |
 | Domain | preview | domain binding、epoch、policy | 多运营者信任、跨域最小规则集和争议处理 |
 | State | ready | operation、commit、checkpoint | 大规模状态分片与长期压缩策略 |
 | Authorization | preview | scoped capability、角色目录 Raft/QUIC 提案与撤销、账户生命周期主体和 epoch 围栏 | 跨业务模块统一执行、治理签名验证、动态撤销传播、审计导出和管理 UI |
@@ -65,7 +65,8 @@
 - 包明确标注 unsigned、single-operator 或 loopback 证据，不能标为 production ready。
 - 至少一个世界可以离线运行、导出检查点并由独立进程重放。
 - 至少一个账户资产操作能在丢失回执后查询原结果，并证明副作用只发生一次。
-- 账户与角色目录须通过独立原生客户端、三副本 QUIC 故障和原操作恢复测试。当前已覆盖目录场景，但尚未证明公网地址可达或跨运营者可信时间。
+- 预登记账户与角色目录已通过独立原生客户端、三副本 QUIC 故障和原操作恢复测试。当前证据不覆盖公网地址可达、跨运营者可信时间，也不覆盖自助注册与设备 onboarding 的 Rust 运行时。
+- 当前账户目录验证的是 Genesis 预登记用户和本域治理。候选自助注册文件不等于开户 API 已实现。完整面向真实用户的首版分发必须完成动态注册、恢复密钥绑定与设备撤销联动，或明确将包限定为运营者预配置的邀请制测试组。
 - 任何公网 IPv6、跨运营者、E2EE 或生产密钥结论都必须附带独立网络和独立身份的证据。
 
 ## 继续演进的拆分触发器

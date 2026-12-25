@@ -1,0 +1,86 @@
+{
+  "schema": "wrp-identity-account-onboarding-negative-vectors/1",
+  "profile": "wrp.identity.account-registration/1.0.0",
+  "cases": [
+    {
+      "id": "wrong-domain",
+      "mutation": "replace domain_id without resigning",
+      "expect": "signature-invalid"
+    },
+    {
+      "id": "wrong-policy-digest",
+      "mutation": "replace admission_policy_digest without resigning",
+      "expect": "signature-invalid"
+    },
+    {
+      "id": "wrong-account-id",
+      "mutation": "replace account_id without resigning",
+      "expect": "signature-invalid"
+    },
+    {
+      "id": "wrong-controller-key-id",
+      "mutation": "replace controller_key_id but keep controller public key and signature",
+      "expect": "key-id-mismatch-or-signature-invalid"
+    },
+    {
+      "id": "wrong-controller-signature",
+      "mutation": "flip one signature bit",
+      "expect": "signature-invalid"
+    },
+    {
+      "id": "wrong-recovery-signature",
+      "mutation": "replace one guardian signature with another guardian signature",
+      "expect": "signature-invalid"
+    },
+    {
+      "id": "missing-recovery-proof",
+      "mutation": "remove one required guardian proof",
+      "expect": "missing-required-proof"
+    },
+    {
+      "id": "duplicate-recovery-key",
+      "mutation": "repeat a recovery KeyId or public key",
+      "expect": "duplicate-recovery-member"
+    },
+    {
+      "id": "unsorted-recovery-keys",
+      "mutation": "reverse the recovery member order without changing signature",
+      "expect": "noncanonical-order-or-signature-invalid"
+    },
+    {
+      "id": "controller-as-recovery",
+      "mutation": "include the controller KeyId in recovery set",
+      "expect": "invalid-recovery-policy"
+    },
+    {
+      "id": "wrong-device-key-id",
+      "mutation": "replace initial_device_key_id while keeping device key and signature",
+      "expect": "key-id-mismatch-or-signature-invalid"
+    },
+    {
+      "id": "changed-device-capability",
+      "mutation": "add a capability after signing",
+      "expect": "signature-invalid"
+    },
+    {
+      "id": "zero-operation-id",
+      "mutation": "replace operation_id with sixteen zero bytes",
+      "expect": "invalid-operation"
+    },
+    {
+      "id": "operation-replay-conflict",
+      "mutation": "reuse an operation ID with another signed subject",
+      "expect": "operation-conflict"
+    },
+    {
+      "id": "duplicate-account-id",
+      "mutation": "submit a new valid operation for an already-active AccountId",
+      "expect": "existing-authority-conflict"
+    },
+    {
+      "id": "initial-device-key-aliases-authority",
+      "mutation": "set the initial device KeyId and public key equal to the controller or a recovery member",
+      "expect": "authority-key-separation"
+    }
+  ]
+}

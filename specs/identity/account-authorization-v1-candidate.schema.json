@@ -29,8 +29,50 @@
         "agent_id",
         "domain_id",
         "identity_document",
-        "directory"
-      ]
+        "directory",
+        "self_registration",
+        "device_enrollment"
+      ],
+      "properties": {
+        "self_registration": {
+          "type": "object",
+          "required": [
+            "profile",
+            "specification",
+            "authority",
+            "transport_identity",
+            "current_status"
+          ],
+          "properties": {
+            "profile": {
+              "const": "wrp.identity.account-registration/1.0.0"
+            },
+            "specification": {
+              "const": "specs/identity/account-onboarding-v1-candidate.json"
+            },
+            "current_status": {
+              "const": "candidate_profile_not_implemented_end_to_end"
+            }
+          }
+        },
+        "device_enrollment": {
+          "type": "object",
+          "required": [
+            "profile",
+            "specification",
+            "authority",
+            "current_status"
+          ],
+          "properties": {
+            "profile": {
+              "const": "wrp.identity.device-enrollment/1.0.0"
+            },
+            "specification": {
+              "const": "specs/identity/account-onboarding-v1-candidate.json"
+            }
+          }
+        }
+      }
     },
     "account_lifecycle": {
       "type": "object",
@@ -82,7 +124,7 @@
     },
     "account_workflows": {
       "type": "array",
-      "minItems": 4
+      "minItems": 6
     },
     "conformance": {
       "type": "object",
