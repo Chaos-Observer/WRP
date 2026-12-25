@@ -1,6 +1,6 @@
 # WRP · 世界运行协议
 
-[English](README.md) · [开发者手册](docs/README.md) · [机器规约](specs/README.md) · [节点运行](docs/current/operations/node-guide.md) · [发布验收](docs/current/release-design/artifact-procedure.md)
+[English](README.md) · [开发者手册](docs/README.md) · [机器规约](specs/README.md) · [节点运行](docs/current/operations/node-guide.md) · [发布验收](docs/current/release-design/artifact-procedure.md) · [工程审查](docs/current/architecture/repository-audit-20261225.md)
 
 WRP 是面向持续运行世界的开放协议与 Rust 参考运行时。一个“世界”可以是游戏、社交空间、AI 协作场所、数字孪生、仿真系统，也可以是这些实例的组合。协议定义独立节点如何识别参与者、授权操作、协调冲突写入、复制状态、交换内容并在故障后恢复。
 
