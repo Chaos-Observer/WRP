@@ -1,187 +1,151 @@
-# WRP 工程全量审查与整理记录
+# WRP 工程审查与发布基线
 
-审查时间为 2026-12-25。审查范围包括 `WRP`、`WRP-Platform`、本地受控预览目录、隔离 Rust 验证工作区、文档入口、机器契约、验证工具和可重建缓存。
+审查时间为 2026-12-25。范围覆盖 WRP 主仓库、WRP-Platform 门户仓库、当前规格与架构文档、账户目录生命周期实现、受控预览文件、测试证据、发布工作流和 openwrp.space DNS 状态。
 
-## 审查结论
+本记录以 WRP 源码提交 01229d8 与 WRP-Platform 提交 5d38112 为验证基线。远端最后一次 fetch 时，WRP 分支指向 863495f，Platform 分支指向 e447489。两个远端在 fetch 时均没有领先本地的新提交。
 
-当前工程已经形成清晰的双仓库边界。
+## 结论摘要
 
-- `WRP` 是标准、规约、Rust 参考运行时、复制适配器、节点程序、验证工具和发布定义的主仓库。
-- `WRP-Platform` 是可替换的 Web 门户、3D 客户端、运行工作台和浏览器验证工程。
-- 门户不持有域权威、账户私钥、资产铸造权或世界状态决定权。
-- 27 个逻辑模块由 12 个 Rust crate 分层承载，模块与 crate 不做机械一一对应。
-- 当前两个 Git 工作区都干净，并且分支与远程同步。
-- 当前发布目录只保留 `0.1.0-alpha.13` 受控预览。
+项目已经形成可解释的双仓库结构。WRP 负责协议、规约、Rust 参考框架、节点、复制与存储适配器、验证工具及发布定义。WRP-Platform 是可替换的门户、创作界面与世界客户端。身份、权限、账户、资产与世界状态的最终权威属于用户选择并信任的 WRP 域。
 
-当前版本仍然是受控技术预览。它适合小范围分发、单机多进程验证、私有网络实验和浏览器验收，不应描述为全球公网生产平台。
+当前有 27 个逻辑模块，由 12 个 Rust crate 和跨 crate 的 Framework/Rust Runtime 组合实现。逻辑模块、crate、节点服务、世界实例属于不同架构层次，不应按名称一对一拆成目录。
 
-## 仓库边界
+此次修正了账户关闭和控制代次可被低层目录 API 绕过的问题。高风险账户生命周期动作现在由复制应用中的提案、阈值审批、责任服务记录和等待期状态机裁决。WRP-Platform 的 /console 也改成明确的静态示例预览，连接意图不会显示为真实 QUIC 会话或节点验证。
 
-### WRP
+本机 Windows 验证范围内，Rust、Python 和 Platform 的测试均通过。现有证据没有覆盖公网 IPv6、多运营者联邦、全球发现与中继、真实域名部署或生产签名发行。当前 alpha.13 受控预览包含 alpha.13 Web 与未重建的 alpha.11 原生载荷，不能代表本次源码。
 
-| 路径 | 责任 | 发布地位 |
+## 仓库职责与规模
+
+| 仓库 | 责任 | 验证基线 | Git 跟踪文件 |
+| --- | --- | --- | ---: |
+| WRP | 标准、候选规约、Rust Framework/Runtime、节点与域服务、复制适配、验证与发布 | wrp-v1-alpha，01229d8 | 940 |
+| WRP-Platform | 可替换 Web 门户、世界客户端、社交与资产界面、浏览器验证 | main，5d38112 | 228 |
+
+WRP 文件边界和第一版分布式设计分别见[工作区边界](workspace-boundaries.md)与[第一版分布式设计](../first-distributed-design.md)。Platform 责任和静态工作台边界见[架构说明](https://github.com/Chaos-Observer/WRP-Platform/blob/main/docs/architecture.md)与[工作台说明](https://github.com/Chaos-Observer/WRP-Platform/blob/main/docs/platform-console.md)。
+
+## 模块与实现分层
+
+模块目录仍按协议语义和依赖层组织，不按每个名称强行新建 crate。
+
+| 层 | 逻辑模块 | 主要承载 |
 | --- | --- | --- |
-| `crates/wrp-core` | 确定性身份、账户、授权、资产、Agent、仲裁和状态原语 | Rust 核心库 |
-| `crates/wrp-protocol` | 线协议、身份文档、证明、互操作和演进 profile | 规范参考实现 |
-| `crates/wrp-framework` | 角色契约、模块目录、组合计划和生命周期抽象 | 本地 Framework |
-| `crates/wrp-replication` | OpenRaft 应用、检查点、恢复和复制适配器 | crash-fault 参考适配器 |
-| `crates/wrp-node` | 节点、服务、客户端、Runtime 和可执行程序 | 参考 Node |
-| `crates/wrp-transport-quic` | QUIC、TLS、证书 pin 和路径适配 | 传输适配器 |
-| `crates/wrp-store` | 本地日志、效果队列和存储生命周期 | 本地存储适配器 |
-| `crates/wrp-world` | Helios、Alpine、交互、区域和世界规则 | 参考世界规则 |
-| `crates/wrp-world-store` | 世界 SQLite 适配器 | 运营者本地格式 |
-| `crates/wrp-social` | 社交状态、同意、房间、内容和 IM envelope 边界 | 社交核心 |
-| `crates/wrp-social-store` | 社交 journal 和 checkpoint | 社交本地存储 |
-| `crates/wrp-im` | MLS 绑定、设备密钥和备份 profile | experimental |
-| `specs` | 规范、schema、向量、发布矩阵和验证记录 | 规范事实源 |
-| `docs/current` | 当前设计、运行手册和发布边界 | 当前文档事实源 |
-| `tools` | 结构检查、conformance、发布和多机验证工具 | 验证工具 |
-| `experiments` | WRP-Link 和离线实验 | 非生产实验 |
+| 协议基础 | Protocol、Security、IO、Connection、Evolution | wrp-protocol、wrp-transport-quic、specs |
+| 主体与授权 | Identity、Domain、Authorization、Vault | wrp-core、wrp-node、账户/角色目录服务 |
+| 状态与运维 | State、Event、Store、Replication、Runtime、Ops | wrp-store、wrp-replication、wrp-node |
+| 计算与创作 | Content、Compute、Agent、SDK | wrp-core、wrp-protocol、wrp-node 与 tools |
+| 资产与交互 | Asset、Things、Interaction | wrp-core、wrp-world、wrp-node |
+| 社交与通信 | Social、IM、Arbitration | wrp-social、wrp-im、wrp-node |
+| 世界与示例 | World、Examples | wrp-world、wrp-world-store、Platform 世界客户端 |
 
-### WRP-Platform
+模块映射的机器可读事实源是 [module-map-v1.json](../../../specs/architecture/module-map-v1.json)。功能状态与 crate 映射分别由 [module-status.md](module-status.md)、[module-functions.md](module-functions.md) 维护。演进触发条件见 [workspace-boundaries.md](workspace-boundaries.md)。
 
-| 路径 | 责任 |
-| --- | --- |
-| `src/shell` | 导航、目录、账户入口和平台布局 |
-| `src/platform` | 节点、域、角色、能力和活动工作台 |
-| `src/worlds` | Helios、Alpine、Pelagos 和 Orionis 客户端 |
-| `src/content` | 内容清单、生成器和创作入口 |
-| `src/protocol` | 浏览器侧 schema、恢复和 companion 边界 |
-| `src/social` | 社交和消息体验适配 |
-| `src/assets` | 账户资产和持仓视图 |
-| `tests` | Vitest、Playwright、集成和 portal independence 验证 |
-| `tools` | 静态站点、发布清单、下载和验证工具 |
-| `deploy` | `openwrp.space` 的托管配置 |
-| `labs` | 隔离的观察和回放实验，不进入 Web 构建 |
+目录结构已经能表达共享核心与可替换实现边界。未来当接口、依赖图、发布周期或独立安全审查出现真实分歧时，再依照拆分门槛拆 crate，避免空壳目录和重复规范。
 
-## 逻辑模块整理
+## 本轮完成的审查修正
 
-WRP 当前有 27 个逻辑模块。它们由 Framework 契约描述，再由多个 crate 组合实现。
+### 账户生命周期与复制目录
 
-| 模块组 | 模块 |
-| --- | --- |
-| 基础协议 | Protocol、Security、IO、Connection、Evolution |
-| 身份与权限 | Identity、Domain、Authorization、Vault |
-| 状态与运行 | State、Event、Store、Replication、Runtime、Ops |
-| 计算与内容 | Content、Compute、Agent、SDK |
-| 资产与事物 | Asset、Things、Interaction |
-| 社交与通信 | Social、IM、Arbitration |
-| 世界与实例 | World、Examples |
+- 账户生命周期状态机纳入复制目录应用，包含恢复策略变更、阈值审批、关闭申请、等待期撤销、责任服务记录、最终墓碑和控制代次围栏。
+- 低层 AccountDirectory API 和旧 transport-neutral 适配器拒绝直接关闭账户或单独提升控制代次。
+- 账户与角色目录应用 profile 升到 /2，旧 /1 日志不会被静默解释成新状态。
+- 注册仍为 Genesis 预登记。通用自助注册、账户与设备自助登记、跨运营者登记和全网发现还未实现。
+- 关闭等待时间由处理请求的节点采样并复制。复制保证各副本对采样值有序一致，不能证明该时间等于真实时间，也不证明采样节点当时为领导者。生产部署仍需可信时间证据或更强的策略。
 
-详细源码映射继续由 [`module-map-v1.json`](../../../specs/architecture/module-map-v1.json) 维护。模块状态和候选操作继续由 [`module-status.md`](module-status.md) 和 [`module-functions.md`](module-functions.md) 维护。这里不再复制一份容易过期的模块清单。
+当前能力边界和失败条件见[账户授权设计](account-authorization.md)与[首版 readiness](first-release-readiness.md)。
 
-## 文档治理
+### Platform 工作台
 
-文档按四个层次保留。
+- /console 当前展示的账户、设备、节点、域、角色和回执均为合成静态样例。
+- 页面按钮只记录页面内连接意图，不建立 QUIC/TLS 会话，不验证 EndpointDescriptor 或签名检查点，也不调用账户目录。
+- 对应测试验证连接意图不会发出网络请求，也不会将节点计为已验证。
+- Helios、Alpine、Pelagos、资产和社交路径仍有单独受控的本机 companion 验收。它们不等于完整账户管理门户、全球节点发现或多运营者联邦。
+- Orionis 仍是可玩的程序化视觉体验，尚未接入节点权威 DomainInstance。
 
-1. `specs` 保存规范、schema、向量和机器可读发布门槛。
-2. `docs/current` 保存当前架构、运行、域模型和操作手册。
-3. `README` 文件只提供入口、边界和最短运行路径。
-4. `experiments` 和验证记录保存实验范围，不得被引用为稳定协议能力。
+## 验证记录
 
-仓库内没有继续维护一套旧版文档目录。历史验证记录只保留在 `specs/validation`，并且每条记录必须写明时间、代码版本、传输范围、成员范围和未覆盖条件。
+| 范围 | 结果 | 能证明的边界 |
+| --- | --- | --- |
+| Python 一致性与模型测试 | 229 passed，399 subtests passed | 当前本机 Python 测试集 |
+| Rust workspace 编译 | cargo check --workspace --all-targets --locked 通过 | 当前 Windows 工作区与锁定依赖 |
+| Rust workspace 测试 | 83 个测试目标，634 passed，0 failed，4 ignored | 当前 Windows 工作区的全部目标。忽略项由仓库显式标记 |
+| Rust 格式与严格 Clippy | 在 Python 解码的源码镜像上通过 | 322 个 crate 源文件与 137 个 specs 文件和该镜像逐项比对一致 |
+| Platform 单元与组件测试 | 26 files，190 tests passed | 当前 Platform 工作区 |
+| Platform 生产构建与清单 | Vite build 通过，53 个静态文件 | 当前本地构建 |
+| Platform 静态站点校验 | 13 routes，29 个带哈希资源，148380 gzip 启动字节 | 本地构建产物与站点元数据 |
+| Platform 生产浏览器验收 | 24 passed | 当前本机浏览器的生产预览路径 |
+| alpha.13 工件清单 | verification.json 的 7 个文件项均通过 SHA-256 与长度核验 | 现存受控预览文件与其声明匹配 |
+| 本地 Markdown 链接 | [链接复核记录](../../../specs/validation/runs/repository-audit-20261225.json) | WRP 与 Platform 当前仓库内的相对链接 |
 
-## 已执行的整理
+Rust 测试日志来自主 Windows 工作区。另一次隔离镜像从零构建的全 workspace 测试在 wrp-node 大型测试目标编译期间被停止，没有把它计为通过。Rustfmt 在主工作区遇到文件系统编码视图错误时未能直接读取文件，因此格式和严格 Clippy 的结论来自已逐文件比对的 Python 解码镜像。这项环境差异不改变 Rust 测试日志，但应在后续提供标准干净构建机复核。
 
-本次只删除可重建或明确失效的内容。
+## 分布式验证层级
 
-- 删除 WRP 根目录和工具目录中的 Python `__pycache__`。
-- 删除 WRP `.pytest_cache`。
-- 删除 Platform `reports` 和 `test-results` 临时输出。
-- 删除隔离 Rust 工作区的 `target` 构建缓存。隔离源码、Cargo 清单和锁文件保留。
-- 删除 `WRP-Pilot-Release` 中 alpha.1、alpha.10、失败构建、`distribute` 和 `rc2` 残留。
-- 保留 `WRP-Pilot-Release/0.1.0-alpha.13` 的完整受控预览，因为它仍是当前可审计发布工件。
-- 保留 `.venv`、`node_modules`、`dist`、`artifacts` 和当前预览包，便于后续验证和分发。
-- 未修改主工作区中的加密或非 UTF-8 文件。
+| 层级 | 当前证据 | 当前不能据此声称 |
+| --- | --- | --- |
+| 单机 | Python、Rust、Platform 与浏览器测试通过 | 生产安全或公网稳定性 |
+| 单机多进程与复制服务 | 本机三副本目录/角色路径、QUIC 客户端、多数读取、撤权、丢失确认后的原操作恢复，以及单宿主复制世界浏览器场景通过 | 独立主机、独立运营者或真实公网路由 |
+| 多机私网 | 本轮没有执行其他物理主机验收 | 不作通过声明 |
+| 公网 IPv6 / QUIC | 当前 DNS 没有可用 A 或 AAAA 记录，域名仅返回权威 SOA 信息 | 全球节点可达性、零配置互联或中继故障切换 |
+| 多运营者互信 | 尚无实际跨组织部署记录 | 全网身份、跨域结算或公网联邦已具备 |
 
-## 当前验证基线
+本机三副本验证能证明受控流程的复制与故障路径，不替代用户设备之间的网络验收。本轮没有把局域网地址当成公网连通证据。
 
-### WRP
+## 文档与工程整理
 
-```text
-module boundaries       27 modules, 12 crates, 6 split triggers
-structural traceability 27 catalog entries, 12 workspace members + Link
-architecture            16 components, 16 interfaces, 16 decisions
-module contracts        55 roles, 151 candidate operations, 134 dependencies
-standard baseline       23 profiles, 27 modules, 9 release gates
-Python test suite       212 passed, 377 subtests passed
-```
+当前文档按事实来源分层。
 
-### WRP-Platform
+1. specs 保存版本化规约、schema、向量与机器门槛。
+2. docs/current 保存当前架构、域模型、运行手册和发布流程。
+3. 根 README 指向核心仓库职责、边界与最短运行路径。
+4. experiments 与验证记录说明受控实验范围，不能升级成稳定协议能力。
 
-```text
-Vitest                  26 files, 190 tests passed
-Vite build              passed
-release manifest        53 static files
-dist verification       13 routes, 29 hashed assets
-browser acceptance      19 passed
-```
+本轮审查保留了当前 alpha.13 供核验，清理了可重建缓存、失败预览目录、失效复盘文档与空目录。Rust 解码镜像保存在仓库外，Git 跟踪源码的逻辑内容没有因该镜像校验而改写。后续清理仍以可重建文件为限，不删除验证所需的受控预览。
 
-### Rust 边界
+WRP 与 Platform 的 GitHub Actions 文件目前只配置 workflow_dispatch 手动触发，没有 push、pull_request 或 schedule 自动任务。本地验证通过不能替代持续集成，合并前仍需按仓库说明手动运行对应检查。
 
-`wrp-node` 和 `wrp-replication` 的 Cargo 检查与控制迁移定向测试在解码后的隔离工作区通过。主 WRP workspace 仍不能直接完成完整 Cargo 构建，因为 `crates/wrp-im/Cargo.toml` 在当前工作区视图中不是标准 UTF-8 文本。这个限制已在发布材料中显式记录，不能将隔离结果写成主 workspace 完整构建结果。
+## alpha.13 与网站发布状态
 
-## 发布工件审计
+alpha.13 目录共有 9 个文件。verification.json 声明的 7 个载荷与说明文件，其 SHA-256 和长度均与实际文件匹配。该目录仍为 unsigned controlled preview。
 
-当前保留的 `0.1.0-alpha.13` 是受控预览，不是生产发布。
+- Web 载荷为 WRP-Platform alpha.13。
+- 原生载荷为早前检查过的 alpha.11，没有为 alpha.13 重建。
+- 两个载荷的源提交早于本轮源码基线。
+- 发布物没有签名，也没有独立运营者公网验收。
+- 所以 alpha.13 只能作为历史受控预览，不能作为当前源码的正式分发包。
 
-- Web 包版本为 alpha.13。
-- 原生包仍标记为 alpha.11 的已检查载荷。
-- 工件未签名。
-- 包内记录的源提交早于当前 WRP 最新提交。
-- 因此该包应被视为历史可审计预览，不能直接代表当前源码的完整重建结果。
+openwrp.space 当前没有可解析的 A 或 AAAA 地址记录。生产 HTTPS 尚未通过真实域名访问验证，网站没有上线证据。
 
-下一次正式分发前必须重新构建 alpha.14 或更高版本，并同时更新 Web、native、源提交、SBOM、SHA-256 清单和验证报告。不能只替换 `verification.json` 中的提交号。
+首次正式分发需要针对同一组 WRP 与 Platform 源提交重建完整工件，包含 Web 与原生载荷、SBOM、来源清单、SHA-256、签名、可复现构建证据和失败回滚说明。当前没有生成 alpha.14 工件。
 
-## 未完成能力
+## 后续未完成事项
 
-以下项目仍然是发布阻塞项或局部实现项。
+### 发布前优先级
 
-- 真实 QUIC/TLS 会话安装到账户目录和角色目录
-- 复制组自动注入 durable checkpoint
-- 控制迁移接入真实 OpenRaft host runner
-- 动态成员、撤销、替换和节点传输
-- 账户关闭、恢复和迁移失败恢复的端到端流程
-- IM MLS pending outbox 的 crash-safe 持久化和独立审计
-- Agent 的 OS 级 sandbox 和委托撤销
-- 统一备份、冷恢复和在线迁移
-- DomainInstance 权威接入两个完整 3D 世界
-- Platform 对真实账户、资产、IM、社交和世界服务的完整连接
-- 第二套独立 wire 实现
-- 公网 IPv6、全球独立运营者互信和零配置全球中继
-- 生产密钥托管、签名发布、SBOM 签名和可复现构建
-- 法律、隐私、治理和生产安全审查
+1. 将账户创建、设备登记、凭据更新和恢复成员登记定义成可互通、抗重放且带反滥用边界的协议流程。
+2. 为账户关闭等待期、跨运营者挑战和检查点新鲜度设计可信时间与证据来源。
+3. 将 DomainInstance 权威接入至少两个完整交互世界，并让物品、资源、AI-NPC 与跨区域操作使用可复制状态和明确冲突策略。
+4. 为目录、控制迁移与复制组补足持久检查点自动注入、在线恢复、冷恢复与保留边界。
+5. 完成 IM pending outbox 的崩溃恢复和独立加密审计。为 Agent 增加系统级沙箱、可撤销委托和资源预算。
+6. 接入真实的 Platform 账户与节点连接适配器，同时保持第三方客户端可以完成完整流程。
+7. 为 WRP 与 Platform 建立两套独立 wire conformance 实现，持续检查跨语言兼容。
 
-## 后续顺序
+### 公网与运营阶段
 
-### P0
-
-1. 解决 `wrp-im/Cargo.toml` 的受控解码和主 workspace 构建链路。
-2. 重新构建一套与当前两个仓库提交完全一致的 alpha.14 受控预览。
-3. 将账户服务和角色服务接入真实 QUIC session binding。
-4. 将复制 host 的 durable checkpoint 自动注入账户和控制迁移服务。
-
-### P1
-
-1. 完成控制迁移 OpenRaft host adapter。
-2. 增加账户关闭、恢复、迁移失败和冷恢复的跨进程演练。
-3. 完成 IM pending outbox crash recovery。
-4. 增加 Python 或其他语言的 wire-level conformance 实现。
-5. 将至少两个示例世界接入真实 DomainInstance 权威状态。
-
-### P2
-
-1. 进行真实三机 IPv6/QUIC 测量。
-2. 引入中继、地址迁移和零配置路径的独立运营者测试。
-3. 完成生产密钥、SBOM、签名、回滚和安全响应流程。
-4. 进行独立的 MLS/E2EE、隐私和治理审查。
+1. 配置 openwrp.space 的全球 DNS 与 HTTPS，并验证 IPv6 QUIC 直连。
+2. 验证 NAT 或防火墙受限环境的端点发现、身份绑定、转发中继、地址迁移和失联恢复。
+3. 使用独立运营者和不同网络进行多机测试，记录延迟、分区、重连、撤权与恢复证据。
+4. 建立正式发布密钥、签名轮换、SBOM 签名、可复现构建、安全响应和升级回滚流程。
+5. 完成独立安全、隐私、治理、内容审核与法律审查。
 
 ## 可复核入口
 
-- [WRP 文档入口](../README.md)
+- [WRP README](../../README.md)
+- [第一版分布式设计](../first-distributed-design.md)
 - [模块状态](module-status.md)
-- [工作区边界](workspace-boundaries.md)
+- [模块功能](module-functions.md)
+- [账户授权设计](account-authorization.md)
+- [首版 readiness](first-release-readiness.md)
 - [非公网 readiness](nonpublic-readiness.md)
-- [发布流程](../release-design/artifact-procedure.md)
-- [机器可读审计记录](../../../specs/validation/runs/repository-audit-20261225.json)
+- [发布工件流程](../release-design/artifact-procedure.md)
+- [机器可读审查记录](../../../specs/validation/runs/repository-audit-20261225.json)
 - [Platform 文档入口](https://github.com/Chaos-Observer/WRP-Platform/tree/main/docs)

@@ -1,58 +1,113 @@
 {
   "schema": "wrp.repository.audit/1",
   "audit_id": "repository-audit-20261225",
-  "created_utc": "2026-12-25T08:02:00Z",
-  "repositories": {
+  "created_utc": "2026-12-25T14:44:35Z",
+  "validated_baseline": {
     "WRP": {
       "path": "E:/other/WRP/WRP",
       "branch": "wrp-v1-alpha",
-      "commit": "4ab49f6",
-      "tracked_files": 923,
+      "validated_commit": "01229d8",
+      "remote_tip_at_last_fetch": "863495f",
+      "tracked_files": 940,
       "logical_modules": 27,
-      "rust_crates": 12,
-      "git_clean": true
+      "rust_crates": 12
     },
     "WRP-Platform": {
       "path": "E:/other/WRP/WRP-Platform",
       "branch": "main",
-      "commit": "e447489",
-      "tracked_files": 230,
-      "git_clean": true
+      "validated_commit": "5d38112",
+      "remote_tip_at_last_fetch": "e447489",
+      "tracked_files": 228
     }
   },
+  "architecture": {
+    "portal_authority": "replaceable client only",
+    "standard_and_runtime_authority": "participant-selected WRP domains",
+    "module_map_entries": 27,
+    "module_to_crate_mapping": "many-to-many by responsibility"
+  },
   "checks": {
-    "module_boundaries": "pass",
-    "module_map": "pass",
-    "module_contracts": "pass",
-    "standard_baseline": "pass",
-    "nonpublic_readiness": {
-      "done_scoped": 6,
-      "partial_local": 14,
-      "blocked_external": 3,
-      "deferred_product": 0
+    "wrp_python": "229 passed, 399 subtests passed",
+    "wrp_cargo_check": "pass, workspace all targets, locked dependencies",
+    "wrp_cargo_test": "83 targets, 634 passed, 0 failed, 4 ignored",
+    "wrp_rustfmt_and_strict_clippy": {
+      "status": "pass",
+      "method": "Python-decoded source mirror",
+      "parity": "322 crate source files and 137 specs files matched the mirror"
     },
     "platform_vitest": "26 files, 190 tests passed",
     "platform_build": "pass",
-    "platform_dist": "13 routes, 29 hashed assets",
-    "alpha13_sha256": "pass"
+    "platform_release_manifest": "53 static files",
+    "platform_dist": "13 routes, 29 hashed assets, 148380 gzip startup bytes",
+    "platform_production_browser": "24 passed",
+    "markdown_local_links": {
+      "WRP": {
+        "checked": 1332,
+        "missing": 0
+      },
+      "WRP-Platform": {
+        "checked": 82,
+        "missing": 0
+      }
+    },
+    "account_lifecycle_governance": "pass, replicated proposal/threshold approval/wait/closure flow; direct low-level bypass rejected",
+    "platform_console_connectivity_claims": "pass, static intent does not issue network requests or mark a node verified"
+  },
+  "distribution_evidence": {
+    "single_host": "Rust, Python, and browser suites pass on the current Windows host",
+    "single_host_replication": "controlled three-replica directory and replicated QUIC/world scenarios exercised",
+    "other_physical_hosts_this_audit": "not tested",
+    "public_ipv6": "not verified",
+    "independent_operators": "not verified",
+    "DNS": {
+      "domain": "openwrp.space",
+      "A_records": 0,
+      "AAAA_records": 0,
+      "SOA_present": true
+    },
+    "github_workflows": {
+      "WRP": "workflow_dispatch only",
+      "WRP-Platform": "workflow_dispatch only",
+      "automatic_push_pr_schedule_checks": false
+    }
+  },
+  "preview_artifact": {
+    "version": "0.1.0-alpha.13",
+    "files_total": 9,
+    "verification_manifest_entries": 7,
+    "manifest_entries_sha256_and_length_match": true,
+    "web_payload": "WRP-Platform 0.1.0-alpha.13",
+    "native_payload": "WRP 0.1.0-alpha.11, not rebuilt for alpha.13",
+    "signed": false,
+    "production_ready": false,
+    "source_matches_current_validation_baseline": false,
+    "new_alpha14_built": false
   },
   "cleanup": {
-    "removed_rebuildable_caches": true,
-    "removed_failed_and_obsolete_preview_directories": [
-      "alpha1",
-      "distribute",
-      "rc2",
-      "FAILED-BUILD.do-not-distribute",
-      "FAILED-checksums.txt",
-      "WRP-Pilot-0.1.0-alpha.10-win-x64.zip"
-    ],
-    "retained_preview": "WRP-Pilot-Release/0.1.0-alpha.13",
-    "encrypted_or_non_utf8_source_modified": false
+    "rebuildable_caches_removed": true,
+    "failed_and_obsolete_preview_directories_removed": true,
+    "stale_recap_documents_and_empty_directories_removed": true,
+    "alpha13_controlled_preview_retained": true,
+    "rust_decoded_mirror_kept_outside_git": true
   },
+  "known_gaps": [
+    "self-service account creation and device enrollment",
+    "trusted time evidence for account closure waits and cross-operator freshness",
+    "DomainInstance authority for Orionis and richer replicated world instances",
+    "automatic durable checkpoint injection, cold recovery, and history compaction boundaries",
+    "crash-safe IM pending outbox and independent E2EE review",
+    "OS-level Agent sandbox and revocable budgeted delegation",
+    "real account and node connection in Platform /console",
+    "second independent wire conformance implementation",
+    "public IPv6 discovery, relay, address migration, and multi-operator validation",
+    "production DNS/HTTPS, signed reproducible release, SBOM signing, and key operations",
+    "independent security, privacy, governance, legal, and safety review"
+  ],
   "release_boundary": {
-    "current_source_is_newer_than_alpha13_artifact": true,
-    "production_ready": false,
+    "public_production_ready": false,
     "public_ipv6_verified": false,
-    "next_artifact_requires_rebuild": true
+    "cross_operator_verified": false,
+    "site_online": false,
+    "alpha14_rebuild_required": true
   }
 }
