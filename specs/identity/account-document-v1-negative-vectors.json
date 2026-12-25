@@ -1,0 +1,29 @@
+{
+  "profile": "wrp.identity.account-document/1.0.0",
+  "reject": [
+    {
+      "name": "wrong-enrollment-key",
+      "reason": "document key is not the locally enrolled domain key"
+    },
+    {
+      "name": "wrong-checkpoint",
+      "reason": "document is bound to a different checkpoint"
+    },
+    {
+      "name": "tampered-display-name",
+      "reason": "signature no longer covers the record"
+    },
+    {
+      "name": "invalid-revision-order",
+      "reason": "updated revision precedes created revision"
+    },
+    {
+      "name": "unknown-json-field",
+      "reason": "strict envelope rejects additional fields"
+    },
+    {
+      "name": "closed-account-reuse",
+      "reason": "closed status is a tombstone and the AccountId cannot be recreated"
+    }
+  ]
+}

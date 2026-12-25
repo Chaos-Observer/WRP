@@ -1,0 +1,33 @@
+{
+  "profile": "wrp.identity.control-migration.receipt/1.0.0",
+  "reject": [
+    {
+      "name": "wrong-enrollment-key",
+      "reason": "public key is not the local domain trust anchor"
+    },
+    {
+      "name": "wrong-checkpoint",
+      "reason": "envelope checkpoint is not the expected local checkpoint"
+    },
+    {
+      "name": "phase-domain-mismatch",
+      "reason": "receipt domain is not the contract phase domain"
+    },
+    {
+      "name": "tampered-receipt",
+      "reason": "signature no longer covers the canonical receipt bytes"
+    },
+    {
+      "name": "unknown-json-field",
+      "reason": "strict envelope rejects fields outside the profile"
+    },
+    {
+      "name": "zero-or-short-signature",
+      "reason": "Ed25519 signature must be exactly 64 nonzero bytes"
+    },
+    {
+      "name": "empty-controller-set",
+      "reason": "control contract must bind at least one controller"
+    }
+  ]
+}

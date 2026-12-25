@@ -1,0 +1,41 @@
+{
+  "profile": "wrp.identity.control-migration/1.0.0",
+  "reject": [
+    {
+      "name": "activate-with-locked-receipt",
+      "reason": "receipt phase is not Relinquished"
+    },
+    {
+      "name": "relinquish-without-local-lock",
+      "reason": "source has no matching Locked record"
+    },
+    {
+      "name": "relinquish-with-local-accepted-only",
+      "reason": "source cannot treat a remote receipt as its local predecessor"
+    },
+    {
+      "name": "changed-contract-after-accept",
+      "reason": "terms, checkpoint or identity differs from the local contract"
+    },
+    {
+      "name": "wrong-domain-command",
+      "reason": "phase is committed by the opposite domain"
+    },
+    {
+      "name": "cancel-after-relinquish",
+      "reason": "cancel is only valid before source relinquishes"
+    },
+    {
+      "name": "equal-or-older-live-generation",
+      "reason": "an active migration for the same account fences it"
+    },
+    {
+      "name": "zero-or-max-generation",
+      "reason": "generation is outside the bounded contract range"
+    },
+    {
+      "name": "duplicate-operation-with-changed-body",
+      "reason": "operation identity is idempotent and payload-bound"
+    }
+  ]
+}

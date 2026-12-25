@@ -1,0 +1,33 @@
+{
+  "profile": "wrp.identity.control-migration.receipt/1.0.0",
+  "purpose": "Ed25519 envelope binding a control-migration receipt to its attesting domain and local checkpoint.",
+  "signed_encoding": "canonical CBOR array with sorted controller identities, independent of JSON ordering",
+  "required_bindings": [
+    "profile id",
+    "migration operation",
+    "AccountId",
+    "source DomainId",
+    "target DomainId",
+    "generation",
+    "controller set",
+    "contract checkpoint digest",
+    "terms digest",
+    "phase",
+    "receipt domain",
+    "receipt revision",
+    "signer domain",
+    "signer checkpoint",
+    "public key"
+  ],
+  "acceptance": [
+    "signature verifies against the locally enrolled public key",
+    "signer domain equals receipt domain",
+    "phase domain matches source for Locked/Relinquished/Cancelled and target for Accepted/Active",
+    "expected checkpoint equals the envelope checkpoint"
+  ],
+  "non_claims": [
+    "does not prove quorum finality",
+    "does not prove account ownership",
+    "does not activate a destination without applying the core state machine"
+  ]
+}

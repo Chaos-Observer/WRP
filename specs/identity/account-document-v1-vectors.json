@@ -1,0 +1,29 @@
+{
+  "profile": "wrp.identity.account-document/1.0.0",
+  "purpose": "Signed, bounded public account-directory read at a domain checkpoint.",
+  "signed_encoding": "canonical CBOR array independent of JSON property order",
+  "required_bindings": [
+    "profile id",
+    "AccountId",
+    "controller IdentityId",
+    "display name",
+    "status",
+    "control epoch",
+    "created revision",
+    "updated revision",
+    "signer DomainId",
+    "checkpoint digest",
+    "public key"
+  ],
+  "acceptance": [
+    "public key and signer domain match the local trust anchor",
+    "checkpoint equals the expected domain checkpoint",
+    "updated revision is not below created revision",
+    "unknown fields and oversized JSON are rejected"
+  ],
+  "non_claims": [
+    "does not grant account control",
+    "does not provide a global identity registry",
+    "does not prove the latest state without a fresh checkpoint policy"
+  ]
+}

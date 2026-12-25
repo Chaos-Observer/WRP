@@ -247,6 +247,54 @@
       "migration": "authenticated session mounting and signed identity-document responses remain required before promotion"
     },
     {
+      "id": "wrp.identity.account-document/1.0.0",
+      "kind": "identity-and-authorization",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/identity/account-document-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/identity/account-document-v1-negative-vectors.json"
+      ],
+      "implementations": [
+        "crates/wrp-protocol/src/identity_document.rs"
+      ],
+      "migration": "document field or signing binding changes require a new major profile and retained verification for the announced window"
+    },
+    {
+      "id": "wrp.identity.control-migration/1.0.0",
+      "kind": "identity-and-authorization",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/identity/control-migration-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/identity/control-migration-v1-negative-vectors.json"
+      ],
+      "implementations": [
+        "crates/wrp-core/src/control_migration.rs"
+      ],
+      "migration": "control handoff keeps the source and target receipt history; new phase or authority semantics require a new major profile"
+    },
+    {
+      "id": "wrp.identity.control-migration.receipt/1.0.0",
+      "kind": "evidence",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/identity/control-migration-receipt-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/identity/control-migration-receipt-v1-negative-vectors.json"
+      ],
+      "implementations": [
+        "crates/wrp-protocol/src/control_migration_proof.rs"
+      ],
+      "migration": "receipt encoding or binding changes require a new major profile and retained verification for the announced window"
+    },
+    {
       "id": "wrp.identity.role-directory/1.0.0",
       "kind": "identity-and-authorization",
       "status": "candidate",

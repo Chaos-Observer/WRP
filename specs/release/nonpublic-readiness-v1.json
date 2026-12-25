@@ -42,10 +42,13 @@
         "crates/wrp-core/src/account_directory.rs",
         "crates/wrp-node/src/services/account_directory.rs",
         "crates/wrp-node/src/services/account_region.rs",
-        "crates/wrp-node/src/services/account_assets/wire.rs"
+        "crates/wrp-node/src/services/account_assets/wire.rs",
+        "crates/wrp-protocol/src/identity_document.rs",
+        "specs/identity/account-document-v1-vectors.json",
+        "specs/identity/account-document-v1-negative-vectors.json"
       ],
       "verification": "transport-neutral bounded CRUD wire service passes create/read/update/close, controller binding, idempotence, paging and malformed-input tests; authenticated QUIC/session mounting and signed identity-document responses remain open",
-      "local_evidence": "cargo test -p wrp-node --lib account_directory --locked -j 1 passed 3 tests in the decoded verification workspace"
+      "local_evidence": "transport-neutral bounded CRUD wire service and signed account-document verification pass focused tests; authenticated QUIC/session mounting, durable publisher keys, checkpoint freshness and replicated responses remain open"
     },
     {
       "id": "account-recovery-migration",
@@ -55,9 +58,30 @@
       "local_required": true,
       "evidence": [
         "crates/wrp-core/src/account.rs",
-        "docs/current/architecture/account-authorization.md"
+        "docs/current/architecture/account-authorization.md",
+        "crates/wrp-core/src/control_migration.rs",
+        "specs/identity/control-migration-v1-vectors.json",
+        "docs/current/runtime/control-migration-v1.md"
       ],
-      "verification": "close-pending, cancellation, threshold closure and control-authority migration must survive replay and restart"
+      "verification": "close-pending, cancellation, threshold closure and bilateral control-authority migration must survive replay and restart"
+    },
+    {
+      "id": "control-migration",
+      "area": "Identity",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "crates/wrp-core/src/control_migration.rs",
+        "specs/identity/control-migration-v1-vectors.json",
+        "specs/identity/control-migration-v1-negative-vectors.json",
+        "docs/current/runtime/control-migration-v1.md",
+        "crates/wrp-protocol/src/control_migration_proof.rs",
+        "specs/identity/control-migration-receipt-v1-vectors.json",
+        "specs/identity/control-migration-receipt-v1-negative-vectors.json"
+      ],
+      "verification": "bilateral source lock, target accept, source relinquish, target activate and pre-relinquish cancel preserve one active side, generation fencing and exact replay",
+      "local_evidence": "wrp-core control_migration tests passed 3 tests and wrp-protocol signed control-migration receipt tests passed 2 tests in the decoded verification workspace; durable quorum receipts, authenticated transport and independent implementation remain open"
     },
     {
       "id": "authorization-core",
@@ -312,6 +336,7 @@
     "remaining_boundary": "node transport authentication, durable signatures, quorum evidence and signed identity documents are still required before either service is called a complete network endpoint",
     "build_note": "full wrp-node test builds require low-debug settings on the current Windows host because the default page file is insufficient",
     "content_provenance": "implemented_and_tested_bounded_manifest_binding",
-    "release_signing": "implemented_and_tested_offline_ed25519_manifest_tooling"
+    "release_signing": "implemented_and_tested_offline_ed25519_manifest_tooling",
+    "control_migration": "implemented_and_tested_transport_neutral_bilateral_state_machine"
   }
 }

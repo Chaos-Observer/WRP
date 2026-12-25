@@ -14,7 +14,9 @@ use wrp_core::{Intent, OperationId};
 
 pub mod connectivity;
 pub mod content;
+pub mod control_migration_proof;
 pub mod equivocation;
+pub mod identity_document;
 pub mod interop;
 pub mod membership;
 pub mod transfer_proof;
@@ -519,6 +521,12 @@ pub enum ProtocolError {
     InvalidTransferReceipt,
     TransferReceiptBinding,
     TransferReceiptSignature,
+    InvalidControlReceipt,
+    ControlReceiptBinding,
+    ControlReceiptSignature,
+    InvalidAccountDocument,
+    AccountDocumentBinding,
+    AccountDocumentSignature,
 }
 
 impl fmt::Display for ProtocolError {
