@@ -5,6 +5,7 @@
 //! authenticated controller. This module is deliberately transport-neutral and
 //! can be mounted by QUIC, loopback or another WRP connection adapter.
 use serde::{Deserialize, Serialize};
+use wrp_protocol::{Frame, MessageKind};
 use wrp_core::{
     account::AccountId,
     account_directory::{AccountDirectory, AccountRecord, DirectoryDecision, DirectoryError, DirectoryIntent},
@@ -142,16 +143,48 @@ impl Service {
         let envelope = decode(bytes)?;
         encode(&self.handle(actor, envelope.request))
     }
+
+    /// Adapter boundary for an authenticated node session. The caller must
+    /// verify the frame sender against the QUIC/TLS peer and map that peer to
+    /// `actor` before calling this method. The frame payload cannot replace
+    /// that mapping.
+    pub fn handle_authenticated_frame(
+        &mut self,
+        actor: IdentityId,
+        frame: &Frame,
+    ) -> Result<Response, ErrorCode> {
+        if frame.header.kind != MessageKind::Intent || frame.payload.len() > MAX_INPUT {
+            return Err(ErrorCode::InvalidRequest);
+        }
+        let envelope = decode(&frame.payload)?;
+        Ok(self.handle(actor, envelope.request))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use wrp_core::{account::AccountId, account_directory::DirectoryCommand, OperationId};
+    use wrp_protocol::{FrameHeader, NodeId, ProtocolVersion, WorldId};
 
     fn id(byte: u8) -> IdentityId { IdentityId([byte; 32]) }
     fn account(byte: u8) -> AccountId { AccountId([byte; 32]) }
     fn operation(byte: u8) -> OperationId { OperationId([byte; 16]) }
+    fn frame(payload: Vec<u8>) -> Frame {
+        Frame::new(
+            FrameHeader {
+                protocol: ProtocolVersion::CURRENT,
+                kind: MessageKind::Intent,
+                request: operation(99),
+                sender: NodeId([7; 32]),
+                world: WorldId([8; 32]),
+                hop: 0,
+                ttl_seconds: 30,
+            },
+            payload,
+        )
+        .unwrap()
+    }
     fn create(op: u8, revision: u64, byte: u8) -> DirectoryIntent {
         DirectoryIntent { operation: operation(op), expected_revision: revision, command: DirectoryCommand::Create { account: account(byte), controller: id(byte), display_name: format!("Account {byte}") } }
     }
@@ -189,5 +222,28 @@ mod tests {
         assert!(matches!(retry, Response::Decision(DirectoryDecision { replayed: true, .. })));
         assert!(matches!(service.handle(id(7), Request::Page { after: None, limit: 0 }), Response::Rejected { code: ErrorCode::InvalidPage }));
         assert!(matches!(service.handle(id(7), Request::Page { after: None, limit: MAX_PAGE + 1 }), Response::Rejected { code: ErrorCode::InvalidPage }));
+    }
+
+    #[test]
+    fn authenticated_frame_adapter_uses_session_actor_and_requires_intent_kind() {
+        let mut service = Service::default();
+        let payload = serde_json::to_vec(&Envelope {
+            profile: PROFILE.to_owned(),
+            request: Request::Apply { intent: create(8, 0, 8) },
+        })
+        .unwrap();
+        assert!(matches!(
+            service.handle_authenticated_frame(id(8), &frame(payload)),
+            Ok(Response::Decision(_))
+        ));
+        let mut bad = frame(serde_json::to_vec(&Envelope {
+            profile: PROFILE.to_owned(),
+            request: Request::Probe,
+        }).unwrap());
+        bad.header.kind = MessageKind::Hello;
+        assert_eq!(
+            service.handle_authenticated_frame(id(8), &bad),
+            Err(ErrorCode::InvalidRequest)
+        );
     }
 }

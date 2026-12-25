@@ -6,6 +6,7 @@
 //! and transport framing remain responsibilities of the node adapter.
 
 use serde::{Deserialize, Serialize};
+use wrp_protocol::{Frame, MessageKind};
 use wrp_core::{
     authorization::{Principal, StoredGrant},
     role_directory::{
@@ -278,6 +279,22 @@ impl Service {
         let envelope = decode(request)?;
         encode(&self.handle(actor, envelope.request))
     }
+
+    /// Adapter boundary for an authenticated node session. The caller must
+    /// verify the frame sender against the transport peer and resolve the
+    /// authenticated account/device/agent/service principal before invoking
+    /// this method. A request body never supplies the principal.
+    pub fn handle_authenticated_frame(
+        &mut self,
+        actor: Principal,
+        frame: &Frame,
+    ) -> Result<Response, ErrorCode> {
+        if frame.header.kind != MessageKind::Intent || frame.payload.len() > MAX_INPUT {
+            return Err(ErrorCode::InvalidRequest);
+        }
+        let envelope = decode(&frame.payload)?;
+        Ok(self.handle(actor, envelope.request))
+    }
 }
 
 #[cfg(test)]
@@ -288,6 +305,7 @@ mod tests {
         RoleDefinition, RoleId,
     };
     use wrp_core::role_directory::RoleCatalog;
+    use wrp_protocol::{FrameHeader, NodeId, ProtocolVersion, WorldId};
 
     fn id(value: u8) -> IdentityId {
         IdentityId([value; 32])
@@ -323,6 +341,22 @@ mod tests {
                 1,
             )
             .unwrap(),
+        )
+        .unwrap()
+    }
+
+    fn frame(payload: Vec<u8>) -> Frame {
+        Frame::new(
+            FrameHeader {
+                protocol: ProtocolVersion::CURRENT,
+                kind: MessageKind::Intent,
+                request: wrp_core::OperationId([9; 16]),
+                sender: NodeId([7; 32]),
+                world: WorldId([8; 32]),
+                hop: 0,
+                ttl_seconds: 30,
+            },
+            payload,
         )
         .unwrap()
     }
@@ -373,5 +407,19 @@ mod tests {
             ),
             Response::Rejected { code: ErrorCode::NotGovernor }
         ));
+    }
+
+    #[test]
+    fn authenticated_frame_adapter_rejects_non_intent_before_decoding() {
+        let mut service = Service::new(directory());
+        let mut frame = frame(serde_json::to_vec(&Envelope {
+            profile: PROFILE.to_owned(),
+            request: Request::Probe,
+        }).unwrap());
+        frame.header.kind = MessageKind::Decision;
+        assert_eq!(
+            service.handle_authenticated_frame(Principal::account(id(1)), &frame),
+            Err(ErrorCode::InvalidRequest)
+        );
     }
 }
