@@ -19,8 +19,11 @@ Before calling the service, a transport adapter can construct `SessionBinding` f
 The service checkpoint is the SHA-256 digest of a deterministic JSON envelope
 containing the profile, the directory revision and every account record in
 ascending `AccountId` order. This digest is a local commitment for the adapter.
-It is not a quorum certificate. A replicated host must supply the checkpoint
-that it has durably confirmed before publishing a document to another domain.
+It is not a quorum certificate. A host that may publish outside the local
+process should enable `require_durable_checkpoint` and call
+`install_durable_checkpoint` only after the replication group confirms the same
+revision and digest. The strict path rejects a missing checkpoint and rejects
+an installed checkpoint after any later local mutation.
 
 ## Verification contract
 
@@ -34,7 +37,7 @@ that it has durably confirmed before publishing a document to another domain.
    expected durable checkpoint.
 
 The service tests cover signature verification, checkpoint changes after a
-directory update, the no-key failure path, and account/control-epoch fencing for an authenticated session. The protocol vectors remain the
+directory update, the no-key failure path, account/control-epoch fencing for an authenticated session, and strict durable-checkpoint publication. The protocol vectors remain the
 portable conformance source for independent implementations.
 
 ## Boundary

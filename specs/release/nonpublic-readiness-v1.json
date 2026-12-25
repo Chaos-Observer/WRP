@@ -49,8 +49,8 @@
         "specs/identity/account-document-v1-vectors.json",
         "specs/identity/account-document-v1-negative-vectors.json"
       ],
-      "verification": "transport-neutral bounded CRUD wire service passes create/read/update/close, controller binding, idempotence, paging, malformed-input and signed-document tests; authenticated QUIC/session mounting, durable publisher keys, replicated checkpoint freshness and independent implementation remain open",
-      "local_evidence": "transport-neutral bounded CRUD wire service and signed account-document generation/verification pass focused tests; an authenticated session adapter now binds account scope and control epoch and rejects payload substitution or stale writes; the service fails closed without a publisher key and refreshes the checkpoint after updates; authenticated QUIC/session mounting, durable key custody and replicated checkpoint binding remain open"
+      "verification": "transport-neutral bounded CRUD wire service passes create/read/update/close, controller binding, idempotence, paging, malformed-input and signed-document tests; strict durable publication rejects missing or stale replicated checkpoints; authenticated QUIC/session mounting, durable publisher keys, replicated checkpoint freshness beyond the injected adapter and independent implementation remain open",
+      "local_evidence": "transport-neutral bounded CRUD wire service and signed account-document generation/verification pass focused tests; an authenticated session adapter binds account scope and control epoch and rejects payload substitution or stale writes; strict durable-publication mode now requires the replication host to install a checkpoint at the current revision and rejects stale or absent confirmation; authenticated QUIC/session mounting, durable key custody and independent implementation remain open"
     },
     {
       "id": "account-recovery-migration",

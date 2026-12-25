@@ -9,7 +9,6 @@ use ring::{
     signature::Ed25519KeyPair,
 };
 use serde::{Deserialize, Serialize};
-use zeroize::Zeroizing;
 use wrp_core::{
     account::AccountId,
     account_directory::{
@@ -19,6 +18,7 @@ use wrp_core::{
     IdentityId, OperationId,
 };
 use wrp_protocol::{identity_document::SignedAccountDocument, Frame, MessageKind};
+use zeroize::Zeroizing;
 
 pub const PROFILE: &str = "wrp.identity.account-directory/1.0.0";
 pub const MAX_INPUT: usize = 16 * 1024;
@@ -35,6 +35,24 @@ pub struct SessionBinding {
     pub account: AccountId,
     pub control_epoch: u64,
     pub enrollment: OperationId,
+}
+
+/// A checkpoint already confirmed by the account-control replication host.
+/// The account-directory service never derives this value for a remote
+/// publication. The host must install it after durable quorum confirmation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DurableCheckpoint {
+    pub revision: u64,
+    pub digest: [u8; 32],
+}
+
+impl DurableCheckpoint {
+    pub fn new(revision: u64, digest: [u8; 32]) -> Result<Self, ErrorCode> {
+        if digest == [0; 32] {
+            return Err(ErrorCode::CheckpointUnavailable);
+        }
+        Ok(Self { revision, digest })
+    }
 }
 
 impl SessionBinding {
@@ -134,6 +152,7 @@ pub enum ErrorCode {
     DocumentUnavailable,
     InvalidSigner,
     SessionBinding,
+    CheckpointUnavailable,
 }
 
 impl From<DirectoryError> for ErrorCode {
@@ -188,6 +207,8 @@ pub struct Service {
     directory: AccountDirectory,
     document_domain: Option<DomainId>,
     document_key_pkcs8: Option<Zeroizing<Vec<u8>>>,
+    durable_checkpoint: Option<DurableCheckpoint>,
+    require_durable_checkpoint: bool,
 }
 
 impl Service {
@@ -196,6 +217,30 @@ impl Service {
     }
     pub fn directory(&self) -> &AccountDirectory {
         &self.directory
+    }
+
+    /// Require an explicitly installed replicated checkpoint before a signed
+    /// account document can be published. This is the mode a node host must
+    /// use for any document that can leave the local account-control domain.
+    pub fn require_durable_checkpoint(mut self) -> Self {
+        self.require_durable_checkpoint = true;
+        self
+    }
+
+    /// Install the checkpoint that the replication host has durably confirmed.
+    /// The revision must describe the service's current directory state. A
+    /// later local mutation makes the installed checkpoint unusable until the
+    /// host installs the next confirmed checkpoint.
+    pub fn install_durable_checkpoint(
+        &mut self,
+        revision: u64,
+        digest: [u8; 32],
+    ) -> Result<(), ErrorCode> {
+        if revision != self.directory.revision() {
+            return Err(ErrorCode::CheckpointUnavailable);
+        }
+        self.durable_checkpoint = Some(DurableCheckpoint::new(revision, digest)?);
+        Ok(())
     }
 
     /// Configure the account-control signing key from an operator-owned key
@@ -249,8 +294,18 @@ impl Service {
             .document_key_pkcs8
             .as_deref()
             .ok_or(ErrorCode::DocumentUnavailable)?;
+        let checkpoint = match self.durable_checkpoint {
+            Some(checkpoint) if checkpoint.revision == self.directory.revision() => {
+                checkpoint.digest
+            }
+            Some(_) => return Err(ErrorCode::CheckpointUnavailable),
+            None if self.require_durable_checkpoint => {
+                return Err(ErrorCode::CheckpointUnavailable)
+            }
+            None => self.checkpoint(),
+        };
         let key = Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|_| ErrorCode::InvalidSigner)?;
-        let document = SignedAccountDocument::sign(record, domain, self.checkpoint(), &key)
+        let document = SignedAccountDocument::sign(record, domain, checkpoint, &key)
             .map_err(|_| ErrorCode::InvalidSigner)?;
         Ok(Response::SignedAccount { document })
     }
@@ -591,6 +646,70 @@ mod tests {
     }
 
     #[test]
+    fn durable_checkpoint_mode_requires_host_confirmation_and_fences_stale_state() {
+        let key = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+        let mut service = Service::default()
+            .with_document_signer(domain(7), key.as_ref())
+            .unwrap()
+            .require_durable_checkpoint();
+        service.handle(
+            id(7),
+            Request::Apply {
+                intent: create(10, 0, 7),
+            },
+        );
+        assert_eq!(
+            service.handle(
+                id(99),
+                Request::GetSigned {
+                    account: account(7)
+                },
+            ),
+            Response::Rejected {
+                code: ErrorCode::CheckpointUnavailable,
+            }
+        );
+        let local_digest = service.checkpoint();
+        service
+            .install_durable_checkpoint(service.revision(), local_digest)
+            .unwrap();
+        assert!(matches!(
+            service.handle(
+                id(99),
+                Request::GetSigned {
+                    account: account(7)
+                },
+            ),
+            Response::SignedAccount { .. }
+        ));
+        service.handle(
+            id(7),
+            Request::Apply {
+                intent: DirectoryIntent {
+                    operation: operation(11),
+                    expected_revision: 1,
+                    command: wrp_core::account_directory::DirectoryCommand::Update {
+                        account: account(7),
+                        expected_control_epoch: 0,
+                        display_name: "Changed".into(),
+                    },
+                },
+            },
+        );
+        assert_eq!(
+            service.handle(
+                id(99),
+                Request::GetSigned {
+                    account: account(7)
+                },
+            ),
+            Response::Rejected {
+                code: ErrorCode::CheckpointUnavailable,
+            }
+        );
+    }
+
+    #[test]
     fn signed_account_read_is_bound_to_current_directory_checkpoint() {
         let key = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
         let key_pair = Ed25519KeyPair::from_pkcs8(key.as_ref()).unwrap();
@@ -682,7 +801,9 @@ mod tests {
         ));
         let wrong_account = serde_json::to_vec(&Envelope {
             profile: PROFILE.to_owned(),
-            request: Request::Get { account: account(7) },
+            request: Request::Get {
+                account: account(7),
+            },
         })
         .unwrap();
         assert_eq!(
