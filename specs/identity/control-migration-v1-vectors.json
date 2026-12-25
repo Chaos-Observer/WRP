@@ -15,6 +15,16 @@
     "activate": "target creates Active from its local Accepted record and source Relinquished receipt",
     "cancel": "source creates Cancelled only from its local Locked record"
   },
+  "local_recovery": {
+    "replication_profile": "wrp-control-migration-raft-quic-alpha/2",
+    "evidence": "enrolled source Cancelled receipt for the exact contract at an independently approved checkpoint",
+    "release": "target records a local Released tombstone from Accepted or absent, never from Active",
+    "export": "Released has no signed v1 wire representation",
+    "sequences": [
+      ["lock@source", "accept@target", "cancel@source", "release@target"],
+      ["lock@source", "cancel@source", "release@target", "reject-delayed-accept@target"]
+    ]
+  },
   "invariants": [
     "AccountId and migration operation remain stable across both domains",
     "source and target never both expose Active for one migration",

@@ -32,6 +32,20 @@ A receiving adapter must compare the signer, public key and checkpoint with its 
 
 Machine-readable signed-receipt cases are in [control-migration-receipt-v1-vectors.json](../../../specs/identity/control-migration-receipt-v1-vectors.json) and [control-migration-receipt-v1-negative-vectors.json](../../../specs/identity/control-migration-receipt-v1-negative-vectors.json).
 
-## Current implementation boundary
+## Host admission and recovery
 
-The Rust core reference state machine and its local unit tests are implemented. The Rust protocol crate also implements the bounded signed-receipt envelope, production signing constructor, checkpoint binding and trust-anchor verification. The replication adapter now exposes `authenticated_apply`, which verifies the receipt and maps the only legal next transition before mutating the candidate state. The profile is still a candidate. Durable replicated decisions, authenticated node transport, a second independent wire implementation and public-network migration drills remain open before this profile can be promoted to stable or used as proof of global account mobility.
+The [replication host](../../../crates/wrp-replication/src/control_migration/host.rs) accepts locally authorized lock and cancellation requests. A remote request supplies bounded signed JSON only. A trusted operator supplies the independently approved checkpoint, enrolled signer and complete allowed contract. The two checkpoints have distinct meanings. The contract binds prior account state and the envelope binds the attesting domain's migration journal.
+
+A host signs the current phase only after `ReadIndex` and a read from that same Raft handle's applied SQLite state. Its commitment is SHA-256 over the profile-bound application checkpoint bytes. It never signs the historical receipt returned by replay. A follower, a member without quorum or a host configured for another domain cannot issue a current receipt. A write timeout has an unknown outcome. Re-read the same migration operation before retrying an identical command.
+
+The host accepts up to 32 controllers to stay within the 8 KiB JSON envelope even with large byte values. Repeated controller IDs are invalid. Controllers are sorted before CBOR encoding. Generation and revision are unsigned canonical decimal strings in JSON. The shared [wire examples](../../../specs/identity/control-migration-receipt-v1-vectors.json) cover every exported phase, including integers above the JavaScript safe range, with independent [Python verification](../../../tools/control_receipt_wire.py) and [Rust verification](../../../crates/wrp-protocol/src/control_migration_proof.rs).
+
+### Cancellation and replica upgrades
+
+A verified source `Cancelled` can arrive before or after a target has accepted. The target records a local `Released` tombstone under the original operation. A delayed lock cannot recreate a pending acceptance. A retry of a previously accepted command can return the original historical receipt but cannot make it publishable. The tombstone cannot overwrite an active target. A fresh migration uses a new operation. Local recovery adds no new phase to the signed v1 profile.
+
+The replica RPC profile is `wrp-control-migration-raft-quic-alpha/2`. Upgrade all enrolled replicas of this application together before accepting the new command. A v1 replica cannot replay a release. Retain the pre-upgrade checkpoint and do not roll back a live journal to a reader that cannot interpret its entries. Only the canonical empty state may precede domain initialization.
+
+## Verification boundary
+
+[Two three-voter groups](../../../crates/wrp-replication/tests/control_migration.rs) use real QUIC on IPv6 loopback, independent keys and six SQLite stores. Tests transfer signed JSON through the host API, replay and cancel operations, check loss of quorum, restore fresh snapshots and reopen every database. Inter-domain delivery here is an in-process test call. Account recovery and controller epoch fencing are separate from the migration ledger. End-to-end cross-operator delivery, secure key custody, membership changes and atomic enforcement against account writes remain open. No portal owns a key or authorizes a transition.

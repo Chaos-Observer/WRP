@@ -89,7 +89,7 @@ pub fn applications(catalog: &Catalog) -> crate::Result<Vec<ApplicationInfo>> {
         ),
         ApplicationInfo::embedded::<ControlMigrationApplication>(
             ("Identity", "authority_service"),
-            "Bilateral account-control migration state machine. Host supplies durable receipts and transport admission",
+            "Bilateral control migration with quorum-bound receipt signing. Host supplies controller authorization and inter-domain delivery",
         ),
         ApplicationInfo::embedded::<Agents>(
             ("Agent", "domain_service"),

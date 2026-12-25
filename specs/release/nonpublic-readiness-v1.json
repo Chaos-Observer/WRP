@@ -58,6 +58,7 @@
       "blocker_class": "local-implementation",
       "local_required": true,
       "evidence": [
+        "crates/wrp-replication/tests/control_migration.rs",
         "crates/wrp-core/src/account.rs",
         "crates/wrp-replication/src/accounts.rs",
         "crates/wrp-core/src/control_migration.rs",
@@ -67,7 +68,7 @@
         "docs/current/runtime/control-migration-v1.md"
       ],
       "verification": "close-pending, cancellation, threshold closure and bilateral control-authority migration must survive replay and restart",
-      "local_evidence": "wrp-core recovery threshold, cancellation and control-epoch tests pass; the typed Accounts replication application passes replay and canonical checkpoint restore; the ControlMigrationApplication passes initialization, exact replay, checkpoint restore and signed-receipt admission checks; durable quorum receipts, authenticated transport, combined account recovery plus migration restart drills and independent implementation remain open"
+      "local_evidence": "Recovery threshold, cancellation, control-epoch checks and canonical account checkpoints are tested separately. The migration host tests two three-voter domains and durable recovery on loopback. Account closure stages, coupled recovery and cross-domain epoch fencing remain open."
     },
     {
       "id": "control-migration",
@@ -76,6 +77,10 @@
       "blocker_class": "local-implementation",
       "local_required": true,
       "evidence": [
+        "crates/wrp-replication/src/control_migration/host.rs",
+        "crates/wrp-replication/src/quic/committed.rs",
+        "crates/wrp-replication/tests/control_migration.rs",
+        "tools/control_receipt_wire.py",
         "crates/wrp-core/src/control_migration.rs",
         "specs/identity/control-migration-v1-vectors.json",
         "specs/identity/control-migration-v1-negative-vectors.json",
@@ -90,7 +95,7 @@
         "specs/validation/runs/control-migration-oracle-20261225.json"
       ],
       "verification": "bilateral source lock, target accept, source relinquish, target activate and pre-relinquish cancel preserve one active side, generation fencing and exact replay; the replicated application preserves canonical checkpoints and maps only verified signed receipts to the next local command",
-      "local_evidence": "wrp-core and wrp-protocol tests pass in the decoded verification workspace, the wrp-replication application passes cargo check with initialization, replay, checkpoint restore and signed-receipt admission tests, and an independent dependency-free Python oracle passes the published bilateral, replay, cancellation, generation-fencing and history vectors; durable quorum receipts, authenticated transport and independent wire-level implementation remain open"
+      "local_evidence": "Two live three-voter OpenRaft groups on IPv6 loopback tested signed handoff, cancellation, replay, loss of quorum, snapshot restore and six SQLite reopens. Rust and independent Python verify five exact JSON, CBOR and Ed25519 fixtures. Inter-domain delivery is in-process. Remote transport, controller authorization and production trust rotation remain open."
     },
     {
       "id": "authorization-core",

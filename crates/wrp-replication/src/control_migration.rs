@@ -5,6 +5,8 @@
 //! replicated WRP domains. Network-facing callers must first turn a signed
 //! receipt into a local command with [`ControlMigrationApplication::authenticated_command`].
 
+pub mod host;
+
 use crate::{application::Application, invalid};
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -54,14 +56,14 @@ impl Application for ControlMigrationApplication {
     type Response = Response;
     type State = ControlMigration;
     const PROFILE: &'static str = "wrp-control-migration-application/1";
-    const REPLICATION_PROFILE: &'static str = "wrp-control-migration-raft-quic-alpha/1";
+    const REPLICATION_PROFILE: &'static str = "wrp-control-migration-raft-quic-alpha/2";
     const DATABASE_ID: i64 = 0x5752_5245;
 
     fn apply(state: &mut ControlMigration, request: Request) -> Response {
         let mut candidate = state.clone();
         let response = match request {
             Request::Initialize { domain } => {
-                if domain.0 == [0; 32] || candidate.domain.0 != [0; 32] {
+                if domain.0 == [0; 32] || candidate != ControlMigration::default() {
                     return Response::Rejected(Error::Conflict);
                 }
                 candidate = ControlMigration::new(domain);
@@ -98,14 +100,20 @@ impl Application for ControlMigrationApplication {
         }
         let (state, rest): (ControlMigration, &[u8]) =
             postcard::take_from_bytes(bytes).map_err(|_| invalid("control migration encoding"))?;
-        if !rest.is_empty() || state.validate().is_err() || Self::encode(&state)? != bytes {
+        // OpenRaft persists an empty state before the first Initialize.
+        // No other zero-domain value (including a populated journal) is legal.
+        if !rest.is_empty()
+            || (state != ControlMigration::default() && state.validate().is_err())
+            || Self::encode(&state)? != bytes
+        {
             return Err(invalid("invalid control migration history"));
         }
         Ok(state)
     }
 
     fn extends_history(state: &ControlMigration, previous: &ControlMigration) -> bool {
-        (previous == &ControlMigration::default() && state.validate().is_ok())
+        (previous == &ControlMigration::default()
+            && (state == previous || state.validate().is_ok()))
             || state.extends_history(previous)
     }
 }
@@ -130,8 +138,11 @@ impl ControlMigrationApplication {
             wrp_core::control_migration::Phase::Relinquished => {
                 Command::Activate(proof.receipt.clone())
             }
+            wrp_core::control_migration::Phase::Cancelled => {
+                Command::Release(proof.receipt.clone())
+            }
             wrp_core::control_migration::Phase::Active
-            | wrp_core::control_migration::Phase::Cancelled => {
+            | wrp_core::control_migration::Phase::Released => {
                 return Err(AdmissionError::InvalidCommand)
             }
         };
@@ -181,6 +192,34 @@ mod tests {
             checkpoint: [5; 32],
             terms: [6; 32],
         }
+    }
+
+    #[test]
+    fn pristine_sqlite_reopens_but_unbound_history_and_rollback_fail() {
+        use crate::store::ApplicationStore;
+        type App = ControlMigrationApplication;
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("migration.db");
+        drop(ApplicationStore::<App>::open(&db).unwrap());
+        drop(ApplicationStore::<App>::open(&db).unwrap());
+        let empty = ControlMigration::default();
+        let canonical = App::encode(&empty).unwrap();
+        assert_eq!(App::decode_validate(&canonical).unwrap(), empty);
+        let mut trailing = canonical;
+        trailing.push(0);
+        assert!(App::decode_validate(&trailing).is_err());
+        let mut initialized = ControlMigration::new(domain(2));
+        initialized.apply(Command::Lock(contract())).unwrap();
+        assert!(App::extends_history(&empty, &empty));
+        assert!(App::extends_history(&initialized, &empty));
+        assert!(!App::extends_history(&empty, &initialized));
+        initialized.domain = domain(0);
+        assert!(App::decode_validate(&App::encode(&initialized).unwrap()).is_err());
+        assert!(!App::extends_history(&initialized, &empty));
+        assert_eq!(
+            App::apply(&mut initialized, Request::Initialize { domain: domain(2) }),
+            Response::Rejected(Error::Conflict)
+        );
     }
 
     #[test]

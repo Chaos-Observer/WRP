@@ -1,6 +1,8 @@
 //! Explicit-enrollment replica RPCs. Separate from person/client commands.
 //! Callers construct TLS endpoints using the established WRP transport adapter.
 //! No discovery, dynamic membership authorization or global reachability implied.
+mod committed;
+pub use committed::{read_committed, Committed};
 pub mod membership;
 
 use crate::application::{Application, WorldApplication};

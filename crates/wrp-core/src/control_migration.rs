@@ -33,6 +33,9 @@ pub enum Phase {
     Relinquished,
     Active,
     Cancelled,
+    /// Internal target tombstone after a verified source cancellation.
+    /// This phase is never exported in a v1 signed receipt.
+    Released,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -51,7 +54,11 @@ pub enum Command {
     Accept(Receipt),
     Relinquish(Receipt),
     Activate(Receipt),
-    Cancel { migration: OperationId },
+    Cancel {
+        migration: OperationId,
+    },
+    /// Discard a pending acceptance, or fence a delayed Lock before it arrives.
+    Release(Receipt),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -121,6 +128,15 @@ impl ControlMigration {
                     Some(Phase::Accepted),
                 )
             }
+            Command::Release(receipt) => {
+                Self::check(receipt, Phase::Cancelled, receipt.contract.source)?;
+                // A cancellation can arrive before the delayed Locked proof.
+                // Keep a tombstone either way. Never roll back an Active record.
+                let predecessor = self
+                    .get(receipt.contract.migration)
+                    .map(|_| Phase::Accepted);
+                (receipt.contract.clone(), Phase::Released, predecessor)
+            }
             Command::Cancel { migration } => {
                 let current = self.records.get(migration).ok_or(Error::Missing)?;
                 if current.phase != Phase::Locked {
@@ -136,7 +152,7 @@ impl ControlMigration {
         self.validate_contract(&contract)?;
         let domain = match phase {
             Phase::Locked | Phase::Cancelled | Phase::Relinquished => contract.source,
-            Phase::Accepted | Phase::Active => contract.target,
+            Phase::Accepted | Phase::Active | Phase::Released => contract.target,
         };
         if self.domain != domain {
             return Err(Error::WrongDomain);
@@ -160,7 +176,9 @@ impl ControlMigration {
                     .values()
                     .filter(|row| row.contract.account == contract.account)
                 {
-                    if matches!(current.phase, Phase::Cancelled) {
+                    if phase == Phase::Released
+                        || matches!(current.phase, Phase::Cancelled | Phase::Released)
+                    {
                         continue;
                     }
                     if current.contract.generation >= contract.generation {
@@ -330,6 +348,40 @@ mod tests {
     }
 
     #[test]
+    fn release_fences_a_delayed_lock_and_never_undoes_activation() {
+        let c = contract();
+        let mut source = ControlMigration::new(c.source);
+        let mut target = ControlMigration::new(c.target);
+        let locked = source.apply(Command::Lock(c.clone())).unwrap();
+        let cancelled = source
+            .apply(Command::Cancel {
+                migration: c.migration,
+            })
+            .unwrap();
+        let release = Command::Release(cancelled.clone());
+        let released = target.apply(release.clone()).unwrap();
+        assert_eq!(released.phase, Phase::Released);
+        let before = target.clone();
+        assert_eq!(target.apply(release.clone()).unwrap(), released);
+        assert_eq!(
+            target.apply(Command::Accept(locked.clone())),
+            Err(Error::WrongPhase)
+        );
+        assert_eq!(target, before);
+        target.validate().unwrap();
+
+        let mut source = ControlMigration::new(c.source);
+        let mut target = ControlMigration::new(c.target);
+        let locked = source.apply(Command::Lock(c)).unwrap();
+        let accepted = target.apply(Command::Accept(locked)).unwrap();
+        let relinquished = source.apply(Command::Relinquish(accepted)).unwrap();
+        target.apply(Command::Activate(relinquished)).unwrap();
+        let before = target.clone();
+        assert_eq!(target.apply(release), Err(Error::WrongPhase));
+        assert_eq!(target, before);
+    }
+
+    #[test]
     fn cancel_is_only_available_before_relinquish_and_generation_is_fenced() {
         let c = contract();
         let mut source = ControlMigration::new(c.source);
@@ -374,6 +426,9 @@ mod tests {
         let mut invalid = contract();
         invalid.migration = op(3);
         invalid.generation = 0;
-        assert_eq!(ControlMigration::new(invalid.source).apply(Command::Lock(invalid)), Err(Error::InvalidContract));
+        assert_eq!(
+            ControlMigration::new(invalid.source).apply(Command::Lock(invalid)),
+            Err(Error::InvalidContract)
+        );
     }
 }

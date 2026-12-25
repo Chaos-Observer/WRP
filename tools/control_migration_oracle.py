@@ -34,6 +34,7 @@ class Phase(str, Enum):
     RELINQUISHED = "Relinquished"
     ACTIVE = "Active"
     CANCELLED = "Cancelled"
+    RELEASED = "Released"
 
 
 @dataclass(frozen=True)
@@ -81,7 +82,12 @@ class Cancel:
     migration: bytes
 
 
-Command = Lock | Accept | Relinquish | Activate | Cancel
+@dataclass(frozen=True)
+class Release:
+    receipt: Receipt
+
+
+Command = Lock | Accept | Relinquish | Activate | Cancel | Release
 
 
 @dataclass
@@ -127,6 +133,10 @@ class ControlMigration:
                 Phase.ACTIVE,
                 Phase.ACCEPTED,
             )
+        elif isinstance(command, Release):
+            self._check(command.receipt, Phase.CANCELLED, command.receipt.contract.source)
+            contract, phase = command.receipt.contract, Phase.RELEASED
+            previous = Phase.ACCEPTED if contract.migration in self.records else None
         elif isinstance(command, Cancel):
             current = self.records.get(command.migration)
             if current is None:
@@ -139,7 +149,7 @@ class ControlMigration:
 
         self._validate_contract(contract)
         expected_domain = (
-            contract.target if phase in (Phase.ACCEPTED, Phase.ACTIVE) else contract.source
+            contract.target if phase in (Phase.ACCEPTED, Phase.ACTIVE, Phase.RELEASED) else contract.source
         )
         if self.domain != expected_domain:
             raise MigrationError("WrongDomain")
@@ -156,7 +166,11 @@ class ControlMigration:
             if len(self.records) >= MAX_MIGRATIONS:
                 raise MigrationError("Capacity")
             for row in self.records.values():
-                if row.contract.account != contract.account or row.phase is Phase.CANCELLED:
+                if (
+                    row.contract.account != contract.account
+                    or row.phase in (Phase.CANCELLED, Phase.RELEASED)
+                    or phase is Phase.RELEASED
+                ):
                     continue
                 if row.contract.generation >= contract.generation:
                     raise MigrationError("Busy")
@@ -183,7 +197,7 @@ class ControlMigration:
             or len(contract.target) != 32
             or not any(contract.target)
             or contract.source == contract.target
-            or contract.generation in (0, (1 << 64) - 1)
+            or not 0 < contract.generation < (1 << 64) - 1
             or not contract.controllers
             or any(len(identity) != 32 or not any(identity) for identity in contract.controllers)
             or len(contract.checkpoint) != 32
@@ -195,7 +209,7 @@ class ControlMigration:
 
     @staticmethod
     def _check(receipt: Receipt, expected: Phase, domain: bytes) -> None:
-        if receipt.domain != domain or receipt.phase is not expected or receipt.revision == 0:
+        if receipt.domain != domain or receipt.phase is not expected or not 0 < receipt.revision < 1 << 64:
             raise MigrationError("WrongPhase")
 
     def validate(self) -> None:

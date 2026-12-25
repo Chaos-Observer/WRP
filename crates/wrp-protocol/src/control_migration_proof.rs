@@ -61,6 +61,7 @@ mod receipt_json {
         target: DomainId,
         #[serde(with = "decimal")]
         generation: u64,
+        #[serde(deserialize_with = "unique_controllers")]
         controllers: std::collections::BTreeSet<IdentityId>,
         checkpoint: [u8; 32],
         terms: [u8; 32],
@@ -73,6 +74,17 @@ mod receipt_json {
         domain: DomainId,
         #[serde(with = "decimal")]
         revision: u64,
+    }
+    fn unique_controllers<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<std::collections::BTreeSet<IdentityId>, D::Error> {
+        let list = Vec::<IdentityId>::deserialize(deserializer)?;
+        let len = list.len();
+        let unique: std::collections::BTreeSet<_> = list.into_iter().collect();
+        if unique.len() != len {
+            return Err(serde::de::Error::custom("duplicate controller"));
+        }
+        Ok(unique)
     }
     pub fn serialize<S: serde::Serializer>(
         receipt: &Receipt,
@@ -167,7 +179,7 @@ impl SignedControlMigrationReceipt {
     /// the same bytes independently of JSON property order.
     pub fn signed_bytes(&self) -> Result<Vec<u8>, ProtocolError> {
         let contract = &self.receipt.contract;
-        let phase = phase_code(self.receipt.phase);
+        let phase = phase_code(self.receipt.phase)?;
         let mut encoder = minicbor::Encoder::new(Vec::new());
         encoder
             .array(15)
@@ -236,6 +248,7 @@ impl SignedControlMigrationReceipt {
         let phase_domain = match self.receipt.phase {
             Phase::Locked | Phase::Relinquished | Phase::Cancelled => c.source,
             Phase::Accepted | Phase::Active => c.target,
+            Phase::Released => return Err(ProtocolError::InvalidControlReceipt),
         };
         if self.receipt.domain != phase_domain {
             return Err(ProtocolError::InvalidControlReceipt);
@@ -280,14 +293,15 @@ impl SignedControlMigrationReceipt {
     }
 }
 
-fn phase_code(phase: Phase) -> u8 {
-    match phase {
+fn phase_code(phase: Phase) -> Result<u8, ProtocolError> {
+    Ok(match phase {
         Phase::Locked => 0,
         Phase::Accepted => 1,
         Phase::Relinquished => 2,
         Phase::Active => 3,
         Phase::Cancelled => 4,
-    }
+        Phase::Released => return Err(ProtocolError::InvalidControlReceipt),
+    })
 }
 
 #[cfg(test)]
@@ -353,6 +367,68 @@ mod tests {
             wrong_checkpoint.verify(&anchor, checkpoint),
             Err(ProtocolError::ControlReceiptBinding)
         );
+    }
+
+    #[test]
+    fn python_and_rust_agree_on_exact_json_cbor_and_signature_for_every_wire_phase() {
+        let vectors: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../specs/identity/control-migration-receipt-v1-vectors.json"
+        ))
+        .unwrap();
+        let phases = [
+            Phase::Locked,
+            Phase::Accepted,
+            Phase::Relinquished,
+            Phase::Active,
+            Phase::Cancelled,
+        ];
+        let cases = vectors["wire_cases"].as_array().unwrap();
+        assert_eq!(phases.len(), cases.len());
+        for (phase, case) in phases.into_iter().zip(cases) {
+            let from_source = matches!(
+                phase,
+                Phase::Locked | Phase::Relinquished | Phase::Cancelled
+            );
+            let issuer = domain(if from_source { 2 } else { 3 });
+            let seed = if from_source { 9 } else { 10 };
+            let key = Ed25519KeyPair::from_seed_unchecked(&[seed; 32]).unwrap();
+            let anchor = ControlReceiptTrustAnchor::new(
+                issuer,
+                key.public_key().as_ref().try_into().unwrap(),
+            )
+            .unwrap();
+            let json = case["json_utf8"].as_str().unwrap().as_bytes();
+            let proof = SignedControlMigrationReceipt::decode_json(json).unwrap();
+            assert_eq!(proof.receipt.phase, phase);
+            proof.verify(&anchor, [11; 32]).unwrap();
+            let bytes = proof.signed_bytes().unwrap();
+            let hex = bytes.iter().fold(String::new(), |mut output, byte| {
+                use std::fmt::Write;
+                write!(&mut output, "{byte:02x}").unwrap();
+                output
+            });
+            assert_eq!(case["cbor_hex"], hex);
+            let signed =
+                SignedControlMigrationReceipt::sign(proof.receipt, issuer, [11; 32], &key).unwrap();
+            assert_eq!(serde_json::to_vec(&signed).unwrap(), json);
+            let mut changed: serde_json::Value = serde_json::from_slice(json).unwrap();
+            let controllers = changed["receipt"]["contract"]["controllers"]
+                .as_array_mut()
+                .unwrap();
+            controllers.reverse();
+            let unsorted =
+                SignedControlMigrationReceipt::decode_json(&serde_json::to_vec(&changed).unwrap())
+                    .unwrap();
+            unsorted.verify(&anchor, [11; 32]).unwrap();
+            let controllers = changed["receipt"]["contract"]["controllers"]
+                .as_array_mut()
+                .unwrap();
+            controllers.push(controllers[0].clone());
+            assert!(SignedControlMigrationReceipt::decode_json(
+                &serde_json::to_vec(&changed).unwrap()
+            )
+            .is_err());
+        }
     }
 
     #[test]
