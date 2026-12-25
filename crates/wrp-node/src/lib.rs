@@ -20,6 +20,7 @@ pub use services::world::{
     WorldView, HOST_PROFILE,
 };
 pub use services::{
+    account_directory,
     account_region, alpine, asset_service, replicated_social, replicated_world, social_service,
-    workshop,
+    role_directory, workshop,
 };

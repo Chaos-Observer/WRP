@@ -23,10 +23,10 @@
 | Security | preview | `wrp-transport-quic`、personal control | 生产密钥托管、密钥轮换和独立安全审计 |
 | IO | preview | Runtime input/effect、store journal | 真实硬件适配、长期压测和崩溃注入矩阵 |
 | Link / Connection | preview | discovery、QUIC、IPv6、迁移、中继 | 公网 IPv6、跨运营者目录和零配置验收 |
-| ID | preview | account、device、control domain | 自助账户 CRUD、关闭、恢复和控制域迁移 API |
+| ID | preview | account、device、control domain、bounded account-directory wire service | 节点级认证接线、签名身份文档、延迟关闭、恢复和控制域迁移 |
 | Domain | preview | domain binding、epoch、policy | 多运营者信任、跨域最小规则集和争议处理 |
 | State | ready | operation、commit、checkpoint | 大规模状态分片与长期压缩策略 |
-| Authorization | preview | scoped capability、RBAC/ABAC 边界 | 完整角色目录治理 UI、动态撤销传播和审计导出 |
+| Authorization | preview | scoped capability、RBAC/ABAC 边界、角色目录提案/审批/epoch 激活 wire service | 节点级认证接线、治理签名验证、动态撤销传播、审计导出和管理 UI |
 | Event | preview | event journal、receipt | 跨域事件订阅、保序消费和重放预算 |
 | Store | preview | recovery prefix、effects、maintenance | 可替换持久化后端、迁移工具和长期保留策略 |
 | Replication | preview | quorum、membership、failover、seam | 独立运营者共识、拜占庭证据和跨区域容量测试 |

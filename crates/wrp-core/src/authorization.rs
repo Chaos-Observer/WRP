@@ -398,8 +398,40 @@ impl AuthorizationState {
     pub fn revision(&self) -> u64 {
         self.revision
     }
+    /// Returns a copyable view of the policy that was active at the latest
+    /// committed catalog epoch. Callers must treat it as immutable and use a
+    /// domain decision to install a replacement policy.
+    pub fn policy_snapshot(&self) -> AuthorizationPolicy {
+        self.policy.clone()
+    }
     pub fn grant(&self, id: OperationId) -> Option<&StoredGrant> {
         self.grants.get(&id)
+    }
+
+    /// Stable grant order for a bounded audit page. The cursor is an
+    /// OperationId, so a reconnect does not depend on a mutable row offset.
+    pub fn grants_page(
+        &self,
+        start_after: Option<OperationId>,
+        limit: usize,
+    ) -> Vec<StoredGrant> {
+        let limit = limit.min(256);
+        match start_after {
+            Some(id) => self
+                .grants
+                .range((std::ops::Bound::Excluded(id), std::ops::Bound::Unbounded))
+                .take(limit)
+                .map(|(_, grant)| grant.clone())
+                .collect(),
+            None => self.grants.values().take(limit).cloned().collect(),
+        }
+    }
+
+    /// Returns the committed authorization history in replay order. A domain
+    /// service can use this to rebuild a new policy epoch without inventing a
+    /// new decision or changing an existing grant's operation identity.
+    pub fn history_snapshot(&self) -> Vec<(Principal, AuthorizationIntent, AuthorizationDecision)> {
+        self.history.clone()
     }
 
     pub fn validate(&self) -> Result<(), AuthorizationError> {

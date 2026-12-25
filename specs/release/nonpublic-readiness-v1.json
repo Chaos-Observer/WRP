@@ -39,10 +39,13 @@
       "blocker_class": "local-implementation",
       "local_required": true,
       "evidence": [
+        "crates/wrp-core/src/account_directory.rs",
+        "crates/wrp-node/src/services/account_directory.rs",
         "crates/wrp-node/src/services/account_region.rs",
         "crates/wrp-node/src/services/account_assets/wire.rs"
       ],
-      "verification": "self-service create/read/update/close wire requests must be accepted only by the account domain and return signed identity documents"
+      "verification": "transport-neutral bounded CRUD wire service passes create/read/update/close, controller binding, idempotence, paging and malformed-input tests; authenticated QUIC/session mounting and signed identity-document responses remain open",
+      "local_evidence": "cargo test -p wrp-node --lib account_directory --locked -j 1 passed 3 tests in the decoded verification workspace"
     },
     {
       "id": "account-recovery-migration",
@@ -75,9 +78,12 @@
       "blocker_class": "local-implementation",
       "local_required": true,
       "evidence": [
+        "crates/wrp-core/src/role_directory.rs",
+        "crates/wrp-node/src/services/role_directory.rs",
         "specs/identity/account-authorization-v1-candidate.json"
       ],
-      "verification": "role directory proposal, activation, grant, revoke, list and audit must be exposed through a versioned service"
+      "verification": "bounded versioned role service passes proposal, approval, epoch activation, immutable-role retirement, grant/revoke, audit and malformed-input tests; authenticated QUIC/session mounting and governance-signature verification remain open",
+      "local_evidence": "cargo test -p wrp-core --lib role_directory --locked -j 1 passed 2 tests and cargo test -p wrp-node --lib role_directory --locked -j 1 passed 2 tests in the decoded verification workspace"
     },
     {
       "id": "multiwriter-replication",
@@ -268,5 +274,11 @@
       ],
       "verification": "jurisdiction, retention, data-subject and incident-response policies reviewed by responsible operators"
     }
-  ]
+  ],
+  "latest_local_progress": {
+    "account_directory_wire": "implemented_and_tested_transport_neutral",
+    "role_directory_core_and_wire": "implemented_and_tested_transport_neutral",
+    "remaining_boundary": "node transport authentication, durable signatures, quorum evidence and signed identity documents are still required before either service is called a complete network endpoint",
+    "build_note": "full wrp-node test builds require low-debug settings on the current Windows host because the default page file is insufficient"
+  }
 }

@@ -34,7 +34,7 @@ WRP 是一个面向全球节点的去中心化运行协议。它让账户、设�
 
 ## 3.1 账户与授权
 
-账户是跨世界的稳定主体。账户控制、业务域角色、设备能力和 AI 委托分属不同授权层。账户不存在全网超级管理员，也没有跨 `DomainId` 自动继承的角色。通用 CRUD、关闭墓碑、字段级隐私和角色管理的候选契约见 [account-authorization-v1-candidate.json](../identity/account-authorization-v1-candidate.json) 与 [账户授权实现边界](../../docs/current/architecture/account-authorization.md)。当前参考节点只实现有限的创世注册、设备管理与阈值恢复，账户资料更新和关闭仍未实现。
+账户是跨世界的稳定主体。账户控制、业务域角色、设备能力和 AI 委托分属不同授权层。账户不存在全网超级管理员，也没有跨 `DomainId` 自动继承的角色。通用 CRUD、关闭墓碑、字段级隐私和角色管理的候选契约见 [account-authorization-v1-candidate.json](../identity/account-authorization-v1-candidate.json) 与 [账户授权实现边界](../../docs/current/architecture/account-authorization.md)。当前参考节点已有确定性的账户目录与角色目录 bounded wire service，账户恢复迁移、签名身份文档、节点会话认证、复制证明、资料隐私和延迟关闭仍未实现。
 
 ## 3. 核心对象模型
 

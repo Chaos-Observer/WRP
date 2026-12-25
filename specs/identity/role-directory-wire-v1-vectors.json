@@ -1,0 +1,38 @@
+{
+  "schema": "wrp-identity-wire-vectors/1",
+  "profile": "wrp.identity.role-directory/1.0.0",
+  "status": "candidate",
+  "positive": [
+    {
+      "id": "probe",
+      "request": {
+        "profile": "wrp.identity.role-directory/1.0.0",
+        "request": "Probe"
+      },
+      "expect": "ready"
+    },
+    {
+      "id": "unknown-field-rejected",
+      "request": {
+        "profile": "wrp.identity.role-directory/1.0.0",
+        "extra": 1,
+        "request": "Probe"
+      },
+      "expect": "invalid_request"
+    }
+  ],
+  "negative": [
+    {
+      "id": "wrong-profile",
+      "request": {
+        "profile": "wrp.private.invalid/1.0.0",
+        "request": "Probe"
+      },
+      "expect": "invalid_profile"
+    },
+    {
+      "id": "oversized",
+      "expect": "oversized"
+    }
+  ]
+}

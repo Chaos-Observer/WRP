@@ -223,9 +223,45 @@
         "crates/wrp-core/src/account.rs",
         "crates/wrp-replication/src/account_region.rs",
         "crates/wrp-node/src/services/account_region.rs",
-        "crates/wrp-core/src/authorization.rs"
+        "crates/wrp-core/src/authorization.rs",
+        "crates/wrp-core/src/role_directory.rs",
+        "crates/wrp-node/src/services/account_directory.rs",
+        "crates/wrp-node/src/services/role_directory.rs"
       ],
       "migration": "control epoch and account authority migration require signed checkpoints; profile CRUD additions remain candidate"
+    },
+    {
+      "id": "wrp.identity.account-directory/1.0.0",
+      "kind": "identity-and-authorization",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/identity/account-directory-wire-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/identity/account-directory-wire-v1-negative-vectors.json"
+      ],
+      "implementations": [
+        "crates/wrp-node/src/services/account_directory.rs"
+      ],
+      "migration": "authenticated session mounting and signed identity-document responses remain required before promotion"
+    },
+    {
+      "id": "wrp.identity.role-directory/1.0.0",
+      "kind": "identity-and-authorization",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/identity/role-directory-wire-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/identity/role-directory-wire-v1-negative-vectors.json"
+      ],
+      "implementations": [
+        "crates/wrp-core/src/role_directory.rs",
+        "crates/wrp-node/src/services/role_directory.rs"
+      ],
+      "migration": "governance signatures and replicated decision evidence remain required before promotion"
     }
   ],
   "capabilities": [

@@ -1,0 +1,24 @@
+{
+  "schema": "wrp-identity-wire-negative-vectors/1",
+  "profile": "wrp.identity.role-directory/1.0.0",
+  "status": "candidate",
+  "vectors": [
+    {
+      "id": "wrong-profile",
+      "request": {
+        "profile": "wrp.private.invalid/1.0.0",
+        "request": "Probe"
+      },
+      "expect": "invalid_profile"
+    },
+    {
+      "id": "unknown-field",
+      "request": {
+        "profile": "wrp.identity.role-directory/1.0.0",
+        "extra": 1,
+        "request": "Probe"
+      },
+      "expect": "invalid_request"
+    }
+  ]
+}
