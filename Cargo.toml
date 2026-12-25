@@ -12,3 +12,7 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = "warn"
+
+[profile.test]
+# Keep the complete test workspace linkable on constrained developer and CI hosts.
+debug = 0
