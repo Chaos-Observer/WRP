@@ -30,7 +30,17 @@ def rejects(mutator) -> None:
 
 def test_baseline_is_valid() -> None:
     profiles = validate_registry(base())
-    assert len(profiles) == 11
+    # The registry is intentionally extensible. Keep a lower bound so adding a
+    # candidate profile does not make this validator stale again, while the
+    # profile-specific checks below ensure the current identity additions are
+    # actually registered.
+    assert len(profiles) >= 11
+    ids = {item["id"] for item in base()["profiles"]}
+    assert {
+        "wrp.identity.account-document/1.0.0",
+        "wrp.identity.control-migration/1.0.0",
+        "wrp.identity.control-migration.receipt/1.0.0",
+    } <= ids
 
 
 def test_duplicate_profile_rejected() -> None:
