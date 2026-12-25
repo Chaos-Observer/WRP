@@ -108,7 +108,10 @@ impl SandboxPolicy {
             || self.model_digest == [0; 32]
             || self.tools.is_empty()
             || self.tools.len() > MAX_TOOLS
-            || self.tools.windows(2).any(|pair| pair[0].name >= pair[1].name)
+            || self
+                .tools
+                .windows(2)
+                .any(|pair| pair[0].name >= pair[1].name)
         {
             return Err(SandboxError::InvalidPolicy);
         }
@@ -203,7 +206,11 @@ impl SandboxPolicy {
         if request.input_digest == [0; 32] {
             return Err(SandboxError::InputMissing);
         }
-        if !self.tools.iter().any(|tool| tool.package_digest == request.tool_package_digest) {
+        if !self
+            .tools
+            .iter()
+            .any(|tool| tool.package_digest == request.tool_package_digest)
+        {
             return Err(SandboxError::ToolNotAllowlisted);
         }
         if request.requested_at_unix == 0
@@ -291,7 +298,10 @@ mod tests {
         assert_eq!(policy().admit(bad), Err(SandboxError::ModelMismatch));
         let mut unknown = request();
         unknown.tool_package_digest = [9; 32];
-        assert_eq!(policy().admit(unknown), Err(SandboxError::ToolNotAllowlisted));
+        assert_eq!(
+            policy().admit(unknown),
+            Err(SandboxError::ToolNotAllowlisted)
+        );
         let mut late = request();
         late.expires_at_unix = 200;
         assert_eq!(policy().admit(late), Err(SandboxError::TimeWindow));

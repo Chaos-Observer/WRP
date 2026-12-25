@@ -6,6 +6,8 @@
 //! invoking [`AccountDirectory::apply`]. Closing an account creates a tombstone
 //! and never reassigns its identifier.
 
+pub mod lifecycle;
+
 use crate::{account::AccountId, IdentityId, OperationId};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, ops::Bound};
@@ -45,9 +47,17 @@ pub enum DirectoryCommand {
         expected_control_epoch: u64,
         display_name: String,
     },
+    /// Legacy direct-close form. Public `apply` rejects it; governed closure
+    /// must pass through the account lifecycle state machine.
     Close {
         account: AccountId,
         expected_control_epoch: u64,
+    },
+    /// Accepted only by the high-risk lifecycle projection.
+    AdvanceControl {
+        account: AccountId,
+        expected_control_epoch: u64,
+        close: bool,
     },
 }
 
@@ -56,7 +66,8 @@ impl DirectoryCommand {
         match self {
             Self::Create { account, .. }
             | Self::Update { account, .. }
-            | Self::Close { account, .. } => *account,
+            | Self::Close { account, .. }
+            | Self::AdvanceControl { account, .. } => *account,
         }
     }
 
@@ -68,6 +79,10 @@ impl DirectoryCommand {
                 ..
             }
             | Self::Close {
+                expected_control_epoch,
+                ..
+            }
+            | Self::AdvanceControl {
                 expected_control_epoch,
                 ..
             } => *expected_control_epoch,
@@ -88,6 +103,7 @@ pub enum DirectoryOutcome {
     Created,
     Updated,
     Closed,
+    ControlAdvanced,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -144,6 +160,47 @@ pub struct AccountDirectory {
 }
 
 impl AccountDirectory {
+    /// Install one record from an already validated directory genesis.
+    /// Genesis provisioning creates no user-visible operation IDs.
+    pub(crate) fn provision(
+        &mut self,
+        account: AccountId,
+        controller: IdentityId,
+        display_name: String,
+    ) -> Result<(), DirectoryError> {
+        if account.0 == [0; 32] {
+            return Err(DirectoryError::InvalidAccount);
+        }
+        if controller.0 == [0; 32] {
+            return Err(DirectoryError::InvalidController);
+        }
+        validate_display_name(&display_name)?;
+        if self.accounts.contains_key(&account) {
+            return Err(DirectoryError::DuplicateAccount);
+        }
+        if self.accounts.len() >= MAX_DIRECTORY_ACCOUNTS {
+            return Err(DirectoryError::AccountLimit);
+        }
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(DirectoryError::RevisionExhausted)?;
+        self.accounts.insert(
+            account,
+            AccountRecord {
+                account,
+                controller,
+                display_name,
+                status: AccountStatus::Active,
+                control_epoch: 0,
+                created_revision: revision,
+                updated_revision: revision,
+            },
+        );
+        self.revision = revision;
+        self.validate_invariants()
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -192,6 +249,32 @@ impl AccountDirectory {
     }
 
     pub fn apply(
+        &mut self,
+        actor: IdentityId,
+        intent: DirectoryIntent,
+    ) -> Result<DirectoryDecision, DirectoryError> {
+        if matches!(
+            &intent.command,
+            DirectoryCommand::Close { .. } | DirectoryCommand::AdvanceControl { .. }
+        ) {
+            return Err(DirectoryError::InvalidOperation);
+        }
+        self.apply_inner(actor, intent)
+    }
+
+    /// Only the account lifecycle state machine may advance a control epoch.
+    fn apply_lifecycle(
+        &mut self,
+        actor: IdentityId,
+        intent: DirectoryIntent,
+    ) -> Result<DirectoryDecision, DirectoryError> {
+        if !matches!(&intent.command, DirectoryCommand::AdvanceControl { .. }) {
+            return Err(DirectoryError::InvalidOperation);
+        }
+        self.apply_inner(actor, intent)
+    }
+
+    fn apply_inner(
         &mut self,
         actor: IdentityId,
         intent: DirectoryIntent,
@@ -308,6 +391,11 @@ impl AccountDirectory {
             DirectoryCommand::Close {
                 account,
                 expected_control_epoch,
+            }
+            | DirectoryCommand::AdvanceControl {
+                account,
+                expected_control_epoch,
+                ..
             } => {
                 let record = self
                     .accounts
@@ -327,9 +415,21 @@ impl AccountDirectory {
                     .control_epoch
                     .checked_add(1)
                     .ok_or(DirectoryError::EpochExhausted)?;
-                record.status = AccountStatus::Closed;
+                let close = matches!(
+                    command,
+                    DirectoryCommand::Close { .. }
+                        | DirectoryCommand::AdvanceControl { close: true, .. }
+                );
+                if close {
+                    record.status = AccountStatus::Closed;
+                    record.display_name = "Closed".to_owned();
+                }
                 record.updated_revision = revision;
-                Ok(DirectoryOutcome::Closed)
+                Ok(if close {
+                    DirectoryOutcome::Closed
+                } else {
+                    DirectoryOutcome::ControlAdvanced
+                })
             }
         }
     }
@@ -400,32 +500,39 @@ mod tests {
     }
 
     #[test]
-    fn create_update_read_and_close_keep_a_stable_tombstone() {
+    fn raw_directory_rejects_unapproved_close_and_control_advance() {
         let mut directory = AccountDirectory::default();
         directory.apply(id(7), create(1, 0, 7)).unwrap();
-        let update = DirectoryIntent {
+        let before = directory.clone();
+        let close = DirectoryIntent {
             operation: operation(2),
             expected_revision: 1,
-            command: DirectoryCommand::Update {
-                account: account(7),
-                expected_control_epoch: 0,
-                display_name: "Updated".into(),
-            },
-        };
-        directory.apply(id(7), update).unwrap();
-        assert_eq!(directory.get(account(7)).unwrap().display_name, "Updated");
-        let close = DirectoryIntent {
-            operation: operation(3),
-            expected_revision: 2,
             command: DirectoryCommand::Close {
                 account: account(7),
                 expected_control_epoch: 0,
             },
         };
-        directory.apply(id(7), close).unwrap();
+        assert_eq!(
+            directory.apply(id(7), close),
+            Err(DirectoryError::InvalidOperation)
+        );
+        let advance = DirectoryIntent {
+            operation: operation(3),
+            expected_revision: 1,
+            command: DirectoryCommand::AdvanceControl {
+                account: account(7),
+                expected_control_epoch: 0,
+                close: false,
+            },
+        };
+        assert_eq!(
+            directory.apply(id(7), advance),
+            Err(DirectoryError::InvalidOperation)
+        );
+        assert_eq!(directory, before);
         let record = directory.get(account(7)).unwrap();
-        assert_eq!(record.status, AccountStatus::Closed);
-        assert_eq!(record.control_epoch, 1);
+        assert_eq!(record.status, AccountStatus::Active);
+        assert_eq!(record.control_epoch, 0);
         assert_eq!(directory.page(None, 10).len(), 1);
     }
 

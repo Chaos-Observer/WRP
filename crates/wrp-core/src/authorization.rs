@@ -411,11 +411,7 @@ impl AuthorizationState {
 
     /// Stable grant order for a bounded audit page. The cursor is an
     /// OperationId, so a reconnect does not depend on a mutable row offset.
-    pub fn grants_page(
-        &self,
-        start_after: Option<OperationId>,
-        limit: usize,
-    ) -> Vec<StoredGrant> {
+    pub fn grants_page(&self, start_after: Option<OperationId>, limit: usize) -> Vec<StoredGrant> {
         let limit = limit.min(256);
         match start_after {
             Some(id) => self

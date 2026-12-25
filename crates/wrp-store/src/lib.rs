@@ -9,7 +9,11 @@ mod testdir;
 
 use rusqlite::{Connection, TransactionBehavior};
 use sha2::{Digest, Sha256};
-use std::{fmt, fs, path::{Path, PathBuf}, time::Duration};
+use std::{
+    fmt, fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use wrp_core::{ApplyError, Decision, Intent, WorldState, MAX_RECORDED_OPERATIONS};
 
 const APPLICATION_ID: i64 = 0x57525031;
@@ -77,7 +81,9 @@ impl Journal {
         if destination.exists() {
             return Err(crate::maintenance::Error::Invalid);
         }
-        let before = self.maintenance_anchor().map_err(|_| crate::maintenance::Error::Invalid)?;
+        let before = self
+            .maintenance_anchor()
+            .map_err(|_| crate::maintenance::Error::Invalid)?;
         let revision = self
             .snapshot()
             .map_err(|_| crate::maintenance::Error::Invalid)?
@@ -86,7 +92,9 @@ impl Journal {
         self.connection
             .execute("VACUUM INTO ?1", [&sql_path])
             .map_err(crate::maintenance::Error::from)?;
-        let after = self.maintenance_anchor().map_err(|_| crate::maintenance::Error::Invalid)?;
+        let after = self
+            .maintenance_anchor()
+            .map_err(|_| crate::maintenance::Error::Invalid)?;
         if after != before {
             let _ = fs::remove_file(&destination);
             return Err(crate::maintenance::Error::Changed);
@@ -111,9 +119,18 @@ impl Journal {
         if bytes.len() as u64 != receipt.bytes || digest != receipt.sha256 {
             return Err(crate::maintenance::Error::Changed);
         }
-        let mut journal = Self::open(&receipt.path).map_err(|_| crate::maintenance::Error::Invalid)?;
-        let anchor = journal.maintenance_anchor().map_err(|_| crate::maintenance::Error::Invalid)?;
-        if anchor != receipt.anchor || journal.snapshot().map_err(|_| crate::maintenance::Error::Invalid)?.revision() != receipt.revision {
+        let mut journal =
+            Self::open(&receipt.path).map_err(|_| crate::maintenance::Error::Invalid)?;
+        let anchor = journal
+            .maintenance_anchor()
+            .map_err(|_| crate::maintenance::Error::Invalid)?;
+        if anchor != receipt.anchor
+            || journal
+                .snapshot()
+                .map_err(|_| crate::maintenance::Error::Invalid)?
+                .revision()
+                != receipt.revision
+        {
             return Err(crate::maintenance::Error::Changed);
         }
         Ok(())
@@ -463,7 +480,10 @@ mod tests {
         assert_eq!(receipt.revision, 1);
         Journal::verify_backup(&receipt).unwrap();
         std::fs::write(&backup, b"tampered").unwrap();
-        assert_eq!(Journal::verify_backup(&receipt), Err(maintenance::Error::Changed));
+        assert_eq!(
+            Journal::verify_backup(&receipt),
+            Err(maintenance::Error::Changed)
+        );
         let _ = std::fs::remove_file(&backup);
     }
 

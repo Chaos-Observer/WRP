@@ -1,5 +1,11 @@
 use super::*;
-use wrp_core::{account_directory::DirectoryCommand, IdentityId};
+use wrp_core::{
+    account_directory::{
+        lifecycle::{Action, Duties, Export, Intent, Outcome, Refusal},
+        DirectoryCommand,
+    },
+    IdentityId,
+};
 
 fn op(n: u16) -> OperationId {
     let mut bytes = [0; 16];
@@ -13,37 +19,53 @@ fn genesis() -> Genesis {
         kind: Kind::Accounts {
             document_keys: [[2; 32]].into(),
         },
-        seats: vec![Seat {
-            peer: NodeId([3; 32]),
-            enrollment: op(7),
-            principal: Principal::account(IdentityId([4; 32])),
-            account: Some(AccountId([5; 32])),
+        policies: vec![AccountPolicy {
+            account: AccountId([5; 32]),
+            controller: IdentityId([4; 32]),
+            recovery: wrp_core::account::RecoveryPolicy {
+                threshold: 1,
+                members: [IdentityId([6; 32])].into(),
+            },
+            minimum_grace_seconds: 60,
+            duty_service: IdentityId([7; 32]),
+            retention_policy: [8; 32],
         }],
+        seats: vec![
+            Seat {
+                peer: NodeId([3; 32]),
+                enrollment: op(7),
+                principal: Principal::account(IdentityId([4; 32])),
+                account: Some(AccountId([5; 32])),
+            },
+            Seat {
+                peer: NodeId([9; 32]),
+                enrollment: op(8),
+                principal: Principal::account(IdentityId([6; 32])),
+                account: Some(AccountId([5; 32])),
+            },
+            Seat {
+                peer: NodeId([10; 32]),
+                enrollment: op(9),
+                principal: Principal::service(IdentityId([7; 32])),
+                account: Some(AccountId([5; 32])),
+            },
+        ],
     }
 }
 
 fn action(ticket: Ticket, revision: u16) -> Entry {
     let account = AccountId([5; 32]);
     let display_name = format!("Account {revision}");
-    let command = if revision == 0 {
-        DirectoryCommand::Create {
-            account,
-            controller: IdentityId([4; 32]),
-            display_name,
-        }
-    } else {
-        DirectoryCommand::Update {
-            account,
-            expected_control_epoch: 0,
-            display_name,
-        }
-    };
     Entry::Account {
         ticket,
         intent: DirectoryIntent {
-            operation: op(revision + 1),
-            expected_revision: revision.into(),
-            command,
+            operation: op(revision + 10),
+            expected_revision: 1 + u64::from(revision),
+            command: DirectoryCommand::Update {
+                account,
+                expected_control_epoch: 0,
+                display_name,
+            },
         },
     }
 }
@@ -130,10 +152,10 @@ fn invalid_genesis_trailing_data_and_duplicate_journal_entries_are_refused() {
     assert!(Directories::decode_validate(&Directories::encode(&malformed).unwrap()).is_err());
     let mut g = genesis();
     let mut other = g.seats[0].clone();
-    other.peer = NodeId([9; 32]);
+    other.peer = NodeId([11; 32]);
     g.seats.push(other);
     assert!(!g.valid());
-    g.seats[1].enrollment = op(2);
+    g.seats[3].enrollment = op(2);
     assert!(g.valid());
     g.seats[1].principal = Principal::account(IdentityId([9; 32]));
     assert!(!g.valid());
@@ -177,4 +199,223 @@ fn full_ordinary_history_reserves_space_for_revocation() {
         Directories::decode_validate(&Directories::encode(&state).unwrap()).unwrap(),
         state
     );
+}
+
+#[test]
+fn managed_lifecycle_commits_and_restores_the_closed_tombstone() {
+    let (mut state, controller) = opened();
+    let guardian = state.ticket(NodeId([9; 32])).unwrap();
+    let service = state.ticket(NodeId([10; 32])).unwrap();
+    let entry = |ticket, operation, revision, action, admitted_at_unix| Entry::Manage {
+        ticket,
+        intent: Box::new(Intent {
+            operation,
+            account: AccountId([5; 32]),
+            expected_control_epoch: ticket.epoch,
+            expected_revision: revision,
+            action,
+        }),
+        admitted_at_unix,
+    };
+    let closure = op(100);
+    assert!(matches!(
+        Directories::apply(
+            &mut state,
+            entry(
+                controller,
+                closure,
+                0,
+                Action::RequestClosure {
+                    grace_seconds: 60,
+                    export: Export::Declined,
+                    known_domains: Default::default(),
+                },
+                100,
+            )
+        ),
+        Reply::Managed(decision) if decision.outcome == Outcome::ClosureRequested
+    ));
+    assert!(matches!(
+        Directories::apply(
+            &mut state,
+            entry(
+                service,
+                op(101),
+                1,
+                Action::RecordDuties {
+                    proposal: closure,
+                    duties: Duties {
+                        settlement: [12; 32],
+                        export: None,
+                    },
+                },
+                110,
+            )
+        ),
+        Reply::Managed(decision) if decision.outcome == Outcome::DutiesRecorded
+    ));
+    assert!(matches!(
+        Directories::apply(
+            &mut state,
+            entry(
+                guardian,
+                op(102),
+                2,
+                Action::Approve { proposal: closure },
+                120,
+            )
+        ),
+        Reply::Managed(decision) if decision.outcome == Outcome::Approved
+    ));
+    let finalize = entry(
+        controller,
+        op(103),
+        3,
+        Action::FinalizeClosure { proposal: closure },
+        160,
+    );
+    assert_eq!(
+        Directories::apply(&mut state, finalize.clone()),
+        Reply::ManagedRejected(Refusal::GracePeriod)
+    );
+    let mut final_at_deadline = finalize;
+    if let Entry::Manage {
+        admitted_at_unix, ..
+    } = &mut final_at_deadline
+    {
+        *admitted_at_unix = 162;
+    }
+    assert!(matches!(
+        Directories::apply(&mut state, final_at_deadline),
+        Reply::Managed(decision)
+            if decision.outcome == Outcome::Closed && decision.control_epoch == 1
+    ));
+
+    let restored = Directories::decode_validate(&Directories::encode(&state).unwrap()).unwrap();
+    assert_eq!(restored, state);
+    let current = restored.ticket(controller.peer).unwrap();
+    assert_eq!(current.epoch, 1);
+    let status = restored
+        .managed()
+        .unwrap()
+        .status(Principal::account(IdentityId([4; 32])), AccountId([5; 32]))
+        .unwrap();
+    assert!(status.pending.is_none());
+    assert_eq!(status.tombstone.as_ref().unwrap().proposal, closure);
+    assert_eq!(status.tombstone.as_ref().unwrap().final_control_epoch, 1);
+    assert!(restored
+        .managed()
+        .unwrap()
+        .lookup(Principal::account(IdentityId([4; 32])), op(103))
+        .is_some());
+}
+
+#[test]
+fn recovery_policy_can_activate_only_a_genesis_enrolled_candidate() {
+    let mut g = genesis();
+    let candidate_peer = NodeId([11; 32]);
+    let candidate = IdentityId([8; 32]);
+    g.seats.push(Seat {
+        peer: candidate_peer,
+        enrollment: op(11),
+        principal: Principal::account(candidate),
+        account: Some(AccountId([5; 32])),
+    });
+    assert!(g.valid());
+
+    let mut state = State::default();
+    assert_eq!(
+        Directories::apply(&mut state, Entry::Open(Box::new(g))),
+        Reply::Ready
+    );
+    assert!(state.ticket(candidate_peer).is_none());
+    let controller = state.ticket(NodeId([3; 32])).unwrap();
+    let guardian = state.ticket(NodeId([9; 32])).unwrap();
+    let make = |ticket, operation, revision, action| Entry::Manage {
+        ticket,
+        intent: Box::new(Intent {
+            operation,
+            account: AccountId([5; 32]),
+            expected_control_epoch: ticket.epoch,
+            expected_revision: revision,
+            action,
+        }),
+        admitted_at_unix: 200,
+    };
+    assert!(matches!(
+        Directories::apply(
+            &mut state,
+            make(
+                controller,
+                op(101),
+                0,
+                Action::ProposeRecoveryPolicy {
+                    proposed: wrp_core::account::RecoveryPolicy {
+                        threshold: 1,
+                        members: [candidate].into(),
+                    },
+                }
+            )
+        ),
+        Reply::Managed(decision) if decision.outcome == Outcome::PolicyProposed
+    ));
+    assert!(matches!(
+        Directories::apply(
+            &mut state,
+            make(
+                guardian,
+                op(102),
+                1,
+                Action::Approve { proposal: op(101) }
+            )
+        ),
+        Reply::Managed(decision) if decision.outcome == Outcome::Approved
+    ));
+    assert!(matches!(
+        Directories::apply(
+            &mut state,
+            make(
+                controller,
+                op(103),
+                2,
+                Action::CommitRecoveryPolicy { proposal: op(101) }
+            )
+        ),
+        Reply::Managed(decision)
+            if decision.outcome == Outcome::PolicyUpdated && decision.control_epoch == 1
+    ));
+    assert_eq!(state.ticket(candidate_peer).unwrap().epoch, 1);
+    assert!(state.ticket(guardian.peer).is_none());
+    let restored = Directories::decode_validate(&Directories::encode(&state).unwrap()).unwrap();
+    assert_eq!(restored, state);
+    assert_eq!(restored.ticket(candidate_peer).unwrap().epoch, 1);
+}
+
+#[test]
+fn recovery_policy_rejects_a_candidate_missing_from_genesis_without_mutation() {
+    let (mut state, controller) = opened();
+    let before = state.clone();
+    let candidate = IdentityId([12; 32]);
+    let intent = Intent {
+        operation: op(120),
+        account: AccountId([5; 32]),
+        expected_control_epoch: controller.epoch,
+        expected_revision: 0,
+        action: Action::ProposeRecoveryPolicy {
+            proposed: wrp_core::account::RecoveryPolicy {
+                threshold: 1,
+                members: [candidate].into(),
+            },
+        },
+    };
+    let reply = Directories::apply(
+        &mut state,
+        Entry::Manage {
+            ticket: controller,
+            intent: Box::new(intent),
+            admitted_at_unix: 200,
+        },
+    );
+    assert_eq!(reply, Reply::ManagedRejected(Refusal::InvalidPolicy));
+    assert_eq!(state, before);
 }

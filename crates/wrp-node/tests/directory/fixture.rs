@@ -13,8 +13,11 @@ use tokio::{
     time::{sleep, timeout},
 };
 use wrp_core::{
-    account::AccountId, authorization::Principal, role_directory::RoleCatalog, IdentityId,
-    OperationId,
+    account::{AccountId, RecoveryPolicy},
+    account_directory::lifecycle::Policy as AccountPolicy,
+    authorization::Principal,
+    role_directory::RoleCatalog,
+    IdentityId, OperationId,
 };
 use wrp_node::{
     runtime::group::{open_directory, ReplicatedHost},
@@ -44,7 +47,7 @@ impl Fixture {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path();
         let mut certs = vec![];
-        for i in 0..6 {
+        for i in 0..13 {
             let rcgen::CertifiedKey { cert, key_pair } =
                 rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
             let key = key_pair.serialize_der();
@@ -60,6 +63,52 @@ impl Fixture {
             keys.push(signer.public_key().as_ref().try_into().unwrap());
         }
         let accounts = catalog.is_none();
+        let policies = if accounts {
+            vec![
+                AccountPolicy {
+                    account: ACCOUNT,
+                    controller: actor(1),
+                    recovery: RecoveryPolicy {
+                        threshold: 2,
+                        members: [actor(2), actor(3)].into(),
+                    },
+                    minimum_grace_seconds: 1,
+                    duty_service: actor(4),
+                    retention_policy: [41; 32],
+                },
+                AccountPolicy {
+                    account: AccountId([10; 32]),
+                    controller: actor(5),
+                    recovery: RecoveryPolicy {
+                        threshold: 2,
+                        members: [actor(6), actor(7)].into(),
+                    },
+                    minimum_grace_seconds: 1,
+                    duty_service: actor(8),
+                    retention_policy: [42; 32],
+                },
+            ]
+        } else {
+            vec![]
+        };
+        let user_bindings: Vec<(usize, Principal, Option<AccountId>)> = if accounts {
+            vec![
+                (0, Principal::account(actor(1)), Some(ACCOUNT)),
+                (1, Principal::account(actor(1)), Some(ACCOUNT)),
+                (2, Principal::account(actor(2)), Some(ACCOUNT)),
+                (3, Principal::account(actor(3)), Some(ACCOUNT)),
+                (4, Principal::service(actor(4)), Some(ACCOUNT)),
+                (5, Principal::account(actor(5)), Some(AccountId([10; 32]))),
+                (6, Principal::account(actor(6)), Some(AccountId([10; 32]))),
+                (7, Principal::account(actor(7)), Some(AccountId([10; 32]))),
+                (8, Principal::service(actor(8)), Some(AccountId([10; 32]))),
+                (9, Principal::account(actor(9)), Some(ACCOUNT)),
+            ]
+        } else {
+            (0..3)
+                .map(|id| (id, Principal::account(actor(id as u8 + 1)), None))
+                .collect()
+        };
         let genesis = Genesis {
             domain: DOMAIN.0,
             kind: match catalog {
@@ -70,16 +119,14 @@ impl Fixture {
                     catalog: Box::new(catalog),
                 },
             },
-            seats: (0..3)
-                .map(|id| Seat {
-                    peer: certificate_id(&certs[id + 3].0),
-                    enrollment: op(id as u8 + 50),
-                    principal: Principal::account(actor(if accounts && id == 1 {
-                        1
-                    } else {
-                        id as u8 + 1
-                    })),
-                    account: accounts.then_some(if id < 2 { ACCOUNT } else { AccountId([10; 32]) }),
+            policies,
+            seats: user_bindings
+                .into_iter()
+                .map(|(user, principal, account)| Seat {
+                    peer: certificate_id(&certs[user + 3].0),
+                    enrollment: op(user as u8 + 50),
+                    principal,
+                    account,
                 })
                 .collect(),
         };

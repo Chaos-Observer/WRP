@@ -2,8 +2,9 @@
 //!
 //! Transport authentication must provide the `actor` argument. The JSON request
 //! never accepts an actor field, so a browser or relay cannot replace the
-//! authenticated controller. This module is deliberately transport-neutral and
-//! can be mounted by QUIC, loopback or another WRP connection adapter.
+//! authenticated controller. This bounded profile adapter handles basic account
+//! directory reads and profile changes. High-risk closure and control-epoch
+//! changes are rejected here and belong to the replicated lifecycle service.
 use ring::{
     digest::{digest, SHA256},
     signature::Ed25519KeyPair,
@@ -512,7 +513,7 @@ mod tests {
     }
 
     #[test]
-    fn wire_create_read_page_update_and_close_are_controller_bound() {
+    fn wire_create_read_page_and_update_are_controller_bound() {
         let mut service = Service::default();
         assert_eq!(
             service.handle(id(1), Request::Probe),
@@ -559,7 +560,7 @@ mod tests {
         assert!(
             matches!(page, Response::Page { records, next_after: Some(_), .. } if records.len() == 1)
         );
-        assert!(matches!(
+        assert_eq!(
             service.handle(
                 id(1),
                 Request::Apply {
@@ -573,11 +574,16 @@ mod tests {
                     }
                 }
             ),
-            Response::Decision(_)
-        ));
-        assert!(
-            matches!(service.handle(id(1), Request::Get { account: account(1) }), Response::Account { record } if record.status == wrp_core::account_directory::AccountStatus::Closed)
+            Response::Rejected {
+                code: ErrorCode::InvalidRequest
+            }
         );
+        assert!(matches!(
+            service.handle(id(1), Request::Get { account: account(1) }),
+            Response::Account { record }
+                if record.status == wrp_core::account_directory::AccountStatus::Active
+                    && record.control_epoch == 0
+        ));
     }
 
     #[test]

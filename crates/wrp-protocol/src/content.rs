@@ -329,12 +329,15 @@ impl Provenance {
             return Err(Error::Provenance);
         }
         digest(&self.content_sha256)?;
-        if self.sources.windows(2).any(|pair| pair[0].source_id >= pair[1].source_id) {
+        if self
+            .sources
+            .windows(2)
+            .any(|pair| pair[0].source_id >= pair[1].source_id)
+        {
             return Err(Error::Order);
         }
         for source in &self.sources {
-            if !valid_provenance_text(&source.source_id)
-                || !valid_provenance_text(&source.license)
+            if !valid_provenance_text(&source.source_id) || !valid_provenance_text(&source.license)
             {
                 return Err(Error::Provenance);
             }

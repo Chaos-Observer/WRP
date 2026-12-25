@@ -185,10 +185,9 @@ impl MemberLifecycle {
 
     pub fn accepts(&self, member: u64, epoch: u64) -> bool {
         epoch == self.epoch
-            && self
-                .members
-                .get(&member)
-                .is_some_and(|record| record.status == MemberStatus::Active && record.epoch <= epoch)
+            && self.members.get(&member).is_some_and(|record| {
+                record.status == MemberStatus::Active && record.epoch <= epoch
+            })
     }
 
     pub fn apply(
@@ -196,7 +195,8 @@ impl MemberLifecycle {
         actor: IdentityId,
         intent: LifecycleIntent,
     ) -> Result<LifecycleDecision, LifecycleError> {
-        if let Some((old_actor, old_intent, old_decision)) = self.operations.get(&intent.operation) {
+        if let Some((old_actor, old_intent, old_decision)) = self.operations.get(&intent.operation)
+        {
             if *old_actor == actor && old_intent == &intent {
                 let mut replayed = old_decision.clone();
                 replayed.replayed = true;
@@ -208,7 +208,10 @@ impl MemberLifecycle {
             return Err(LifecycleError::InvalidOperation);
         }
         if intent.expected_epoch != self.epoch {
-            return Err(LifecycleError::StaleEpoch { expected: intent.expected_epoch, actual: self.epoch });
+            return Err(LifecycleError::StaleEpoch {
+                expected: intent.expected_epoch,
+                actual: self.epoch,
+            });
         }
         if self.operations.len() >= MAX_AUDIT_EVENTS || self.audit.len() >= MAX_AUDIT_EVENTS {
             return Err(LifecycleError::Capacity);
@@ -220,15 +223,24 @@ impl MemberLifecycle {
             }
             LifecycleCommand::Approve { proposal } => {
                 self.approve(actor, *proposal)?;
-                (LifecycleOutcome::Approved, self.proposals.get(proposal).map(|p| p.proposal.member))
+                (
+                    LifecycleOutcome::Approved,
+                    self.proposals.get(proposal).map(|p| p.proposal.member),
+                )
             }
             LifecycleCommand::Activate { proposal } => {
                 let member = self.activate(actor, *proposal)?;
                 (LifecycleOutcome::Activated, Some(member))
             }
         };
-        let decision = LifecycleDecision { operation: intent.operation, epoch: self.epoch, outcome, replayed: false };
-        self.operations.insert(intent.operation, (actor, intent, decision.clone()));
+        let decision = LifecycleDecision {
+            operation: intent.operation,
+            epoch: self.epoch,
+            outcome,
+            replayed: false,
+        };
+        self.operations
+            .insert(intent.operation, (actor, intent, decision.clone()));
         self.audit.push(LifecycleAudit {
             sequence: self.audit.len() as u64 + 1,
             operation: decision.operation,
@@ -240,7 +252,11 @@ impl MemberLifecycle {
         Ok(decision)
     }
 
-    fn propose(&mut self, actor: IdentityId, proposal: &LifecycleProposal) -> Result<(), LifecycleError> {
+    fn propose(
+        &mut self,
+        actor: IdentityId,
+        proposal: &LifecycleProposal,
+    ) -> Result<(), LifecycleError> {
         self.require_governor(actor)?;
         if proposal.proposal.0 == [0; MAX_OPERATION_ID_BYTES]
             || proposal.base_epoch != self.epoch
@@ -262,14 +278,21 @@ impl MemberLifecycle {
         }
         self.proposals.insert(
             proposal.proposal,
-            StoredProposal { proposal: proposal.clone(), approvals: [actor].into(), activated: false },
+            StoredProposal {
+                proposal: proposal.clone(),
+                approvals: [actor].into(),
+                activated: false,
+            },
         );
         Ok(())
     }
 
     fn approve(&mut self, actor: IdentityId, proposal: OperationId) -> Result<(), LifecycleError> {
         self.require_governor(actor)?;
-        let stored = self.proposals.get_mut(&proposal).ok_or(LifecycleError::ProposalNotFound)?;
+        let stored = self
+            .proposals
+            .get_mut(&proposal)
+            .ok_or(LifecycleError::ProposalNotFound)?;
         if stored.activated {
             return Err(LifecycleError::ProposalAlreadyActivated);
         }
@@ -277,17 +300,31 @@ impl MemberLifecycle {
         Ok(())
     }
 
-    fn activate(&mut self, actor: IdentityId, proposal: OperationId) -> Result<u64, LifecycleError> {
+    fn activate(
+        &mut self,
+        actor: IdentityId,
+        proposal: OperationId,
+    ) -> Result<u64, LifecycleError> {
         self.require_governor(actor)?;
-        let stored = self.proposals.get(&proposal).cloned().ok_or(LifecycleError::ProposalNotFound)?;
+        let stored = self
+            .proposals
+            .get(&proposal)
+            .cloned()
+            .ok_or(LifecycleError::ProposalNotFound)?;
         if stored.activated {
             return Err(LifecycleError::ProposalAlreadyActivated);
         }
         if stored.approvals.len() < usize::from(self.approval_threshold) {
             return Err(LifecycleError::ApprovalThreshold);
         }
-        let next_epoch = self.epoch.checked_add(1).ok_or(LifecycleError::EpochExhausted)?;
-        let record = self.members.get_mut(&stored.proposal.member).ok_or(LifecycleError::InvalidMember)?;
+        let next_epoch = self
+            .epoch
+            .checked_add(1)
+            .ok_or(LifecycleError::EpochExhausted)?;
+        let record = self
+            .members
+            .get_mut(&stored.proposal.member)
+            .ok_or(LifecycleError::InvalidMember)?;
         record.status = match stored.proposal.action {
             MemberAction::Suspend => MemberStatus::Suspended,
             MemberAction::Reinstate => MemberStatus::Active,
@@ -298,55 +335,175 @@ impl MemberLifecycle {
         record.changed_at_unix = stored.proposal.effective_at_unix;
         record.reason = stored.proposal.reason.clone();
         self.epoch = next_epoch;
-        self.proposals.get_mut(&proposal).expect("proposal exists").activated = true;
+        self.proposals
+            .get_mut(&proposal)
+            .expect("proposal exists")
+            .activated = true;
         Ok(record.member)
     }
 
     fn require_governor(&self, actor: IdentityId) -> Result<(), LifecycleError> {
-        self.governors.contains(&actor).then_some(()).ok_or(LifecycleError::NotGovernor)
+        self.governors
+            .contains(&actor)
+            .then_some(())
+            .ok_or(LifecycleError::NotGovernor)
     }
 }
 
 fn valid_transition(status: MemberStatus, action: MemberAction) -> bool {
-    matches!((status, action),
-        (MemberStatus::Active, MemberAction::Suspend | MemberAction::Revoke | MemberAction::Retire)
-        | (MemberStatus::Suspended, MemberAction::Reinstate | MemberAction::Revoke | MemberAction::Retire)
-        | (MemberStatus::Revoked, MemberAction::Retire))
+    matches!(
+        (status, action),
+        (
+            MemberStatus::Active,
+            MemberAction::Suspend | MemberAction::Revoke | MemberAction::Retire
+        ) | (
+            MemberStatus::Suspended,
+            MemberAction::Reinstate | MemberAction::Revoke | MemberAction::Retire
+        ) | (MemberStatus::Revoked, MemberAction::Retire)
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn id(v: u8) -> IdentityId { IdentityId([v; 32]) }
-    fn op(v: u8) -> OperationId { OperationId([v; MAX_OPERATION_ID_BYTES]) }
-    fn state() -> MemberLifecycle { MemberLifecycle::new([9; 32], [id(1), id(2), id(3)].into(), 2, [7, 8, 9].into()).unwrap() }
-    fn intent(operation: u8, expected_epoch: u64, command: LifecycleCommand) -> LifecycleIntent { LifecycleIntent { operation: op(operation), expected_epoch, command } }
-    fn proposal(action: MemberAction) -> LifecycleProposal { LifecycleProposal { proposal: op(50), base_epoch: 1, member: 7, action, effective_at_unix: 10, reason: "maintenance".into() } }
+    fn id(v: u8) -> IdentityId {
+        IdentityId([v; 32])
+    }
+    fn op(v: u8) -> OperationId {
+        OperationId([v; MAX_OPERATION_ID_BYTES])
+    }
+    fn state() -> MemberLifecycle {
+        MemberLifecycle::new([9; 32], [id(1), id(2), id(3)].into(), 2, [7, 8, 9].into()).unwrap()
+    }
+    fn intent(operation: u8, expected_epoch: u64, command: LifecycleCommand) -> LifecycleIntent {
+        LifecycleIntent {
+            operation: op(operation),
+            expected_epoch,
+            command,
+        }
+    }
+    fn proposal(action: MemberAction) -> LifecycleProposal {
+        LifecycleProposal {
+            proposal: op(50),
+            base_epoch: 1,
+            member: 7,
+            action,
+            effective_at_unix: 10,
+            reason: "maintenance".into(),
+        }
+    }
 
     #[test]
     fn threshold_activation_fences_member_and_replay_is_idempotent() {
         let mut state = state();
-        state.apply(id(1), intent(1, 1, LifecycleCommand::Propose { proposal: proposal(MemberAction::Suspend) })).unwrap();
-        assert_eq!(state.apply(id(1), intent(2, 1, LifecycleCommand::Activate { proposal: op(50) })), Err(LifecycleError::ApprovalThreshold));
-        state.apply(id(2), intent(3, 1, LifecycleCommand::Approve { proposal: op(50) })).unwrap();
-        let decision = state.apply(id(1), intent(4, 1, LifecycleCommand::Activate { proposal: op(50) })).unwrap();
+        state
+            .apply(
+                id(1),
+                intent(
+                    1,
+                    1,
+                    LifecycleCommand::Propose {
+                        proposal: proposal(MemberAction::Suspend),
+                    },
+                ),
+            )
+            .unwrap();
+        assert_eq!(
+            state.apply(
+                id(1),
+                intent(2, 1, LifecycleCommand::Activate { proposal: op(50) })
+            ),
+            Err(LifecycleError::ApprovalThreshold)
+        );
+        state
+            .apply(
+                id(2),
+                intent(3, 1, LifecycleCommand::Approve { proposal: op(50) }),
+            )
+            .unwrap();
+        let decision = state
+            .apply(
+                id(1),
+                intent(4, 1, LifecycleCommand::Activate { proposal: op(50) }),
+            )
+            .unwrap();
         assert_eq!(decision.epoch, 2);
         assert!(!state.accepts(7, 2));
         assert!(state.accepts(8, 2));
-        assert!(state.apply(id(1), intent(4, 1, LifecycleCommand::Activate { proposal: op(50) })).unwrap().replayed);
+        assert!(
+            state
+                .apply(
+                    id(1),
+                    intent(4, 1, LifecycleCommand::Activate { proposal: op(50) })
+                )
+                .unwrap()
+                .replayed
+        );
     }
 
     #[test]
     fn stale_or_invalid_transitions_never_mutate_state() {
         let mut state = state();
         let before = state.clone();
-        assert_eq!(state.apply(id(9), intent(1, 1, LifecycleCommand::Propose { proposal: proposal(MemberAction::Suspend) })), Err(LifecycleError::NotGovernor));
+        assert_eq!(
+            state.apply(
+                id(9),
+                intent(
+                    1,
+                    1,
+                    LifecycleCommand::Propose {
+                        proposal: proposal(MemberAction::Suspend)
+                    }
+                )
+            ),
+            Err(LifecycleError::NotGovernor)
+        );
         assert_eq!(state, before);
-        state.apply(id(1), intent(1, 1, LifecycleCommand::Propose { proposal: proposal(MemberAction::Suspend) })).unwrap();
-        state.apply(id(2), intent(2, 1, LifecycleCommand::Approve { proposal: op(50) })).unwrap();
-        state.apply(id(1), intent(3, 1, LifecycleCommand::Activate { proposal: op(50) })).unwrap();
+        state
+            .apply(
+                id(1),
+                intent(
+                    1,
+                    1,
+                    LifecycleCommand::Propose {
+                        proposal: proposal(MemberAction::Suspend),
+                    },
+                ),
+            )
+            .unwrap();
+        state
+            .apply(
+                id(2),
+                intent(2, 1, LifecycleCommand::Approve { proposal: op(50) }),
+            )
+            .unwrap();
+        state
+            .apply(
+                id(1),
+                intent(3, 1, LifecycleCommand::Activate { proposal: op(50) }),
+            )
+            .unwrap();
         let before = state.clone();
-        assert_eq!(state.apply(id(1), intent(4, 2, LifecycleCommand::Propose { proposal: LifecycleProposal { proposal: op(51), base_epoch: 2, member: 7, action: MemberAction::Suspend, effective_at_unix: 11, reason: "repeat".into() } })), Err(LifecycleError::InvalidTransition));
+        assert_eq!(
+            state.apply(
+                id(1),
+                intent(
+                    4,
+                    2,
+                    LifecycleCommand::Propose {
+                        proposal: LifecycleProposal {
+                            proposal: op(51),
+                            base_epoch: 2,
+                            member: 7,
+                            action: MemberAction::Suspend,
+                            effective_at_unix: 11,
+                            reason: "repeat".into()
+                        }
+                    }
+                )
+            ),
+            Err(LifecycleError::InvalidTransition)
+        );
         assert_eq!(state, before);
     }
 }

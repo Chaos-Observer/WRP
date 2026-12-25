@@ -72,7 +72,10 @@ pub struct SignedReplicaStatement {
 
 impl SignedReplicaStatement {
     pub fn verify(&self) -> Result<(), EvidenceError> {
-        if self.public_key == [0; 32] || self.signature.len() != 64 || self.signature.iter().all(|byte| *byte == 0) {
+        if self.public_key == [0; 32]
+            || self.signature.len() != 64
+            || self.signature.iter().all(|byte| *byte == 0)
+        {
             return Err(EvidenceError::InvalidSignature);
         }
         let bytes = self.statement.signing_bytes()?;
@@ -138,7 +141,10 @@ pub struct EvidenceStore {
 }
 
 impl EvidenceStore {
-    pub fn record(&mut self, evidence: EquivocationEvidence) -> Result<EvidenceOutcome, EvidenceError> {
+    pub fn record(
+        &mut self,
+        evidence: EquivocationEvidence,
+    ) -> Result<EvidenceOutcome, EvidenceError> {
         let id = evidence.evidence_id()?;
         if self.evidence.contains_key(&id) {
             return Ok(EvidenceOutcome::Replayed);
@@ -146,7 +152,8 @@ impl EvidenceStore {
         if self.evidence.len() >= MAX_EVIDENCE {
             return Err(EvidenceError::Capacity);
         }
-        self.quarantined.insert(evidence.first.statement.boundary.member);
+        self.quarantined
+            .insert(evidence.first.statement.boundary.member);
         self.evidence.insert(id, evidence);
         Ok(EvidenceOutcome::Recorded)
     }
@@ -184,7 +191,10 @@ mod tests {
 
     fn signed(key: &Ed25519KeyPair, statement: ReplicaStatement) -> SignedReplicaStatement {
         SignedReplicaStatement {
-            signature: key.sign(&statement.signing_bytes().unwrap()).as_ref().to_vec(),
+            signature: key
+                .sign(&statement.signing_bytes().unwrap())
+                .as_ref()
+                .to_vec(),
             public_key: key.public_key().as_ref().try_into().unwrap(),
             statement,
         }
@@ -198,7 +208,10 @@ mod tests {
             second: signed(&key, statement(5)),
         };
         let mut store = EvidenceStore::default();
-        assert_eq!(store.record(evidence.clone()), Ok(EvidenceOutcome::Recorded));
+        assert_eq!(
+            store.record(evidence.clone()),
+            Ok(EvidenceOutcome::Recorded)
+        );
         assert!(store.is_quarantined(7));
         assert_eq!(store.record(evidence), Ok(EvidenceOutcome::Replayed));
         assert_eq!(store.len(), 1);
@@ -211,10 +224,22 @@ mod tests {
         let mut forged = signed(&key, statement(5));
         forged.signature[0] ^= 1;
         let mut store = EvidenceStore::default();
-        assert_eq!(store.record(EquivocationEvidence { first: first.clone(), second: forged }), Err(EvidenceError::InvalidSignature));
+        assert_eq!(
+            store.record(EquivocationEvidence {
+                first: first.clone(),
+                second: forged
+            }),
+            Err(EvidenceError::InvalidSignature)
+        );
         assert!(store.is_empty());
         let same = signed(&key, statement(4));
-        assert_eq!(store.record(EquivocationEvidence { first, second: same }), Err(EvidenceError::NotEquivocation));
+        assert_eq!(
+            store.record(EquivocationEvidence {
+                first,
+                second: same
+            }),
+            Err(EvidenceError::NotEquivocation)
+        );
         assert!(store.is_empty());
     }
 }

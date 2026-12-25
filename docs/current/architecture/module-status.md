@@ -10,10 +10,10 @@
 | `Security` | `WRP-Security` | `physical` | 5 | 传输认证、凭据隔离、撤销和设备控制已接入受控路径 |
 | `IO` | `WRP-IO` | `local` | 9 | 输入边界、压缩、超时和原始操作恢复 |
 | `Connection` | `WRP-Link/WRP-Connection` | `physical` | 12 | IPv6/QUIC、通告、路由撤销和中继适配 |
-| `Identity` | `WRP-ID` | `physical` | 10 | 统一 AccountId、DeviceId 和跨域控制关系 |
+| `Identity` | `WRP-ID` | `physical` | 10 | 预登记稳定账户、受控会话、资料/签名读取、恢复审批和关闭墓碑 |
 | `Domain` | `WRP-Domain` | `physical` | 11 | 决定域、配置 epoch、规则版本和域边界 |
 | `State` | `WRP-State` | `physical` | 2 | 幂等、排序、提交和历史位置 |
-| `Authorization` | `WRP 内部模块` | `physical` | 11 | 委托、可见性、撤权和新鲜度检查 |
+| `Authorization` | `WRP 内部模块` | `physical` | 11 | 目录 Raft/QUIC、委托、可见性、撤权和新鲜度检查 |
 | `Event` | `WRP-Event` | `physical` | 8 | 提交事件、订阅、游标和可见性 |
 | `Store` | `WRP-Store` | `physical` | 13 | 恢复前缀、检查点、迁移和原子日志 |
 | `Replication` | `WRP 内部模块` | `physical` | 18 | 投票者、学习者、成员变更和故障恢复 |
@@ -50,6 +50,6 @@
 
 模块契约当前包含 55 个角色、151 个候选逻辑操作、134 个依赖和 33 个逐操作门槛。生成追踪表将 167 组角色与操作分别映射到 151 个有具名测试关联的场景和 16 个未定位实现。具名测试只表示有相关测试位置，不表示完整行为或发布门槛已通过。候选逻辑操作也不是 151 个稳定网络 API。现有 12 个 Rust crate 按类型与依赖边界组织，因此多个逻辑模块会共用一个 crate，少数模块也会跨 core、replication 和 node 分层实现。
 
-账户示例最能说明状态边界。候选契约现在明确列出完整账户 create/read/update/close、身份控制域迁移、角色目录版本管理和域内授权操作。当前已有确定性的账户目录 wire service，以及角色目录核心和 bounded wire service，并有定向测试证据。它们仍是 transport-neutral 服务，尚未接入真实节点会话认证、耐久签名、复制证明和签名身份文档。延迟关闭、控制域迁移、账户恢复工作流和完整业务域接线仍未完成。因此完整账户生命周期与可部署的统一分级授权服务仍未实现。详见[账户授权边界](account-authorization.md)。
+账户示例最能说明状态边界。候选契约列出完整账户 create/read/update/close、身份控制域迁移、角色目录版本管理和域内授权操作。目录 Genesis 可以预置账户策略。三副本节点服务已接入固定证书 QUIC、Raft 读写、账户签名读取、角色治理、恢复审批、可撤销关闭、生命周期查询和关闭墓碑。独立客户端测试覆盖并发、失去多数派、重启后原操作查询和角色/账户代次围栏。仍无开放注册和设备自助登记，关闭等待使用请求处理节点采样的墙钟且没有可信时间证明，控制域迁移未接入此目录。完整账户平台与业务域统一授权仍未实现。详见[账户授权边界](account-authorization.md)。
 
 首次分发版应该标为可互操作预览。要称为完整体系能力，还需要完成候选剖面冻结、独立实现向量、账户完整生命周期、可复用授权契约、跨运营者公网测试、恶意复制行为和运维安全响应。

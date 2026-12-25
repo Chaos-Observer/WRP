@@ -27,7 +27,7 @@ use wrp_replication::{
 use wrp_transport_quic::{receive_request, respond};
 use zeroize::Zeroizing;
 
-pub const PROFILE: &str = "wrp-directory-raft-host/1";
+pub const PROFILE: &str = "wrp-directory-raft-host/2";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -170,6 +170,19 @@ impl ReplicatedHost<Directories> {
                         .await;
                 }
             }
+            Command::Manage(intent) => {
+                if intent.operation != frame.header.request {
+                    return Ok(Response::Invalid);
+                }
+                let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+                return self
+                    .commit_directory(Entry::Manage {
+                        ticket,
+                        intent: intent.clone(),
+                        admitted_at_unix: now,
+                    })
+                    .await;
+            }
             Command::Role(body) => {
                 if let role::Request::Apply { intent } = &body.request {
                     let admitted_at_unix = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
@@ -182,7 +195,7 @@ impl ReplicatedHost<Directories> {
                         .await;
                 }
             }
-            Command::Probe | Command::Lookup { .. } => {}
+            Command::Probe | Command::Lookup { .. } | Command::LifecycleStatus { .. } => {}
         }
 
         let snapshot = read_committed(&self.raft).await?;
@@ -201,7 +214,14 @@ impl ReplicatedHost<Directories> {
                 checkpoint: snapshot.digest(),
                 document_key: self.directory_config()?.public,
             }))),
+            Command::Manage(_) => unreachable!("handled above"),
             Command::Lookup { operation } => {
+                if let Some(decision) = state
+                    .managed()
+                    .and_then(|accounts| accounts.lookup(seat.principal, operation))
+                {
+                    return Ok(Response::Managed(decision.clone()));
+                }
                 if let (Some(accounts), Some(account)) = (state.accounts(), seat.account) {
                     if let Some(decision) = accounts.lookup(seat.principal.id, account, operation) {
                         return Ok(Response::Account(Box::new(account::Response::Decision(
@@ -218,6 +238,18 @@ impl ReplicatedHost<Directories> {
                     ))));
                 }
                 Ok(Response::NotFound)
+            }
+            Command::LifecycleStatus { account } => {
+                if seat.account != Some(account) {
+                    return Ok(Response::NotFound);
+                }
+                let Some(status) = state
+                    .managed()
+                    .and_then(|managed| managed.status(seat.principal, account))
+                else {
+                    return Ok(Response::NotFound);
+                };
+                Ok(Response::ManagedStatus(Box::new(status.clone())))
             }
             Command::Account(body) => {
                 let Some(account) = seat.account else {
@@ -271,6 +303,8 @@ impl ReplicatedHost<Directories> {
     async fn commit_directory(&self, entry: Entry) -> Result<Response> {
         Ok(match self.raft.client_write(entry).await?.data {
             Reply::Account(d) => Response::Account(Box::new(account::Response::Decision(d))),
+            Reply::Managed(d) => Response::Managed(d),
+            Reply::ManagedRejected(e) => Response::ManageRejected(e),
             Reply::Role(d) => Response::Role(Box::new(role::Response::Decision(d))),
             Reply::AccountRejected(e) => {
                 Response::Account(Box::new(account::Response::Rejected { code: e.into() }))

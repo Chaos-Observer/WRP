@@ -9,7 +9,13 @@ use std::{
 };
 use wrp_core::{
     account::AccountId,
-    account_directory::{AccountDirectory, DirectoryDecision, DirectoryError, DirectoryIntent},
+    account_directory::{
+        lifecycle::{
+            Action as LifecycleAction, Decision as LifecycleDecision, Intent as LifecycleIntent,
+            ManagedAccounts, Policy as AccountPolicy, Refusal as LifecycleRefusal,
+        },
+        AccountDirectory, DirectoryDecision, DirectoryError, DirectoryIntent,
+    },
     authorization::{Principal, PrincipalKind},
     role_directory::{
         RoleCatalog, RoleDirectory, RoleDirectoryDecision, RoleDirectoryError, RoleDirectoryIntent,
@@ -46,6 +52,8 @@ pub enum Kind {
 pub struct Genesis {
     pub domain: [u8; 32],
     pub kind: Kind,
+    #[serde(default)]
+    pub policies: Vec<AccountPolicy>,
     /// Strictly sorted by peer. Endpoint addresses never confer authority.
     pub seats: Vec<Seat>,
 }
@@ -70,21 +78,62 @@ impl Genesis {
         }
         match &self.kind {
             Kind::Accounts { document_keys } => {
-                !document_keys.is_empty()
+                let managed = ManagedAccounts::new(&self.policies, "Account").is_ok();
+                managed
+                    && !self
+                        .policies
+                        .windows(2)
+                        .any(|p| p[0].account >= p[1].account)
+                    && !document_keys.is_empty()
                     && document_keys.len() <= MAX_SEATS
                     && !document_keys.contains(&[0; 32])
-                    && self.seats.iter().all(|s| {
-                        s.principal.kind == PrincipalKind::Account
-                            && s.account.is_some_and(|id| id.0 != [0; 32])
+                    && self.seats.iter().all(|s| match s.principal.kind {
+                        PrincipalKind::Account | PrincipalKind::Service => {
+                            s.account.is_some_and(|account| {
+                                account.0 != [0; 32]
+                                    && self.policies.iter().any(|policy| {
+                                        if policy.account != account {
+                                            return false;
+                                        }
+                                        match s.principal.kind {
+                                            // Other account principals are pre-enrolled recovery
+                                            // candidates. They receive no ticket until a policy
+                                            // change makes them an active guardian.
+                                            PrincipalKind::Account => true,
+                                            PrincipalKind::Service => {
+                                                s.principal.id == policy.duty_service
+                                            }
+                                            PrincipalKind::Agent | PrincipalKind::Device => false,
+                                        }
+                                    })
+                            })
+                        }
+                        PrincipalKind::Agent | PrincipalKind::Device => false,
                     })
-                    && self.seats.iter().all(|a| {
-                        self.seats
-                            .iter()
-                            .all(|b| a.account != b.account || a.principal == b.principal)
+                    && self.policies.iter().all(|policy| {
+                        self.seats.iter().any(|s| {
+                            s.account == Some(policy.account)
+                                && s.principal == Principal::account(policy.controller)
+                        }) && policy.recovery.members.iter().all(|guardian| {
+                            self.seats.iter().any(|s| {
+                                s.account == Some(policy.account)
+                                    && s.principal == Principal::account(*guardian)
+                            })
+                        }) && self.seats.iter().any(|s| {
+                            s.account == Some(policy.account)
+                                && s.principal == Principal::service(policy.duty_service)
+                        })
                     })
+                    && self
+                        .seats
+                        .iter()
+                        .filter_map(|s| s.account)
+                        .collect::<BTreeSet<_>>()
+                        == self.policies.iter().map(|p| p.account).collect()
             }
             Kind::Roles { catalog } => {
-                catalog.policy.domain.0 == self.domain
+                self.policies.is_empty()
+                    && catalog.policy.domain.0 == self.domain
                     && catalog.validate().is_ok()
                     && self.seats.iter().all(|s| s.account.is_none())
                     && catalog.governors.iter().all(|id| {
@@ -130,6 +179,11 @@ pub enum Entry {
         ticket: Ticket,
         intent: DirectoryIntent,
     },
+    Manage {
+        ticket: Ticket,
+        intent: Box<LifecycleIntent>,
+        admitted_at_unix: u64,
+    },
     Role {
         ticket: Ticket,
         intent: Box<RoleDirectoryIntent>,
@@ -150,7 +204,9 @@ pub enum Reply {
     EnrollmentChanged,
     Account(DirectoryDecision),
     Role(RoleDirectoryDecision),
+    Managed(LifecycleDecision),
     AccountRejected(DirectoryError),
+    ManagedRejected(LifecycleRefusal),
     RoleRejected(RoleDirectoryError),
     WrongSession,
     Conflict,
@@ -164,6 +220,7 @@ impl Reply {
             Self::Ready | Self::EnrollmentChanged => true,
             Self::Account(d) => !d.replayed,
             Self::Role(d) => !d.replayed,
+            Self::Managed(d) => !d.replayed,
             _ => false,
         }
     }
@@ -175,8 +232,8 @@ pub struct State {
     seats: BTreeMap<NodeId, Seat>,
     used: BTreeSet<OperationId>,
     revoked: BTreeSet<OperationId>,
-    accounts: Option<AccountDirectory>,
     roles: Option<RoleDirectory>,
+    managed: Option<ManagedAccounts>,
 }
 
 impl State {
@@ -187,7 +244,11 @@ impl State {
         }
     }
     pub fn accounts(&self) -> Option<&AccountDirectory> {
-        self.accounts.as_ref()
+        self.managed.as_ref().map(ManagedAccounts::directory)
+    }
+
+    pub fn managed(&self) -> Option<&ManagedAccounts> {
+        self.managed.as_ref()
     }
     pub fn roles(&self) -> Option<&RoleDirectory> {
         self.roles.as_ref()
@@ -201,11 +262,8 @@ impl State {
         let epoch = if let Some(roles) = self.roles() {
             roles.catalog().policy.epoch
         } else {
-            match self.accounts()?.get(seat.account?) {
-                Some(record) if record.controller == seat.principal.id => record.control_epoch,
-                Some(_) => return None,
-                None => 0,
-            }
+            self.managed()?
+                .account_epoch(seat.principal, seat.account?)?
         };
         Some(Ticket {
             peer,
@@ -228,7 +286,12 @@ impl State {
                     return Reply::Conflict;
                 }
                 match &g.kind {
-                    Kind::Accounts { .. } => self.accounts = Some(AccountDirectory::default()),
+                    Kind::Accounts { .. } => {
+                        let Ok(managed) = ManagedAccounts::new(&g.policies, "Account") else {
+                            return Reply::Conflict;
+                        };
+                        self.managed = Some(managed);
+                    }
                     Kind::Roles { catalog } => {
                         let Ok(directory) = RoleDirectory::new((**catalog).clone()) else {
                             return Reply::Conflict;
@@ -275,18 +338,51 @@ impl State {
                 let Some(seat) = self.resolve(*ticket) else {
                     return Reply::WrongSession;
                 };
-                if seat.account != Some(intent.command.account())
+                if seat.principal.kind != PrincipalKind::Account
+                    || seat.account != Some(intent.command.account())
                     || ticket.epoch != intent.command.expected_control_epoch()
                 {
                     return Reply::WrongSession;
                 }
                 let actor = seat.principal.id;
-                let Some(accounts) = &mut self.accounts else {
+                let Some(managed) = &mut self.managed else {
                     return Reply::WrongSession;
                 };
-                match accounts.apply(actor, intent.clone()) {
+                match managed.profile(actor, intent.clone()) {
                     Ok(d) => Reply::Account(d),
                     Err(e) => Reply::AccountRejected(e),
+                }
+            }
+            Entry::Manage {
+                ticket,
+                intent,
+                admitted_at_unix,
+            } => {
+                let Some(seat) = self.resolve(*ticket) else {
+                    return Reply::WrongSession;
+                };
+                if seat.account != Some(intent.account)
+                    || ticket.epoch != intent.expected_control_epoch
+                {
+                    return Reply::WrongSession;
+                }
+                if let LifecycleAction::ProposeRecoveryPolicy { proposed } = &intent.action {
+                    if proposed.members.iter().any(|member| {
+                        !self.seats.values().any(|candidate| {
+                            candidate.account == Some(intent.account)
+                                && candidate.principal == Principal::account(*member)
+                        })
+                    }) {
+                        return Reply::ManagedRejected(LifecycleRefusal::InvalidPolicy);
+                    }
+                }
+                let principal = seat.principal;
+                let Some(managed) = &mut self.managed else {
+                    return Reply::WrongSession;
+                };
+                match managed.apply(principal, (**intent).clone(), *admitted_at_unix) {
+                    Ok(d) => Reply::Managed(d),
+                    Err(e) => Reply::ManagedRejected(e),
                 }
             }
             Entry::Role {
@@ -320,9 +416,9 @@ impl Application for Directories {
     type Request = Entry;
     type Response = Reply;
     type State = State;
-    const PROFILE: &'static str = "wrp-directory-application/1";
-    const REPLICATION_PROFILE: &'static str = "wrp-directory-raft-quic-alpha/1";
-    const DATABASE_ID: i64 = 0x5752_5246;
+    const PROFILE: &'static str = "wrp-directory-application/2";
+    const REPLICATION_PROFILE: &'static str = "wrp-directory-raft-quic-alpha/2";
+    const DATABASE_ID: i64 = 0x5752_5247;
 
     fn apply(state: &mut State, entry: Entry) -> Reply {
         if !postcard::to_stdvec(&entry).is_ok_and(|bytes| bytes.len() <= MAX_ENTRY_BYTES) {

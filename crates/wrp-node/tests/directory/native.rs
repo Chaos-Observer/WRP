@@ -1,5 +1,5 @@
 use super::{
-    account, create, decision,
+    account, decision,
     fixture::{op, Fixture, ACCOUNT},
     update,
 };
@@ -99,8 +99,8 @@ fn portal_free_client_recovers_account_and_original_decision_after_three_process
     let fixture = Fixture::new(None);
     let (mut hosts, path) = start(&fixture, true);
     decision(
-        run(&path, create()).unwrap(),
-        DirectoryOutcome::Created,
+        run(&path, update(1, 2, 0, "Aster")).unwrap(),
+        DirectoryOutcome::Updated,
         false,
     );
     let signed = || account(api::Request::GetSigned { account: ACCOUNT });
@@ -120,7 +120,7 @@ fn portal_free_client_recovers_account_and_original_decision_after_three_process
         thread::sleep(Duration::from_millis(100));
     }
     decision(
-        run(&path, update(2, "Polaris")).unwrap(),
+        run(&path, update(2, 3, 0, "Polaris")).unwrap(),
         DirectoryOutcome::Updated,
         false,
     );
@@ -138,7 +138,7 @@ fn portal_free_client_recovers_account_and_original_decision_after_three_process
         false,
     );
     decision(
-        run(&path, update(2, "Polaris")).unwrap(),
+        run(&path, update(2, 3, 0, "Polaris")).unwrap(),
         DirectoryOutcome::Updated,
         true,
     );
@@ -149,6 +149,6 @@ fn portal_free_client_recovers_account_and_original_decision_after_three_process
         panic!("no restored signature")
     };
     assert_eq!(restored.record.display_name, "Polaris");
-    assert_eq!(restored.record.updated_revision, 2);
+    assert_eq!(restored.record.updated_revision, 4);
     assert_ne!(restored.checkpoint, document.checkpoint);
 }

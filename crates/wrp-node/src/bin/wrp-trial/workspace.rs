@@ -78,7 +78,7 @@ pub async fn own() -> Result<()> {
         .name("wrp-cleanup".into())
         .spawn(move || {
             let mut byte = [0_u8];
-            let clean = std::io::stdin().read_exact(&mut byte).is_ok() && byte == [b'X'];
+            let clean = std::io::stdin().read_exact(&mut byte).is_ok() && byte == *b"X";
             let _ = notify.send(clean);
         })?;
     tokio::pin!(closed);

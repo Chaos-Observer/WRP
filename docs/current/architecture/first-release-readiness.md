@@ -20,13 +20,13 @@
 | 模块 | 首版状态 | 当前组合 | 主要缺口 |
 | --- | --- | --- | --- |
 | Protocol | ready | `wrp-protocol` | 扩展 profile 仍需更多第三方互操作向量 |
-| Security | preview | `wrp-transport-quic`、personal control | 生产密钥托管、密钥轮换和独立安全审计 |
+| Security | preview | `wrp-transport-quic`、账户/角色/生命周期复制会话 | 生产密钥托管、密钥轮换、可验证时间证明和独立安全审计 |
 | IO | preview | Runtime input/effect、store journal | 真实硬件适配、长期压测和崩溃注入矩阵 |
 | Link / Connection | preview | discovery、QUIC、IPv6、迁移、中继 | 公网 IPv6、跨运营者目录和零配置验收 |
-| ID | preview | account、device、control domain、bounded account-directory wire service | 节点级认证接线、签名身份文档、延迟关闭、恢复和控制域迁移 |
+| ID | preview | 预登记账户策略、QUIC/mTLS 账户目录、签名账户读取、恢复策略审批、可撤销关闭等待期和墓碑 | 开放注册、账户设备自助登记、多运营者时间证明、密钥轮换和完整控制域迁移 |
 | Domain | preview | domain binding、epoch、policy | 多运营者信任、跨域最小规则集和争议处理 |
 | State | ready | operation、commit、checkpoint | 大规模状态分片与长期压缩策略 |
-| Authorization | preview | scoped capability、RBAC/ABAC 边界、角色目录提案/审批/epoch 激活 wire service | 节点级认证接线、治理签名验证、动态撤销传播、审计导出和管理 UI |
+| Authorization | preview | scoped capability、角色目录 Raft/QUIC 提案与撤销、账户生命周期主体和 epoch 围栏 | 跨业务模块统一执行、治理签名验证、动态撤销传播、审计导出和管理 UI |
 | Event | preview | event journal、receipt | 跨域事件订阅、保序消费和重放预算 |
 | Store | preview | recovery prefix、effects、maintenance | 可替换持久化后端、迁移工具和长期保留策略 |
 | Replication | preview | quorum、membership、failover、seam | 独立运营者共识、拜占庭证据和跨区域容量测试 |
@@ -51,7 +51,7 @@
 
 1. 客户端先生成 `OperationRef`，携带 `domain_id`、`policy_version`、幂等键和来源 checkpoint。
 2. Runtime 检查能力、epoch、资源预算和本地重复执行记录。
-3. 目标域选择区域协调者或复制组的写入顺序。客户端不自行修改权威状态。
+3. 已接入的账户/角色目录由各自 Raft 组决定提交顺序。目标域还没有复制适配器时，候选契约本身不等于可写服务。
 4. 复制组提交事件并生成带 checkpoint 的回执。冲突只能进入拒绝、重试或仲裁路径。
 5. 外部效果使用 effect journal 去重。丢失回执时查询原操作，不能重新执行副作用。
 6. 视觉客户端可以预测移动和动画，但只有确认回执才能改变稀缺资源、资产和 AI-NPC 记忆。
@@ -65,6 +65,7 @@
 - 包明确标注 unsigned、single-operator 或 loopback 证据，不能标为 production ready。
 - 至少一个世界可以离线运行、导出检查点并由独立进程重放。
 - 至少一个账户资产操作能在丢失回执后查询原结果，并证明副作用只发生一次。
+- 账户与角色目录须通过独立原生客户端、三副本 QUIC 故障和原操作恢复测试。当前已覆盖目录场景，但尚未证明公网地址可达或跨运营者可信时间。
 - 任何公网 IPv6、跨运营者、E2EE 或生产密钥结论都必须附带独立网络和独立身份的证据。
 
 ## 继续演进的拆分触发器

@@ -11,12 +11,16 @@ mod wire;
 pub use admission::{Channel, DeviceGrant, Roster, Scope};
 pub use backup::DeviceKeyBackup;
 pub use client::{Device, DeviceKey, Session};
+pub use moderation::{
+    Command as ModerationCommand, Decision as ModerationDecision, Error as ModerationError,
+    Intent as ModerationIntent, ModerationState, Outcome as ModerationOutcome, Report,
+    ReportCategory, ReportStatus,
+};
 pub use wire::{Body, Ciphertext, EpochChange, Package, Profile};
 pub use wrp_core::{
     account::{AccountId, DeviceId},
     OperationId,
 };
-pub use moderation::{Command as ModerationCommand, Decision as ModerationDecision, Error as ModerationError, Intent as ModerationIntent, ModerationState, Outcome as ModerationOutcome, Report, ReportCategory, ReportStatus};
 
 pub const PROFILE: &str = "wrp-im-mls/1";
 pub const CAPABILITY: &str = "im.mls";

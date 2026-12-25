@@ -2,7 +2,11 @@
 //! inner envelope stays identical to the transport-neutral service profile.
 use super::{account, role, PROFILE};
 use serde::{Deserialize, Serialize};
-use wrp_core::OperationId;
+use wrp_core::{
+    account::AccountId,
+    account_directory::lifecycle::{Intent as LifecycleIntent, Status as LifecycleStatus},
+    OperationId,
+};
 use wrp_protocol::{Frame, MessageKind, WorldId};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -19,6 +23,10 @@ pub enum Command {
     Probe,
     Account(Box<account::Envelope>),
     Role(Box<role::Envelope>),
+    Manage(Box<LifecycleIntent>),
+    LifecycleStatus {
+        account: AccountId,
+    },
     /// Only the original principal can recover a historical decision.
     Lookup {
         operation: OperationId,
@@ -31,6 +39,9 @@ pub enum Response {
     Leader(Box<Leader>),
     Account(Box<account::Response>),
     Role(Box<role::Response>),
+    Managed(wrp_core::account_directory::lifecycle::Decision),
+    ManagedStatus(Box<LifecycleStatus>),
+    ManageRejected(wrp_core::account_directory::lifecycle::Refusal),
     NotFound,
     Invalid,
     SessionExpired,
@@ -62,7 +73,9 @@ impl Response {
             Self::Role(reply) if !matches!(**reply, role::Response::Rejected { .. }) => {
                 MessageKind::Decision
             }
-            Self::Leader(_) | Self::NotFound => MessageKind::Decision,
+            Self::Leader(_) | Self::NotFound | Self::Managed(_) | Self::ManagedStatus(_) => {
+                MessageKind::Decision
+            }
             _ => MessageKind::Error,
         };
         let limit = if matches!(self, Self::Account(_)) {
@@ -122,7 +135,12 @@ pub(super) fn decode(frame: &Frame, world: WorldId, policy: [u8; 32]) -> Option<
             }
         }
         Command::Lookup { operation } if operation.0 == [0; 16] => return None,
-        Command::Probe | Command::Lookup { .. } => {}
+        Command::Manage(intent) if intent.operation != frame.header.request => return None,
+        Command::LifecycleStatus { account } if account.0 == [0; 32] => return None,
+        Command::Manage(_)
+        | Command::LifecycleStatus { .. }
+        | Command::Probe
+        | Command::Lookup { .. } => {}
     }
     Some(input.command)
 }
