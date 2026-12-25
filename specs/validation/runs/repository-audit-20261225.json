@@ -1,13 +1,13 @@
 {
   "schema": "wrp.repository.audit/1",
   "audit_id": "repository-audit-20261225",
-  "created_utc": "2026-12-25T14:44:35Z",
+  "created_utc": "2026-12-25T17:20:00Z",
   "validated_baseline": {
     "WRP": {
       "path": "E:/other/WRP/WRP",
       "branch": "wrp-v1-alpha",
-      "validated_commit": "01229d8",
-      "remote_tip_at_last_fetch": "863495f",
+      "validated_commit": "c512341",
+      "remote_tip_at_last_fetch": "c512341",
       "tracked_files": 940,
       "logical_modules": 27,
       "rust_crates": 12
@@ -27,12 +27,12 @@
     "module_to_crate_mapping": "many-to-many by responsibility"
   },
   "checks": {
-    "wrp_python": "229 passed, 399 subtests passed",
-    "wrp_cargo_check": "pass, workspace all targets, locked dependencies",
-    "wrp_cargo_test": "83 targets, 634 passed, 0 failed, 4 ignored",
+    "wrp_python": "PASS: 153 local checks (tools/verify.py --jobs 2)",
+    "wrp_cargo_check": "targeted pass in a Python-decoded source mirror; full workspace compilation reached wrp-replication test linking and stopped on Windows LLVM out-of-memory",
+    "wrp_cargo_test": "targeted current-change tests pass: wrp-core 85, wrp-protocol 50; full workspace test not claimed because wrp-replication test link exhausted host memory",
     "wrp_rustfmt_and_strict_clippy": {
       "status": "pass",
-      "method": "Python-decoded source mirror",
+      "method": "Python-decoded source mirror, with current Rust source parity checked before targeted tests",
       "parity": "322 crate source files and 137 specs files matched the mirror"
     },
     "platform_vitest": "26 files, 190 tests passed",
@@ -54,7 +54,7 @@
     "platform_console_connectivity_claims": "pass, static intent does not issue network requests or mark a node verified"
   },
   "distribution_evidence": {
-    "single_host": "Rust, Python, and browser suites pass on the current Windows host",
+    "single_host": "Rust targeted tests, Python suite, and browser suites pass on the current Windows host",
     "single_host_replication": "controlled three-replica directory and replicated QUIC/world scenarios exercised",
     "other_physical_hosts_this_audit": "not tested",
     "public_ipv6": "not verified",

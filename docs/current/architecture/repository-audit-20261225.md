@@ -2,7 +2,7 @@
 
 审查时间为 2026-12-25。范围覆盖 WRP 主仓库、WRP-Platform 门户仓库、当前规格与架构文档、账户目录生命周期实现、受控预览文件、测试证据、发布工作流和 openwrp.space DNS 状态。
 
-本记录以 WRP 源码提交 01229d8 与 WRP-Platform 提交 5d38112 为验证基线。远端最后一次 fetch 时，WRP 分支指向 863495f，Platform 分支指向 e447489。两个远端在 fetch 时均没有领先本地的新提交。
+本记录以 WRP 源码提交 c512341 与 WRP-Platform 提交 5d38112 为验证基线。远端最后一次 fetch 时，WRP 分支指向 863495f，Platform 分支指向 e447489。两个远端在 fetch 时均没有领先本地的新提交。
 
 ## 结论摘要
 
@@ -18,7 +18,7 @@
 
 | 仓库 | 责任 | 验证基线 | Git 跟踪文件 |
 | --- | --- | --- | ---: |
-| WRP | 标准、候选规约、Rust Framework/Runtime、节点与域服务、复制适配、验证与发布 | wrp-v1-alpha，01229d8 | 940 |
+| WRP | 标准、候选规约、Rust Framework/Runtime、节点与域服务、复制适配、验证与发布 | wrp-v1-alpha，c512341 | 940 |
 | WRP-Platform | 可替换 Web 门户、世界客户端、社交与资产界面、浏览器验证 | main，5d38112 | 228 |
 
 WRP 文件边界和第一版分布式设计分别见[工作区边界](workspace-boundaries.md)与[第一版分布式设计](../first-distributed-design.md)。Platform 责任和静态工作台边界见[架构说明](https://github.com/Chaos-Observer/WRP-Platform/blob/main/docs/architecture.md)与[工作台说明](https://github.com/Chaos-Observer/WRP-Platform/blob/main/docs/platform-console.md)。
@@ -149,3 +149,16 @@ openwrp.space 当前没有可解析的 A 或 AAAA 地址记录。生产 HTTPS �
 - [发布工件流程](../release-design/artifact-procedure.md)
 - [机器可读审查记录](../../../specs/validation/runs/repository-audit-20261225.json)
 - [Platform 文档入口](https://github.com/Chaos-Observer/WRP-Platform/tree/main/docs)
+
+
+## 2026-12-25 复核补充
+
+本次复核以 WRP 提交 `c512341` 和 WRP-Platform 提交 `5d38112` 为准。账户首次登记规约新增了控制密钥与恢复密钥不得重合的硬性边界，Rust 实现、Python 参考验证和负向向量已同步。
+
+- Python 规约套件通过 `153` 个本地检查。
+- `wrp-core` 通过 `85` 个单元测试。
+- `wrp-protocol` 通过 `50` 个单元测试，包含账户登记与设备登记向量。
+- WRP-Platform 通过 `26` 个 Vitest 文件中的 `190` 项测试、Vite 构建和 `24` 项生产浏览器测试。
+- Windows 主机的完整 workspace 测试在 `wrp-replication` 测试目标链接阶段因 LLVM 内存不足退出。本次没有把该结果标记为完整 Rust workspace 通过，分 crate 结果和资源限制已保留。
+
+该复核仍属于受控预览范围。公网 IPv6、跨运营者互联、公开注册、生产密钥托管、独立安全审计和生产级 E2EE 仍未被本机证据覆盖。
