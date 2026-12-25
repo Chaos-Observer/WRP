@@ -197,6 +197,7 @@ impl ControlMigration {
             || contract.source.0 == [0; 32]
             || contract.target.0 == [0; 32]
             || contract.source == contract.target
+            || contract.generation == 0
             || contract.generation == u64::MAX
             || contract.controllers.is_empty()
             || contract.controllers.iter().any(|id| id.0 == [0; 32])
@@ -349,5 +350,10 @@ mod tests {
         newer.target = domain(4);
         assert!(target.apply(Command::Lock(newer)).is_ok());
         assert_eq!(active.phase, Phase::Active);
+
+        let mut invalid = contract();
+        invalid.migration = op(3);
+        invalid.generation = 0;
+        assert_eq!(ControlMigration::new(invalid.source).apply(Command::Lock(invalid)), Err(Error::InvalidContract));
     }
 }
