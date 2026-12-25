@@ -5,7 +5,6 @@
 //! reader authority to mutate the account.
 
 use crate::ProtocolError;
-#[cfg(test)]
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use ring::signature::{UnparsedPublicKey, ED25519};
 use wrp_core::{
@@ -15,7 +14,7 @@ use wrp_core::{
     IdentityId,
 };
 
-pub const ACCOUNT_DOCUMENT_PROFILE: &str = "wrp.identity.account-document/1";
+pub const ACCOUNT_DOCUMENT_PROFILE: &str = "wrp.identity.account-document/1.0.0";
 pub const MAX_ACCOUNT_DOCUMENT_JSON_BYTES: usize = 8 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -111,6 +110,34 @@ mod record_json {
 }
 
 impl SignedAccountDocument {
+    /// Sign a directory record at the caller's already-durable checkpoint.
+    ///
+    /// The key is deliberately supplied by the account-control adapter. This
+    /// protocol type never persists private key material or decides when a
+    /// checkpoint is authoritative.
+    pub fn sign(
+        record: AccountRecord,
+        signer_domain: DomainId,
+        checkpoint: [u8; 32],
+        key: &Ed25519KeyPair,
+    ) -> Result<Self, ProtocolError> {
+        let public_key = key
+            .public_key()
+            .as_ref()
+            .try_into()
+            .map_err(|_| ProtocolError::AccountDocumentBinding)?;
+        let mut document = Self {
+            record,
+            signer_domain,
+            checkpoint,
+            public_key,
+            signature: Vec::new(),
+        };
+        document.validate_shape()?;
+        document.signature = key.sign(&document.signed_bytes()?).as_ref().to_vec();
+        Ok(document)
+    }
+
     pub fn signed_bytes(&self) -> Result<Vec<u8>, ProtocolError> {
         let record = &self.record;
         let status = match record.status {
@@ -198,18 +225,7 @@ impl SignedAccountDocument {
         checkpoint: [u8; 32],
         key: &Ed25519KeyPair,
     ) -> Self {
-        let mut document = Self {
-            record,
-            signer_domain,
-            checkpoint,
-            public_key: key.public_key().as_ref().try_into().unwrap(),
-            signature: Vec::new(),
-        };
-        document.signature = key
-            .sign(&document.signed_bytes().unwrap())
-            .as_ref()
-            .to_vec();
-        document
+        Self::sign(record, signer_domain, checkpoint, key).unwrap()
     }
 }
 
@@ -250,7 +266,9 @@ mod tests {
         document.verify(&anchor, checkpoint).unwrap();
         assert_eq!(document.signed_bytes().unwrap()[0], 0x8b);
         let json = serde_json::to_vec(&document).unwrap();
-        assert!(String::from_utf8(json).unwrap().contains("\"control_epoch\":\"3\""));
+        assert!(String::from_utf8(json)
+            .unwrap()
+            .contains("\"control_epoch\":\"3\""));
         let mut changed = document.clone();
         changed.record.display_name = "Tampered".to_owned();
         assert_eq!(

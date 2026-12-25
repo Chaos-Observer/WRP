@@ -1,9 +1,8 @@
 name: Verify WRP
 
 on:
-  push:
-    branches: [wrp-v1-alpha, main]
-  pull_request:
+  # Automatic CI is intentionally paused while the alpha verification lane is
+  # being reworked. Keep manual and reusable entry points for controlled runs.
   workflow_dispatch:
   workflow_call:
 

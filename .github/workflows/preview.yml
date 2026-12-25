@@ -1,8 +1,9 @@
 name: Publish a controlled WRP preview
 
 on:
-  push:
-    tags: ['wrp-preview-v0.*-alpha.*']
+  # Automatic preview publication is intentionally paused. A maintainer must
+  # dispatch a run explicitly after reviewing the candidate artifacts.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +14,7 @@ concurrency:
 
 jobs:
   tag:
-    if: github.repository == 'Chaos-Observer/WRP' && github.event.created && !github.event.deleted && !github.event.forced
+    if: github.repository == 'Chaos-Observer/WRP' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:

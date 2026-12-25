@@ -4,13 +4,20 @@
 //! never accepts an actor field, so a browser or relay cannot replace the
 //! authenticated controller. This module is deliberately transport-neutral and
 //! can be mounted by QUIC, loopback or another WRP connection adapter.
+use ring::{
+    digest::{digest, SHA256},
+    signature::Ed25519KeyPair,
+};
 use serde::{Deserialize, Serialize};
-use wrp_protocol::{Frame, MessageKind};
 use wrp_core::{
     account::AccountId,
-    account_directory::{AccountDirectory, AccountRecord, DirectoryDecision, DirectoryError, DirectoryIntent},
+    account_directory::{
+        AccountDirectory, AccountRecord, DirectoryDecision, DirectoryError, DirectoryIntent,
+    },
+    asset_instance::DomainId,
     IdentityId,
 };
+use wrp_protocol::{identity_document::SignedAccountDocument, Frame, MessageKind};
 
 pub const PROFILE: &str = "wrp.identity.account-directory/1.0.0";
 pub const MAX_INPUT: usize = 16 * 1024;
@@ -28,20 +35,46 @@ pub struct Envelope {
 #[serde(deny_unknown_fields)]
 pub enum Request {
     Probe,
-    Get { account: AccountId },
-    Page { after: Option<AccountId>, limit: u16 },
-    Apply { intent: DirectoryIntent },
+    Get {
+        account: AccountId,
+    },
+    /// Return a signed public document. The checkpoint is derived from the
+    /// complete local directory and the private key stays inside this adapter.
+    GetSigned {
+        account: AccountId,
+    },
+    Page {
+        after: Option<AccountId>,
+        limit: u16,
+    },
+    Apply {
+        intent: DirectoryIntent,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Response {
-    Ready { profile: String, revision: u64 },
-    Account { record: AccountRecord },
-    Page { revision: u64, records: Vec<AccountRecord>, next_after: Option<AccountId> },
+    Ready {
+        profile: String,
+        revision: u64,
+    },
+    Account {
+        record: AccountRecord,
+    },
+    SignedAccount {
+        document: SignedAccountDocument,
+    },
+    Page {
+        revision: u64,
+        records: Vec<AccountRecord>,
+        next_after: Option<AccountId>,
+    },
     Decision(DirectoryDecision),
     NotFound,
-    Rejected { code: ErrorCode },
+    Rejected {
+        code: ErrorCode,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -66,6 +99,8 @@ pub enum ErrorCode {
     RevisionExhausted,
     EpochExhausted,
     InvariantViolation,
+    DocumentUnavailable,
+    InvalidSigner,
 }
 
 impl From<DirectoryError> for ErrorCode {
@@ -94,7 +129,8 @@ pub fn decode(bytes: &[u8]) -> Result<Envelope, ErrorCode> {
     if bytes.len() > MAX_INPUT {
         return Err(ErrorCode::Oversized);
     }
-    let envelope: Envelope = serde_json::from_slice(bytes).map_err(|_| ErrorCode::InvalidRequest)?;
+    let envelope: Envelope =
+        serde_json::from_slice(bytes).map_err(|_| ErrorCode::InvalidRequest)?;
     if envelope.profile != PROFILE {
         return Err(ErrorCode::InvalidProfile);
     }
@@ -108,29 +144,117 @@ pub fn decode(bytes: &[u8]) -> Result<Envelope, ErrorCode> {
 
 pub fn encode(response: &Response) -> Result<Vec<u8>, ErrorCode> {
     let bytes = serde_json::to_vec(response).map_err(|_| ErrorCode::InvalidRequest)?;
-    if bytes.len() > MAX_OUTPUT { return Err(ErrorCode::Oversized); }
+    if bytes.len() > MAX_OUTPUT {
+        return Err(ErrorCode::Oversized);
+    }
     Ok(bytes)
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Service {
     directory: AccountDirectory,
+    document_domain: Option<DomainId>,
+    document_key_pkcs8: Option<Vec<u8>>,
 }
 
 impl Service {
-    pub fn revision(&self) -> u64 { self.directory.revision() }
-    pub fn directory(&self) -> &AccountDirectory { &self.directory }
+    pub fn revision(&self) -> u64 {
+        self.directory.revision()
+    }
+    pub fn directory(&self) -> &AccountDirectory {
+        &self.directory
+    }
+
+    /// Configure the account-control signing key from an operator-owned key
+    /// store. The key is only retained in memory by this service instance.
+    /// A production host must load it from protected storage and rotate it via
+    /// the account-control domain's enrollment protocol.
+    pub fn with_document_signer(
+        mut self,
+        domain: DomainId,
+        pkcs8: &[u8],
+    ) -> Result<Self, ErrorCode> {
+        if domain.0 == [0; 32] || Ed25519KeyPair::from_pkcs8(pkcs8).is_err() {
+            return Err(ErrorCode::InvalidSigner);
+        }
+        self.document_domain = Some(domain);
+        self.document_key_pkcs8 = Some(pkcs8.to_vec());
+        Ok(self)
+    }
+
+    /// Hash the complete sorted directory at its current revision. This is a
+    /// local checkpoint commitment, not a quorum certificate. The replicated
+    /// host must replace it with its verified durable checkpoint before
+    /// exposing this profile outside the local domain.
+    pub fn checkpoint(&self) -> [u8; 32] {
+        #[derive(Serialize)]
+        struct Checkpoint<'a> {
+            profile: &'static str,
+            revision: u64,
+            records: Vec<&'a AccountRecord>,
+        }
+        let bytes = serde_json::to_vec(&Checkpoint {
+            profile: PROFILE,
+            revision: self.directory.revision(),
+            records: self.directory.records().collect(),
+        })
+        .expect("account directory checkpoint is serializable");
+        digest(&SHA256, &bytes)
+            .as_ref()
+            .try_into()
+            .expect("SHA-256 length")
+    }
+
+    fn signed_account(&self, account: AccountId) -> Result<Response, ErrorCode> {
+        let record = self
+            .directory
+            .get(account)
+            .cloned()
+            .ok_or(ErrorCode::AccountNotFound)?;
+        let domain = self.document_domain.ok_or(ErrorCode::DocumentUnavailable)?;
+        let pkcs8 = self
+            .document_key_pkcs8
+            .as_deref()
+            .ok_or(ErrorCode::DocumentUnavailable)?;
+        let key = Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|_| ErrorCode::InvalidSigner)?;
+        let document = SignedAccountDocument::sign(record, domain, self.checkpoint(), &key)
+            .map_err(|_| ErrorCode::InvalidSigner)?;
+        Ok(Response::SignedAccount { document })
+    }
 
     pub fn handle(&mut self, actor: IdentityId, request: Request) -> Response {
         match request {
-            Request::Probe => Response::Ready { profile: PROFILE.to_owned(), revision: self.directory.revision() },
-            Request::Get { account } => self.directory.get(account)
-                .cloned().map(|record| Response::Account { record }).unwrap_or(Response::NotFound),
+            Request::Probe => Response::Ready {
+                profile: PROFILE.to_owned(),
+                revision: self.directory.revision(),
+            },
+            Request::Get { account } => self
+                .directory
+                .get(account)
+                .cloned()
+                .map(|record| Response::Account { record })
+                .unwrap_or(Response::NotFound),
+            Request::GetSigned { account } => self
+                .signed_account(account)
+                .unwrap_or_else(|code| Response::Rejected { code }),
             Request::Page { after, limit } => {
-                if !(1..=MAX_PAGE).contains(&limit) { return Response::Rejected { code: ErrorCode::InvalidPage }; }
-                let page = self.directory.page(after, limit as usize).into_iter().cloned().collect::<Vec<_>>();
+                if !(1..=MAX_PAGE).contains(&limit) {
+                    return Response::Rejected {
+                        code: ErrorCode::InvalidPage,
+                    };
+                }
+                let page = self
+                    .directory
+                    .page(after, limit as usize)
+                    .into_iter()
+                    .cloned()
+                    .collect::<Vec<_>>();
                 let next_after = page.last().map(|record| record.account);
-                Response::Page { revision: self.directory.revision(), records: page, next_after }
+                Response::Page {
+                    revision: self.directory.revision(),
+                    records: page,
+                    next_after,
+                }
             }
             Request::Apply { intent } => match self.directory.apply(actor, intent) {
                 Ok(decision) => Response::Decision(decision),
@@ -164,12 +288,23 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ring::rand::SystemRandom;
+    use ring::signature::{Ed25519KeyPair, KeyPair};
     use wrp_core::{account::AccountId, account_directory::DirectoryCommand, OperationId};
     use wrp_protocol::{FrameHeader, NodeId, ProtocolVersion, WorldId};
 
-    fn id(byte: u8) -> IdentityId { IdentityId([byte; 32]) }
-    fn account(byte: u8) -> AccountId { AccountId([byte; 32]) }
-    fn operation(byte: u8) -> OperationId { OperationId([byte; 16]) }
+    fn id(byte: u8) -> IdentityId {
+        IdentityId([byte; 32])
+    }
+    fn account(byte: u8) -> AccountId {
+        AccountId([byte; 32])
+    }
+    fn operation(byte: u8) -> OperationId {
+        OperationId([byte; 16])
+    }
+    fn domain(byte: u8) -> DomainId {
+        DomainId([byte; 32])
+    }
     fn frame(payload: Vec<u8>) -> Frame {
         Frame::new(
             FrameHeader {
@@ -186,42 +321,157 @@ mod tests {
         .unwrap()
     }
     fn create(op: u8, revision: u64, byte: u8) -> DirectoryIntent {
-        DirectoryIntent { operation: operation(op), expected_revision: revision, command: DirectoryCommand::Create { account: account(byte), controller: id(byte), display_name: format!("Account {byte}") } }
+        DirectoryIntent {
+            operation: operation(op),
+            expected_revision: revision,
+            command: DirectoryCommand::Create {
+                account: account(byte),
+                controller: id(byte),
+                display_name: format!("Account {byte}"),
+            },
+        }
     }
 
     #[test]
     fn wire_create_read_page_update_and_close_are_controller_bound() {
         let mut service = Service::default();
-        assert_eq!(service.handle(id(1), Request::Probe), Response::Ready { profile: PROFILE.to_owned(), revision: 0 });
-        assert!(matches!(service.handle(id(1), Request::Apply { intent: create(1, 0, 1) }), Response::Decision(_)));
-        assert!(matches!(service.handle(id(9), Request::Apply { intent: DirectoryIntent { operation: operation(2), expected_revision: 1, command: DirectoryCommand::Update { account: account(1), expected_control_epoch: 0, display_name: "tamper".to_owned() } } }), Response::Rejected { code: ErrorCode::NotController }));
-        let page = service.handle(id(9), Request::Page { after: None, limit: 10 });
-        assert!(matches!(page, Response::Page { records, next_after: Some(_), .. } if records.len() == 1));
-        assert!(matches!(service.handle(id(1), Request::Apply { intent: DirectoryIntent { operation: operation(3), expected_revision: 1, command: DirectoryCommand::Close { account: account(1), expected_control_epoch: 0 } } }), Response::Decision(_)));
-        assert!(matches!(service.handle(id(1), Request::Get { account: account(1) }), Response::Account { record } if record.status == wrp_core::account_directory::AccountStatus::Closed));
+        assert_eq!(
+            service.handle(id(1), Request::Probe),
+            Response::Ready {
+                profile: PROFILE.to_owned(),
+                revision: 0
+            }
+        );
+        assert!(matches!(
+            service.handle(
+                id(1),
+                Request::Apply {
+                    intent: create(1, 0, 1)
+                }
+            ),
+            Response::Decision(_)
+        ));
+        assert!(matches!(
+            service.handle(
+                id(9),
+                Request::Apply {
+                    intent: DirectoryIntent {
+                        operation: operation(2),
+                        expected_revision: 1,
+                        command: DirectoryCommand::Update {
+                            account: account(1),
+                            expected_control_epoch: 0,
+                            display_name: "tamper".to_owned()
+                        }
+                    }
+                }
+            ),
+            Response::Rejected {
+                code: ErrorCode::NotController
+            }
+        ));
+        let page = service.handle(
+            id(9),
+            Request::Page {
+                after: None,
+                limit: 10,
+            },
+        );
+        assert!(
+            matches!(page, Response::Page { records, next_after: Some(_), .. } if records.len() == 1)
+        );
+        assert!(matches!(
+            service.handle(
+                id(1),
+                Request::Apply {
+                    intent: DirectoryIntent {
+                        operation: operation(3),
+                        expected_revision: 1,
+                        command: DirectoryCommand::Close {
+                            account: account(1),
+                            expected_control_epoch: 0
+                        }
+                    }
+                }
+            ),
+            Response::Decision(_)
+        ));
+        assert!(
+            matches!(service.handle(id(1), Request::Get { account: account(1) }), Response::Account { record } if record.status == wrp_core::account_directory::AccountStatus::Closed)
+        );
     }
 
     #[test]
     fn json_wire_rejects_unknown_fields_wrong_profile_and_oversized_input() {
         let mut service = Service::default();
-        let valid = serde_json::to_vec(&Envelope { profile: PROFILE.to_owned(), request: Request::Probe }).unwrap();
-        let response: Response = serde_json::from_slice(&service.handle_json(id(1), &valid).unwrap()).unwrap();
+        let valid = serde_json::to_vec(&Envelope {
+            profile: PROFILE.to_owned(),
+            request: Request::Probe,
+        })
+        .unwrap();
+        let response: Response =
+            serde_json::from_slice(&service.handle_json(id(1), &valid).unwrap()).unwrap();
         assert!(matches!(response, Response::Ready { .. }));
-        assert_eq!(decode(br#"{"profile":"wrp-account-directory/1","extra":1,"request":"Probe"}"#), Err(ErrorCode::InvalidRequest));
-        assert_eq!(decode(br#"{"profile":"other","request":"Probe"}"#), Err(ErrorCode::InvalidProfile));
-        assert_eq!(decode(&vec![b' '; MAX_INPUT + 1]), Err(ErrorCode::Oversized));
+        assert_eq!(
+            decode(br#"{"profile":"wrp-account-directory/1","extra":1,"request":"Probe"}"#),
+            Err(ErrorCode::InvalidRequest)
+        );
+        assert_eq!(
+            decode(br#"{"profile":"other","request":"Probe"}"#),
+            Err(ErrorCode::InvalidProfile)
+        );
+        assert_eq!(
+            decode(&vec![b' '; MAX_INPUT + 1]),
+            Err(ErrorCode::Oversized)
+        );
     }
 
     #[test]
     fn page_limit_is_bounded_and_original_operation_is_idempotent() {
         let mut service = Service::default();
         let intent = create(7, 0, 7);
-        let first = service.handle(id(7), Request::Apply { intent: intent.clone() });
+        let first = service.handle(
+            id(7),
+            Request::Apply {
+                intent: intent.clone(),
+            },
+        );
         let retry = service.handle(id(7), Request::Apply { intent });
-        assert!(matches!(first, Response::Decision(DirectoryDecision { replayed: false, .. })));
-        assert!(matches!(retry, Response::Decision(DirectoryDecision { replayed: true, .. })));
-        assert!(matches!(service.handle(id(7), Request::Page { after: None, limit: 0 }), Response::Rejected { code: ErrorCode::InvalidPage }));
-        assert!(matches!(service.handle(id(7), Request::Page { after: None, limit: MAX_PAGE + 1 }), Response::Rejected { code: ErrorCode::InvalidPage }));
+        assert!(matches!(
+            first,
+            Response::Decision(DirectoryDecision {
+                replayed: false,
+                ..
+            })
+        ));
+        assert!(matches!(
+            retry,
+            Response::Decision(DirectoryDecision { replayed: true, .. })
+        ));
+        assert!(matches!(
+            service.handle(
+                id(7),
+                Request::Page {
+                    after: None,
+                    limit: 0
+                }
+            ),
+            Response::Rejected {
+                code: ErrorCode::InvalidPage
+            }
+        ));
+        assert!(matches!(
+            service.handle(
+                id(7),
+                Request::Page {
+                    after: None,
+                    limit: MAX_PAGE + 1
+                }
+            ),
+            Response::Rejected {
+                code: ErrorCode::InvalidPage
+            }
+        ));
     }
 
     #[test]
@@ -229,21 +479,102 @@ mod tests {
         let mut service = Service::default();
         let payload = serde_json::to_vec(&Envelope {
             profile: PROFILE.to_owned(),
-            request: Request::Apply { intent: create(8, 0, 8) },
+            request: Request::Apply {
+                intent: create(8, 0, 8),
+            },
         })
         .unwrap();
         assert!(matches!(
             service.handle_authenticated_frame(id(8), &frame(payload)),
             Ok(Response::Decision(_))
         ));
-        let mut bad = frame(serde_json::to_vec(&Envelope {
-            profile: PROFILE.to_owned(),
-            request: Request::Probe,
-        }).unwrap());
+        let mut bad = frame(
+            serde_json::to_vec(&Envelope {
+                profile: PROFILE.to_owned(),
+                request: Request::Probe,
+            })
+            .unwrap(),
+        );
         bad.header.kind = MessageKind::Hello;
         assert_eq!(
             service.handle_authenticated_frame(id(8), &bad),
             Err(ErrorCode::InvalidRequest)
+        );
+    }
+
+    #[test]
+    fn signed_account_read_is_bound_to_current_directory_checkpoint() {
+        let key = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+        let key_pair = Ed25519KeyPair::from_pkcs8(key.as_ref()).unwrap();
+        let public_key: [u8; 32] = key_pair.public_key().as_ref().try_into().unwrap();
+        let mut service = Service::default()
+            .with_document_signer(domain(7), key.as_ref())
+            .unwrap();
+        service.handle(
+            id(7),
+            Request::Apply {
+                intent: create(11, 0, 7),
+            },
+        );
+        let Response::SignedAccount { document } = service.handle(
+            id(99),
+            Request::GetSigned {
+                account: account(7),
+            },
+        ) else {
+            panic!("expected signed account document");
+        };
+        let anchor =
+            wrp_protocol::identity_document::AccountDocumentTrustAnchor::new(domain(7), public_key)
+                .unwrap();
+        document.verify(&anchor, service.checkpoint()).unwrap();
+        let old_checkpoint = document.checkpoint;
+        service.handle(
+            id(7),
+            Request::Apply {
+                intent: DirectoryIntent {
+                    operation: operation(12),
+                    expected_revision: 1,
+                    command: wrp_core::account_directory::DirectoryCommand::Update {
+                        account: account(7),
+                        expected_control_epoch: 0,
+                        display_name: "Updated".into(),
+                    },
+                },
+            },
+        );
+        assert_ne!(old_checkpoint, service.checkpoint());
+        let Response::SignedAccount { document: next } = service.handle(
+            id(99),
+            Request::GetSigned {
+                account: account(7),
+            },
+        ) else {
+            panic!("expected refreshed signed account document");
+        };
+        assert_ne!(old_checkpoint, next.checkpoint);
+        next.verify(&anchor, service.checkpoint()).unwrap();
+    }
+
+    #[test]
+    fn signed_account_read_fails_closed_without_a_publisher_key() {
+        let mut service = Service::default();
+        service.handle(
+            id(4),
+            Request::Apply {
+                intent: create(13, 0, 4),
+            },
+        );
+        assert_eq!(
+            service.handle(
+                id(4),
+                Request::GetSigned {
+                    account: account(4)
+                }
+            ),
+            Response::Rejected {
+                code: ErrorCode::DocumentUnavailable
+            }
         );
     }
 }

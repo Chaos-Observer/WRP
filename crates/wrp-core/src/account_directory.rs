@@ -129,11 +129,7 @@ impl AccountDirectory {
 
     /// Stable account order for a bounded page. `start_after` is an account ID,
     /// never a mutable offset, so a caller can resume after reconnecting.
-    pub fn page(
-        &self,
-        start_after: Option<AccountId>,
-        limit: usize,
-    ) -> Vec<&AccountRecord> {
+    pub fn page(&self, start_after: Option<AccountId>, limit: usize) -> Vec<&AccountRecord> {
         let limit = limit.min(256);
         match start_after {
             Some(id) => self
@@ -149,6 +145,13 @@ impl AccountDirectory {
                 .map(|(_, record)| record)
                 .collect(),
         }
+    }
+
+    /// Iterate over every record in stable AccountId order for checkpointing
+    /// and durable export. Callers that serve a network page must continue to
+    /// use [`Self::page`] so response budgets stay bounded.
+    pub fn records(&self) -> impl Iterator<Item = &AccountRecord> {
+        self.accounts.values()
     }
 
     pub fn apply(
@@ -310,10 +313,7 @@ impl AccountDirectory {
     }
 }
 
-fn require_controller(
-    record: &AccountRecord,
-    actor: IdentityId,
-) -> Result<(), DirectoryError> {
+fn require_controller(record: &AccountRecord, actor: IdentityId) -> Result<(), DirectoryError> {
     if record.controller == actor {
         Ok(())
     } else {
@@ -403,7 +403,10 @@ mod tests {
             expected_control_epoch: 0,
             display_name: "changed".into(),
         };
-        assert_eq!(directory.apply(id(4), changed), Err(DirectoryError::OperationConflict));
+        assert_eq!(
+            directory.apply(id(4), changed),
+            Err(DirectoryError::OperationConflict)
+        );
     }
 
     #[test]
@@ -420,7 +423,13 @@ mod tests {
                 display_name: "bad".into(),
             },
         };
-        assert_eq!(directory.apply(id(9), intent), Err(DirectoryError::StaleRevision { expected: 0, actual: 1 }));
+        assert_eq!(
+            directory.apply(id(9), intent),
+            Err(DirectoryError::StaleRevision {
+                expected: 0,
+                actual: 1
+            })
+        );
         assert_eq!(directory, before);
         let intent = DirectoryIntent {
             operation: operation(3),
@@ -431,7 +440,10 @@ mod tests {
                 display_name: "bad".into(),
             },
         };
-        assert_eq!(directory.apply(id(9), intent), Err(DirectoryError::NotController));
+        assert_eq!(
+            directory.apply(id(9), intent),
+            Err(DirectoryError::NotController)
+        );
         assert_eq!(directory, before);
     }
 }
