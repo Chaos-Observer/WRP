@@ -11,6 +11,7 @@ use wrp_replication::{
     arbitration::Arbitration,
     community::Boards,
     compute::PelagosJobs,
+    control_migration::ControlMigrationApplication,
     im::EncryptedMailbox,
     instances::Instances,
     pelagos::Pelagos,
@@ -85,6 +86,10 @@ pub fn applications(catalog: &Catalog) -> crate::Result<Vec<ApplicationInfo>> {
         ApplicationInfo::embedded::<Accounts>(
             ("Identity", "authority_service"),
             "Account control and recovery. Host verifies signatures",
+        ),
+        ApplicationInfo::embedded::<ControlMigrationApplication>(
+            ("Identity", "authority_service"),
+            "Bilateral account-control migration state machine. Host supplies durable receipts and transport admission",
         ),
         ApplicationInfo::embedded::<Agents>(
             ("Agent", "domain_service"),

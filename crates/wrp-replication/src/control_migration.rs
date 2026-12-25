@@ -55,7 +55,7 @@ impl Application for ControlMigrationApplication {
     type State = ControlMigration;
     const PROFILE: &'static str = "wrp-control-migration-application/1";
     const REPLICATION_PROFILE: &'static str = "wrp-control-migration-raft-quic-alpha/1";
-    const DATABASE_ID: i64 = 0x5752_5241;
+    const DATABASE_ID: i64 = 0x5752_5245;
 
     fn apply(state: &mut ControlMigration, request: Request) -> Response {
         let mut candidate = state.clone();
