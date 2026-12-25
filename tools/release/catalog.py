@@ -5,8 +5,16 @@ import re
 import stat
 from zipfile import ZipFile
 
-from check_preview import (SUITE_PROGRAMS, TARGETS, TRIAL_PROFILES, decode, digest_reader,
-                           file_digest, require, safe_name, sha, valid_revision)
+if __package__:
+    from .check_preview import (
+        SUITE_PROGRAMS, TARGETS, TRIAL_PROFILES, decode, digest_reader,
+        file_digest, require, safe_name, sha, valid_revision,
+    )
+else:
+    from check_preview import (
+        SUITE_PROGRAMS, TARGETS, TRIAL_PROFILES, decode, digest_reader,
+        file_digest, require, safe_name, sha, valid_revision,
+    )
 
 
 def audit(path):

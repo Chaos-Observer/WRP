@@ -42,7 +42,8 @@ def plan(quick, node):
     for peer, driver in PAIRED_NODE.items():
         if not (SUITE / peer).is_file() or "conformance/" + driver not in jobs:
             raise ValueError(f"missing paired check {peer} or {driver}")
-    for script in ("verify_module_map.py", "test_module_map.py", "verify_module_contracts.py", "test_module_contracts.py",
+    for script in ("verify_module_boundaries.py", "verify_nonpublic_readiness.py", "test_first_release.py",
+                   "verify_module_map.py", "test_module_map.py", "verify_module_contracts.py", "test_module_contracts.py",
                    "verify_release_design.py", "verify_standard_baseline.py", "test_standard_baseline.py",
                    "models/test_simulate_region_capacity.py", "test_prebuilt_replicas.py", "test_replica_diagnostics.py",
                    "evidence/test_trial.py", "evidence/test_replication_run.py", "evidence/test_preview.py",
@@ -50,6 +51,8 @@ def plan(quick, node):
                    "release/test_audit_github.py", "release/test_hosted_evidence.py"):
         add(ROOT / "tools" / script)
     add(ROOT / "tools/verify_asset_contract.py", "--check-only")
+    for script in ("tools/test_control_migration_oracle.py", "tools/release/test_sign_manifest.py"):
+        jobs[script] = [python, "-m", "pytest", "-q", "-p", "no:cacheprovider", script]
     add(SUITE / "peer_recovery.py")
     jobs["wrp_lab.test_lab"] = [python, "-m", "wrp_lab.test_lab"]
     return jobs
@@ -69,7 +72,7 @@ def main():
     if not node:
         parser.error("Node.js 24 required")
     if not args.quick:
-        missing = [module for module in ("cbor2", "cryptography", "jsonschema")
+        missing = [module for module in ("cbor2", "cryptography", "jsonschema", "pytest")
                    if importlib.util.find_spec(module) is None]
         if missing:
             parser.error("full suite dependencies are missing: " + ", ".join(missing) +

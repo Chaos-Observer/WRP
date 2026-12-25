@@ -14,7 +14,7 @@
 | 账户、设备和权限 | [账户授权边界](current/architecture/account-authorization.md)、[身份规范](../specs/identity/) |
 | 分布式写入与成员变更 | [分布式写入语义](current/runtime/distributed-write-semantics-v1.md)、[成员变更](current/runtime/membership-transition-v1.md) |
 | 世界、区域和跨世界 | [世界架构](current/architecture/worlds.md)、[网络架构](current/architecture/network.md) |
-| 发布与验收 | [首版验收](current/acceptance.md)、[发布过程](current/release-design/artifact-procedure.md) |
+| 发布与验收 | [双仓检查与包核对](current/architecture/first-release-verification.md)、 [首版验收](current/acceptance.md)、[发布过程](current/release-design/artifact-procedure.md) |
 | 全量工程审查 | [仓库审查与整理记录](current/architecture/repository-audit-20261225.md) |
 
 ## 工程实现
@@ -38,7 +38,7 @@ python tools/verify_standard_baseline.py
 在安装 Rust 1.89 后执行完整 Rust 工作区测试。
 
 ```powershell
-cargo +1.89.0 test --workspace --locked
+cargo +1.89.0 test --workspace --all-targets --locked
 ```
 
 Web 门户的测试、构建、清单和静态发布检查在 `WRP-Platform` 仓库执行。

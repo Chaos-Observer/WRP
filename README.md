@@ -41,12 +41,12 @@ The [experimental encrypted mailbox](specs/im/README.md) has a separate interope
 
 ## Verify a checkout
 
-Use Rust 1.89.0, Python 3.10+ and Node.js 24. Run Python tools in a virtual environment. The optional web project additionally uses pnpm 11.
+Use Rust 1.89.0, Python 3.11+ and Node.js 24. Run Python tools in a virtual environment. The optional web project additionally uses pnpm 11.
 
 ```sh
 cargo +1.89.0 fmt --all -- --check
 cargo +1.89.0 clippy --workspace --all-targets --locked -- -D warnings
-cargo +1.89.0 test --workspace --locked
+cargo +1.89.0 test --workspace --all-targets --locked
 python -m pip install ".[test]"
 python -m pytest -q
 python tools/verify_architecture.py

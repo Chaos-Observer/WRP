@@ -44,7 +44,6 @@
         "crates/wrp-node/src/services/account_region.rs",
         "crates/wrp-node/src/services/account_assets/wire.rs",
         "crates/wrp-protocol/src/identity_document.rs",
-        "crates/wrp-node/src/services/account_directory.rs",
         "docs/current/runtime/account-document-v1.md",
         "specs/identity/account-document-v1-vectors.json",
         "specs/identity/account-document-v1-negative-vectors.json"

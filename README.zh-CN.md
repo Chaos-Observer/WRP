@@ -41,10 +41,10 @@ cargo +1.89.0 build --workspace --bins --locked
 
 ## 快速验证
 
-完整检查需要 Rust 1.89.0、Python 3.10 以上和 Node.js 24。Python 工具建议在虚拟环境中运行。门户构建额外需要 pnpm 11。
+完整检查需要 Rust 1.89.0、Python 3.11 以上和 Node.js 24。Python 工具建议在虚拟环境中运行。门户构建额外需要 pnpm 11。
 
 ```powershell
-cargo +1.89.0 test --workspace --locked
+cargo +1.89.0 test --workspace --all-targets --locked
 cargo +1.89.0 clippy --workspace --all-targets --locked -- -D warnings
 python -m pip install ".[test]"
 python -m pytest -q

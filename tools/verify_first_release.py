@@ -1,69 +1,114 @@
 #!/usr/bin/env python3
-"""Run repository-level first-release checks without hiding unavailable evidence."""
+"""Check WRP structure and optionally a sibling portal and controlled-preview/3 directory."""
+
 from __future__ import annotations
-import argparse, hashlib, json, subprocess, sys
+
+import argparse
+import os
 from pathlib import Path
+import re
+import subprocess
+import sys
+from zipfile import BadZipFile
 
-def fail(message: str) -> None:
-    raise SystemExit(f"FAIL first release: {message}")
+if __package__:
+    from .release.check_preview import decode, require, valid_revision
+    from .release.controlled import ROUTES, WORLDS, check_release
+else:
+    from release.check_preview import decode, require, valid_revision
+    from release.controlled import ROUTES, WORLDS, check_release
 
-def run(root: Path, script: str, platform: Path | None) -> str:
-    interpreter = sys.executable
-    if platform:
-        candidate = platform / ".venv-verification" / ("Scripts" if sys.platform == "win32" else "bin") / ("python.exe" if sys.platform == "win32" else "python")
-        if candidate.is_file():
-            interpreter = str(candidate)
-    proc = subprocess.run([interpreter, str(root / "tools" / script)], cwd=root, text=True, capture_output=True)
-    if proc.returncode:
-        print(proc.stdout, end="")
-        print(proc.stderr, end="", file=sys.stderr)
-        fail(f"{script} exited {proc.returncode}")
-    return proc.stdout.strip()
+ROOT = Path(__file__).resolve().parents[1]
+CHECKS = (
+    "conformance/review/check_repository_layout.py",
+    "tools/verify_architecture.py",
+    "tools/verify_module_boundaries.py",
+    "tools/verify_module_map.py",
+    "tools/verify_module_contracts.py",
+    "tools/verify_standard_baseline.py",
+    "tools/verify_nonpublic_readiness.py",
+)
 
-def check_platform(platform: Path) -> list[str]:
-    package = json.loads((platform / "package.json").read_text(encoding="utf-8"))
-    if package.get("name") != "wrp-platform-web": fail("platform package name changed")
-    routes = (platform / "src" / "shell" / "routes.ts").read_text(encoding="utf-8")
-    for route in ("/world/pelagos", "/world/alpine", "/world/helios", "/world/orbital-city", "/console", "/download", "/account"):
-        if route not in routes: fail(f"platform route missing: {route}")
-    manifest = (platform / "src" / "worlds" / "manifest.ts").read_text(encoding="utf-8")
-    for world in ("pelagos", "alpine", "helios", "orbital-city"):
-        if f"id: '{world}'" not in manifest: fail(f"world manifest missing: {world}")
-    for file in ("src/platform/PlatformConsole.tsx", "src/platform/PlatformConsole.test.tsx", "src/worlds/manifest.test.ts"):
-        if not (platform / file).is_file(): fail(f"platform verification surface missing: {file}")
-    return [f"platform package {package['version']}", "7 required routes", "4 world manifests", "console tests present"]
 
-def check_release(release: Path) -> list[str]:
-    if not release.is_dir(): return ["pilot release directory not supplied"]
-    candidates = [path for path in release.glob("0.1.0-alpha.*/verification.json") if path.parent.name.startswith("0.1.0-alpha.")]
-    if not candidates: fail("no controlled preview verification.json found")
-    def version_key(path: Path) -> int:
-        return int(path.parent.name.rsplit(".", 1)[1])
-    latest = max(candidates, key=version_key)
-    data = json.loads(latest.read_text(encoding="utf-8-sig"))
-    if data.get("production_ready") is True: fail(f"preview incorrectly marked production_ready: {latest}")
-    if data.get("signed") is True: fail(f"unsigned preview incorrectly marked signed: {latest}")
-    root = latest.parent
-    inventory = data.get("files", [])
-    for item in inventory:
-        path = root / item["path"]
-        if not path.is_file(): fail(f"release file missing: {path}")
-        raw = path.read_bytes()
-        if len(raw) != item["bytes"] or hashlib.sha256(raw).hexdigest() != item["sha256"]: fail(f"release digest mismatch: {path}")
-    return [f"controlled preview {data.get('version')}", f"{len(inventory)} release digests", "production boundary explicit"]
+def run(script: str) -> str:
+    # Always run WRP checks with the interpreter selected by the operator.
+    result = subprocess.run(
+        [sys.executable, "-B", str(ROOT / script)], cwd=ROOT, capture_output=True,
+        encoding="utf-8", env=dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8"),
+        timeout=120,
+    )
+    if result.returncode:
+        raise ValueError(f"{script} failed\n{result.stdout}{result.stderr}")
+    return result.stdout.strip()
+
+
+def check_platform(platform: Path) -> str:
+    package = decode((platform / "package.json").read_bytes())
+    require(package["name"] == "wrp-platform-web", "unexpected portal package")
+    # These are source presence checks. Only the portal tests exercise routing.
+    routes = (platform / "src/shell/routes.ts").read_text(encoding="utf-8")
+    manifest = (platform / "src/worlds/manifest.ts").read_text(encoding="utf-8")
+    for route in ROUTES:
+        require(len(re.findall(r"""(?m)^\s*\{\s*path:\s*['"]""" + re.escape(route)
+                               + r"""['"]\s*,""", routes)) == 1, f"missing or repeated route: {route}")
+    for world in WORLDS:
+        require(len(re.findall(r"""(?m)^\s*id:\s*['"]""" + re.escape(world) + r"""['"]\s*,""",
+                               manifest)) == 1, f"missing or repeated world declaration: {world}")
+    for path in ("src/platform/PlatformConsole.tsx", "src/platform/PlatformConsole.test.tsx",
+                 "src/worlds/manifest.test.ts"):
+        require((platform / path).is_file(), f"missing portal source file: {path}")
+    return package["version"]
+
+
+def clean_revision(path: Path) -> str:
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", "-C", str(path), *args], encoding="utf-8",
+                                       timeout=30).strip()
+
+    require(Path(git("rev-parse", "--show-toplevel")).resolve() == path.resolve(),
+            f"{path.name} must be a Git repository root")
+    revision = git("rev-parse", "HEAD")
+    require(valid_revision(revision) and not git("status", "--porcelain", "--untracked-files=normal"),
+            f"{path.name} requires a clean working tree at a known commit")
+    return revision
+
 
 def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--platform", type=Path, default=None)
-    parser.add_argument("--release", type=Path, default=None)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--platform", type=Path, help="WRP-Platform source tree")
+    parser.add_argument("--release", type=Path, help="preview directory or its parent")
+    parser.add_argument("--require-current", action="store_true",
+                        help="also require matching versions and both clean Git revisions")
     args = parser.parse_args()
-    root = Path(__file__).resolve().parents[1]
-    outputs = [run(root, "verify_module_boundaries.py", args.platform), run(root, "verify_module_contracts.py", args.platform), run(root, "verify_standard_baseline.py", args.platform), run(root, "verify_nonpublic_readiness.py", args.platform)]
-    if args.platform: outputs.extend(check_platform(args.platform.resolve()))
-    if args.release: outputs.extend(check_release(args.release.resolve()))
-    print("PASS WRP first-release orchestration")
-    for line in outputs: print(f"  {line}")
-    print("  cargo workspace build: run separately on a machine with sufficient page file")
+    if args.require_current and not (args.platform and args.release):
+        parser.error("--require-current needs --platform and --release")
+    try:
+        version = check_platform(args.platform) if args.platform else None
+        if version:
+            print(f"Portal {version}, {len(ROUTES)} required route declarations, {len(WORLDS)} worlds")
+        else:
+            print("SKIP portal source checks (no --platform)")
+        if args.release:
+            preview = check_release(args.release)
+            print(f"Integrity only: {preview.files} files, three native ZIPs, one web ZIP, unsigned")
+            print(f"Native {preview.native_version}  WRP {preview.native_commit}")
+            print(f"Web {preview.version}  WRP {preview.web_core_commit}  Platform {preview.web_commit}")
+            if args.require_current:
+                preview.require_current(clean_revision(ROOT), clean_revision(args.platform), version)
+                print("Declared sources match both clean checkouts")
+            else:
+                print("SKIP current source match (use --require-current before distribution)")
+        else:
+            print("SKIP preview integrity and source match (no --release)")
+        for script in CHECKS:
+            print(run(script))
+    except (OSError, KeyError, TypeError, ValueError, BadZipFile, subprocess.SubprocessError) as error:
+        print(f"FAIL first release: {error}", file=sys.stderr)
+        return 1
+    print("PASS requested structural and inventory checks only")
+    print("Separate evidence required for Rust, browser tests, origin, deployment and operator trust.")
     return 0
 
-if __name__ == "__main__": raise SystemExit(main())
+
+if __name__ == "__main__":
+    raise SystemExit(main())
