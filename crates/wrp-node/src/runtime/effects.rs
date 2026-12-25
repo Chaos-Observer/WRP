@@ -154,7 +154,7 @@ impl Slot {
         let limit = adapter.budget.queued_items.min(adapter.budget.tasks);
         adapter
             .outstanding
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |used| {
                 if used < limit {
                     Some(used + 1)
                 } else {
