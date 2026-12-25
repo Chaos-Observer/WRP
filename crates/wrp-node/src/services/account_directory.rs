@@ -9,6 +9,7 @@ use ring::{
     signature::Ed25519KeyPair,
 };
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 use wrp_core::{
     account::AccountId,
     account_directory::{
@@ -154,7 +155,7 @@ pub fn encode(response: &Response) -> Result<Vec<u8>, ErrorCode> {
 pub struct Service {
     directory: AccountDirectory,
     document_domain: Option<DomainId>,
-    document_key_pkcs8: Option<Vec<u8>>,
+    document_key_pkcs8: Option<Zeroizing<Vec<u8>>>,
 }
 
 impl Service {
@@ -178,7 +179,7 @@ impl Service {
             return Err(ErrorCode::InvalidSigner);
         }
         self.document_domain = Some(domain);
-        self.document_key_pkcs8 = Some(pkcs8.to_vec());
+        self.document_key_pkcs8 = Some(Zeroizing::new(pkcs8.to_vec()));
         Ok(self)
     }
 
