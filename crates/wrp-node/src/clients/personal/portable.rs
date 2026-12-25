@@ -172,7 +172,11 @@ impl ControlVerifier {
                 .map_err(|_| Denied::Invalid)?,
         );
         let mut refs = Vec::new();
-        for row in data.chunks_exact(WIDTH) {
+        let (rows, remainder) = data.as_chunks::<WIDTH>();
+        if !remainder.is_empty() {
+            return Err(Denied::Invalid);
+        }
+        for row in rows {
             refs.push(Reference {
                 domain: DomainId(row[..32].try_into().map_err(|_| Denied::Invalid)?),
                 instance: AssetInstanceId(row[32..64].try_into().map_err(|_| Denied::Invalid)?),

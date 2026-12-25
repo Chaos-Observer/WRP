@@ -152,16 +152,21 @@ struct Slot(Arc<AtomicU64>);
 impl Slot {
     fn acquire(adapter: &EffectAdapter) -> Result<Self, Failure> {
         let limit = adapter.budget.queued_items.min(adapter.budget.tasks);
-        adapter
-            .outstanding
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |used| {
-                if used < limit {
-                    Some(used + 1)
-                } else {
-                    None
-                }
-            })
-            .map_err(|_| Failure::Backpressure)?;
+        let mut used = adapter.outstanding.load(Ordering::Acquire);
+        loop {
+            if used >= limit {
+                return Err(Failure::Backpressure);
+            }
+            match adapter.outstanding.compare_exchange_weak(
+                used,
+                used + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(observed) => used = observed,
+            }
+        }
         Ok(Self(adapter.outstanding.clone()))
     }
 }

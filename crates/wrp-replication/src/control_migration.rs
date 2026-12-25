@@ -22,7 +22,7 @@ pub const MAX_CONTROL_MIGRATION_STATE_BYTES: usize = 512 * 1024;
 #[serde(deny_unknown_fields)]
 pub enum Request {
     Initialize { domain: DomainId },
-    Apply(Command),
+    Apply(Box<Command>),
 }
 
 impl std::fmt::Display for Request {
@@ -35,7 +35,7 @@ impl std::fmt::Display for Request {
 #[serde(deny_unknown_fields)]
 pub enum Response {
     Initialized,
-    Applied(Receipt),
+    Applied(Box<Receipt>),
     Rejected(Error),
     Noop,
 }
@@ -67,8 +67,8 @@ impl Application for ControlMigrationApplication {
                 candidate = ControlMigration::new(domain);
                 Response::Initialized
             }
-            Request::Apply(command) => match candidate.apply(command) {
-                Ok(receipt) => Response::Applied(receipt),
+            Request::Apply(command) => match candidate.apply(*command) {
+                Ok(receipt) => Response::Applied(Box::new(receipt)),
                 Err(error) => return Response::Rejected(error),
             },
         };
@@ -135,7 +135,7 @@ impl ControlMigrationApplication {
                 return Err(AdmissionError::InvalidCommand)
             }
         };
-        Ok(Request::Apply(command))
+        Ok(Request::Apply(Box::new(command)))
     }
 
     /// Verify remote evidence and apply the one phase transition it permits.
@@ -195,18 +195,18 @@ mod tests {
         );
         let locked = match ControlMigrationApplication::apply(
             &mut state,
-            Request::Apply(Command::Lock(contract())),
+            Request::Apply(Box::new(Command::Lock(contract()))),
         ) {
-            Response::Applied(receipt) => receipt,
+            Response::Applied(receipt) => *receipt,
             other => panic!("unexpected response {other:?}"),
         };
         let before = state.clone();
         assert_eq!(
             ControlMigrationApplication::apply(
                 &mut state,
-                Request::Apply(Command::Lock(contract())),
+                Request::Apply(Box::new(Command::Lock(contract()))),
             ),
-            Response::Applied(locked.clone())
+            Response::Applied(Box::new(locked.clone()))
         );
         assert_eq!(state, before);
         let bytes = ControlMigrationApplication::encode(&state).unwrap();
@@ -219,6 +219,70 @@ mod tests {
                 &mut state,
                 Request::Initialize { domain: domain(3) }
             ) == Response::Rejected(Error::Conflict)
+        );
+    }
+
+    #[test]
+    fn boxed_wire_variants_keep_the_existing_serde_representation() {
+        // These test-only legacy enums intentionally retain the former
+        // in-memory layout while pinning its unchanged serialized bytes.
+        #[allow(clippy::large_enum_variant)]
+        #[derive(Serialize)]
+        enum UnboxedRequest {
+            Initialize { domain: DomainId },
+            Apply(Command),
+        }
+        #[allow(clippy::large_enum_variant)]
+        #[derive(Serialize)]
+        enum UnboxedResponse {
+            Initialized,
+            Applied(Receipt),
+            Rejected(Error),
+            Noop,
+        }
+
+        let command = Command::Lock(contract());
+        let request = Request::Apply(Box::new(command.clone()));
+        let legacy_request = UnboxedRequest::Apply(command);
+        assert_eq!(
+            postcard::to_stdvec(&request).unwrap(),
+            postcard::to_stdvec(&legacy_request).unwrap()
+        );
+
+        let receipt = Receipt {
+            contract: contract(),
+            phase: Phase::Locked,
+            domain: domain(2),
+            revision: 1,
+        };
+        let response = Response::Applied(Box::new(receipt.clone()));
+        let legacy_response = UnboxedResponse::Applied(receipt);
+        assert_eq!(
+            postcard::to_stdvec(&response).unwrap(),
+            postcard::to_stdvec(&legacy_response).unwrap()
+        );
+
+        assert!(std::mem::size_of::<Request>() < std::mem::size_of::<UnboxedRequest>());
+        assert!(std::mem::size_of::<Response>() < std::mem::size_of::<UnboxedResponse>());
+
+        assert_eq!(
+            postcard::to_stdvec(&UnboxedRequest::Initialize { domain: domain(3) }).unwrap(),
+            postcard::to_stdvec(&Request::Initialize { domain: domain(3) }).unwrap()
+        );
+        let initialized_response = UnboxedResponse::Initialized;
+        assert_eq!(
+            postcard::to_stdvec(&initialized_response).unwrap(),
+            postcard::to_stdvec(&Response::Initialized).unwrap()
+        );
+        let rejected = UnboxedResponse::Rejected(Error::Conflict);
+        assert_eq!(
+            postcard::to_stdvec(&rejected).unwrap(),
+            postcard::to_stdvec(&Response::Rejected(Error::Conflict)).unwrap()
+        );
+        let noop = UnboxedResponse::Noop;
+        assert_eq!(
+            postcard::to_stdvec(&noop).unwrap(),
+            postcard::to_stdvec(&Response::Noop).unwrap()
         );
     }
 
@@ -240,7 +304,9 @@ mod tests {
         .unwrap();
         assert_eq!(
             ControlMigrationApplication::authenticated_command(&proof, &anchor, [10; 32]),
-            Ok(Request::Apply(Command::Accept(proof.receipt.clone())))
+            Ok(Request::Apply(Box::new(Command::Accept(
+                proof.receipt.clone()
+            ))))
         );
         assert_eq!(
             ControlMigrationApplication::authenticated_command(&proof, &anchor, [11; 32]),
@@ -273,22 +339,12 @@ mod tests {
         let mut state = ControlMigration::new(domain(3));
         let before = state.clone();
         assert_eq!(
-            ControlMigrationApplication::authenticated_apply(
-                &mut state,
-                &proof,
-                &anchor,
-                [11; 32]
-            ),
+            ControlMigrationApplication::authenticated_apply(&mut state, &proof, &anchor, [11; 32]),
             Err(AdmissionError::InvalidProof)
         );
         assert_eq!(state, before);
         assert!(matches!(
-            ControlMigrationApplication::authenticated_apply(
-                &mut state,
-                &proof,
-                &anchor,
-                [10; 32]
-            ),
+            ControlMigrationApplication::authenticated_apply(&mut state, &proof, &anchor, [10; 32]),
             Ok(Response::Applied(_))
         ));
     }

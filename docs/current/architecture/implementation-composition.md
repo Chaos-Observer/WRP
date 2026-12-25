@@ -42,7 +42,7 @@ cargo +1.89.0 build --locked -p wrp-node --bin wrp-trial
 
 `--services` 单独输出[原生服务登记](../../../crates/wrp-node/src/runtime/group/services.rs)。同一 Rust 应用类型固定选择宿主、复制协议、持久化格式和数据库标识。登记列出相关模块角色，未承诺实现这些角色的全部操作。现有服务启动无须读取外部候选清单。
 
-`--applications` 列出[复制应用](../../../crates/wrp-node/src/runtime/assembly/applications.rs)。当前目录包含 20 个确定性应用。其中 7 个有 `program` 和 `host_profile`，对应 `wrp-*-replica` 原生服务。其余 13 个由宿主或示例嵌入。`trial` 指向本地示例，`offline_migration_reader` 表示提供了校验角色和域的离线格式转换读取器。程序、示例和读取器可分别存在。以 IM 为例，原生 `social` 只收合成信封，独立的 `EncryptedMailbox` 实现了受限加密会话的复制状态机，仍需单独接入认证和传输。不能按模块名称将两种存储互换。
+`--applications` 列出[复制应用](../../../crates/wrp-node/src/runtime/assembly/applications.rs)。当前目录包含 21 个确定性应用。其中 7 个有 `program` 和 `host_profile`，对应 `wrp-*-replica` 原生服务。其余 14 个由宿主或示例嵌入，包含双域控制迁移状态机。`trial` 指向本地示例，`offline_migration_reader` 表示提供了校验角色和域的离线格式转换读取器。程序、示例和读取器可分别存在。以 IM 为例，原生 `social` 只收合成信封，独立的 `EncryptedMailbox` 实现了受限加密会话的复制状态机，仍需单独接入认证和传输。不能按模块名称将两种存储互换。
 
 `--workflows` 按流程列出参与者所用的域。`--workflow region-handoff` 展开源区、目标区和客户端的逐步调用。每步附处理角色、决定边界、所需服务、实现范围和测试位置。流程末尾给出故障条件及各模块仍需满足的验收要求。报告只检查契约，不发起这些调用。
 

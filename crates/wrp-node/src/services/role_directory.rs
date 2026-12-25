@@ -79,7 +79,7 @@ pub enum Request {
         proposal: [u8; 16],
     },
     Apply {
-        intent: RoleDirectoryIntent,
+        intent: Box<RoleDirectoryIntent>,
     },
 }
 
@@ -306,7 +306,7 @@ impl Service {
                     proposal,
                 }
             }
-            Request::Apply { intent } => match self.directory.apply(actor, intent) {
+            Request::Apply { intent } => match self.directory.apply(actor, *intent) {
                 Ok(decision) => Response::Decision(decision),
                 Err(error) => Response::Rejected { code: error.into() },
             },
@@ -521,14 +521,14 @@ mod tests {
         let stale = serde_json::to_vec(&Envelope {
             profile: PROFILE.to_owned(),
             request: Request::Apply {
-                intent: RoleDirectoryIntent {
+                intent: Box::new(RoleDirectoryIntent {
                     operation: operation(8),
                     expected_epoch: 2,
                     effective_at_unix: 1,
                     command: wrp_core::role_directory::RoleDirectoryCommand::Approve {
                         proposal: operation(3),
                     },
-                },
+                }),
             },
         })
         .unwrap();

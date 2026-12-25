@@ -326,7 +326,16 @@ fn embedded_applications_do_not_masquerade_as_standalone_services() {
     );
     let apps = report["applications"].as_array().unwrap();
     let services = programs["services"].as_array().unwrap();
-    assert_eq!(apps.len(), 20);
+    assert_eq!(apps.len(), 21);
+    let migration = apps
+        .iter()
+        .find(|app| app["application_profile"] == "wrp-control-migration-application/1")
+        .expect("missing bilateral account-control migration application");
+    assert_eq!(
+        migration["related_roles"],
+        json!([["Identity", "authority_service"]])
+    );
+    assert!(migration["program"].is_null() && migration["host_profile"].is_null());
     assert_eq!(
         apps.iter().filter(|a| !a["program"].is_null()).count(),
         services.len()
