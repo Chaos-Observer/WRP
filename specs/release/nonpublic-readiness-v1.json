@@ -337,6 +337,7 @@
     "build_note": "full wrp-node test builds require low-debug settings on the current Windows host because the default page file is insufficient",
     "content_provenance": "implemented_and_tested_bounded_manifest_binding",
     "release_signing": "implemented_and_tested_offline_ed25519_manifest_tooling",
-    "control_migration": "implemented_and_tested_transport_neutral_bilateral_state_machine"
+    "control_migration": "implemented_and_tested_transport_neutral_bilateral_state_machine",
+    "account_document": "implemented_and_tested_bounded_signed_account_directory_document"
   }
 }
