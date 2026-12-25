@@ -2,6 +2,7 @@
 pub mod account_assets;
 pub mod account_client;
 pub mod asset_client;
+pub mod directory;
 pub mod personal;
 pub(crate) mod pinned_group;
 mod recorded;

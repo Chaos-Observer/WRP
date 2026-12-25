@@ -223,8 +223,9 @@ pub(crate) fn open_service_client(path: &Path, profile: &str) -> Result<Client> 
         || profile == crate::account_region::PROFILE
         || profile == crate::services::account_assets::PROFILE
         || profile == crate::workshop::PROFILE
+        || profile == crate::services::directory::PROFILE
     {
-        return Err("survey requires explicit replica group".into());
+        return Err("service requires explicit replica group".into());
     }
     if config.server_name.is_empty() || config.server_name.len() > 253 {
         return Err("invalid TLS server name".into());

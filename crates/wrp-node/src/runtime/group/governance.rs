@@ -26,6 +26,8 @@ pub struct HostConfig {
     pub workshop_genesis: Option<wrp_world::workshop::Genesis>,
     #[serde(default)]
     pub account_assets_genesis: Option<crate::services::account_assets::GenesisConfig>,
+    #[serde(default)]
+    pub directory_genesis: Option<crate::services::directory::GenesisConfig>,
     pub member: u64,
     pub world: WorldId,
     pub replica_bind: SocketAddr,
@@ -44,15 +46,24 @@ pub(crate) enum Genesis {
     Accounts(Vec<wrp_replication::account_region::Entry>),
     Workshop(wrp_world::workshop::Genesis),
     AccountAssets(wrp_replication::account_assets::Genesis),
+    Directory(Box<crate::services::directory::Installed>),
 }
 
 impl Genesis {
     pub fn validate(
         c: &mut HostConfig,
         profile: &str,
+        base: &std::path::Path,
         clients: &BTreeMap<NodeId, IdentityId>,
     ) -> Result<Self> {
         let value = match profile {
+            crate::services::directory::PROFILE => {
+                let configured = c
+                    .directory_genesis
+                    .take()
+                    .ok_or("directory genesis required")?;
+                Self::Directory(Box::new(configured.validate(base, c.world, clients)?))
+            }
             crate::asset_service::PROFILE => {
                 let mut issuers = c
                     .asset_issuers
@@ -99,6 +110,7 @@ impl Genesis {
             || c.account_genesis.is_some()
             || c.workshop_genesis.is_some()
             || c.account_assets_genesis.is_some()
+            || c.directory_genesis.is_some()
         {
             return Err("conflicting application genesis settings".into());
         }
@@ -115,6 +127,10 @@ impl Genesis {
         };
         Ok(Some(match self {
             Self::None => return Ok(None),
+            Self::Directory(directory) => hash(serde_json::to_vec(&(
+                "wrp-directory-genesis/1",
+                &directory.genesis,
+            ))?),
             Self::Issuers(ids) => serde_json::to_vec(&("wrp-asset-issuers/1", ids))?,
             Self::Accounts(entries) => serde_json::to_vec(&("wrp-account-genesis/1", entries))?,
             Self::Workshop(g) => hash(serde_json::to_vec(&("wrp-workshop-genesis/1", g))?),

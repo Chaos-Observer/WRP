@@ -6,6 +6,7 @@ pub mod activity;
 pub mod alpine;
 pub mod asset_service;
 pub mod creation;
+pub mod directory;
 pub mod replicated_social;
 pub mod replicated_world;
 pub mod role_directory;

@@ -227,6 +227,24 @@ impl std::fmt::Debug for Service {
 }
 
 impl Service {
+    /// Read-only projection used by the replicated host. The state and
+    /// checkpoint are acquired from the same typed Raft barrier.
+    pub(super) fn committed_view(
+        snapshot: &wrp_replication::quic::Committed<wrp_replication::directory::Directories>,
+    ) -> Result<Self, ErrorCode> {
+        let directory = snapshot
+            .state()
+            .accounts()
+            .ok_or(ErrorCode::CheckpointUnavailable)?;
+        let mut service = Self {
+            directory: directory.clone(),
+            ..Self::default()
+        }
+        .require_durable_checkpoint();
+        service.install_durable_checkpoint(directory.revision(), snapshot.digest())?;
+        Ok(service)
+    }
+
     pub fn revision(&self) -> u64 {
         self.directory.revision()
     }
@@ -426,27 +444,12 @@ impl Service {
             }
             Request::Get { .. } | Request::GetSigned { .. } => {}
             Request::Apply { intent } => {
-                let account = match &intent.command {
-                    wrp_core::account_directory::DirectoryCommand::Create { account, .. }
-                    | wrp_core::account_directory::DirectoryCommand::Update { account, .. }
-                    | wrp_core::account_directory::DirectoryCommand::Close { account, .. } => {
-                        *account
-                    }
-                };
-                if account != binding.account || intent.operation != frame.header.request {
+                if intent.command.account() != binding.account
+                    || intent.operation != frame.header.request
+                {
                     return Err(ErrorCode::SessionBinding);
                 }
-                let epoch = match &intent.command {
-                    wrp_core::account_directory::DirectoryCommand::Create { .. } => 0,
-                    wrp_core::account_directory::DirectoryCommand::Update {
-                        expected_control_epoch,
-                        ..
-                    }
-                    | wrp_core::account_directory::DirectoryCommand::Close {
-                        expected_control_epoch,
-                        ..
-                    } => *expected_control_epoch,
-                };
+                let epoch = intent.command.expected_control_epoch();
                 if epoch != binding.control_epoch {
                     return Err(ErrorCode::SessionBinding);
                 }

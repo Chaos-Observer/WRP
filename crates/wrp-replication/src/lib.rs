@@ -16,6 +16,7 @@ pub mod assets;
 pub mod community;
 pub mod control_migration;
 pub mod compute;
+pub mod directory;
 pub mod im;
 pub mod instances;
 mod journal;

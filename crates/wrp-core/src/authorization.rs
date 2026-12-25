@@ -332,7 +332,8 @@ pub struct AuthorizationReceipt {
     pub matching_grants: BTreeSet<OperationId>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum AuthorizationError {
     InvalidIdentifier,
     InvalidPolicy,

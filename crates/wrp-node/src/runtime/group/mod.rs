@@ -63,6 +63,11 @@ pub async fn open_account_region(
 ) -> Result<Running<wrp_replication::account_region::AccountRegion>> {
     open_for(path).await
 }
+pub async fn open_directory(
+    path: &Path,
+) -> Result<Running<wrp_replication::directory::Directories>> {
+    open_for(path).await
+}
 pub async fn open_workshop(
     path: &Path,
 ) -> Result<Running<wrp_replication::workshop::WorkshopApplication>> {
@@ -143,7 +148,7 @@ pub(crate) async fn open_config<A: Registered>(
         }
         client_roots.add(cert)?;
     }
-    let genesis = Genesis::validate(&mut c, profile, &clients)?;
+    let genesis = Genesis::validate(&mut c, profile, base, &clients)?;
     let policy = genesis.policy()?;
     let replica_endpoint = server_endpoint(
         c.replica_bind,

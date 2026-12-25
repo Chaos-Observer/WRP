@@ -205,7 +205,8 @@ pub struct RoleDirectoryAudit {
     pub authorization_revision: u64,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum RoleDirectoryError {
     InvalidOperation,
     InvalidCatalog,
@@ -291,6 +292,42 @@ impl RoleDirectory {
         principal == Principal::account(principal.id)
             && self.catalog.governors.contains(&principal.id)
     }
+    pub fn lookup(
+        &self,
+        actor: Principal,
+        operation: OperationId,
+    ) -> Option<&RoleDirectoryDecision> {
+        let row = self.operations.get(&operation)?;
+        (row.actor == actor).then_some(&row.decision)
+    }
+
+    /// Wire clients use zero for both times. On replay preserve the original
+    /// committed instant, even if a different leader now receives the request.
+    pub fn apply_at(
+        &mut self,
+        actor: Principal,
+        mut intent: RoleDirectoryIntent,
+        now: u64,
+    ) -> Result<RoleDirectoryDecision, RoleDirectoryError> {
+        if now == 0 || intent.effective_at_unix != 0 {
+            return Err(RoleDirectoryError::InvalidOperation);
+        }
+        let instant = self
+            .operations
+            .get(&intent.operation)
+            .map_or(now, |previous| previous.intent.effective_at_unix);
+        if let RoleDirectoryCommand::Grant { authorization }
+        | RoleDirectoryCommand::Revoke { authorization } = &mut intent.command
+        {
+            if authorization.effective_at_unix != 0 {
+                return Err(RoleDirectoryError::InvalidOperation);
+            }
+            authorization.effective_at_unix = instant;
+        }
+        intent.effective_at_unix = instant;
+        self.apply(actor, intent)
+    }
+
     pub fn proposal(&self, id: OperationId) -> Option<&RoleCatalogProposal> {
         self.proposals.get(&id).map(|proposal| &proposal.proposal)
     }

@@ -74,6 +74,7 @@ pub async fn open(path: &Path) -> Result<Running> {
         account_genesis: None,
         workshop_genesis: None,
         account_assets_genesis: None,
+        directory_genesis: None,
     };
     group::open_config::<SocialApplication>(path, common).await
 }

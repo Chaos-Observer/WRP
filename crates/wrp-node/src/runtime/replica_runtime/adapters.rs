@@ -34,6 +34,17 @@ impl Bootstrapped for wrp_replication::account_assets::AccountAssets {
         host.serve_once(connection).await
     }
 }
+impl Bootstrapped for wrp_replication::directory::Directories {
+    const HOST_PROFILE: &'static str = Self::REGISTRATION.host_profile;
+    async fn bootstrap(host: &ReplicatedHost<Self>) -> Result<()> {
+        host.initialize_directory().await
+    }
+    // A ticket must live for the entire connection. Unlike a stateless
+    // adapter, this handler must never rebind it between streams.
+    async fn serve_once(host: &ReplicatedHost<Self>, connection: &quinn::Connection) -> Result<()> {
+        host.serve_directory_session(connection).await
+    }
+}
 impl Bootstrapped for AccountRegion {
     const HOST_PROFILE: &'static str = Self::REGISTRATION.host_profile;
     async fn bootstrap(host: &ReplicatedHost<Self>) -> Result<()> {

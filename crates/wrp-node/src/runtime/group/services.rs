@@ -9,6 +9,7 @@ use wrp_replication::{
     alpine::Alpine,
     application::{Application, SocialApplication, WorldApplication},
     assets::Assets,
+    directory::Directories,
     workshop::WorkshopApplication,
 };
 
@@ -80,6 +81,14 @@ impl Registered for AccountRegion {
         "Device-authorized Pelagos actions within the account region",
     );
 }
+impl Registered for Directories {
+    const REGISTRATION: Registration = Registration::new::<Self>(
+        "directory",
+        crate::services::directory::PROFILE,
+        &[IDENTITY, AUTHORIZATION],
+        "One account or role directory with fixed identities and quorum-confirmed reads",
+    );
+}
 impl Registered for Assets {
     const REGISTRATION: Registration = Registration::new::<Self>(
         "asset",
@@ -118,7 +127,8 @@ impl Registered for WorkshopApplication {
     );
 }
 
-pub const REGISTRATIONS: [Registration; 7] = [
+pub const REGISTRATIONS: [Registration; 8] = [
+    Directories::REGISTRATION,
     WorldApplication::REGISTRATION,
     Alpine::REGISTRATION,
     AccountRegion::REGISTRATION,

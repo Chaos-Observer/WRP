@@ -197,6 +197,7 @@ mod launch_tests {
         }
         check::<WorldApplication>("world", true);
         check::<Alpine>("alpine", true);
+        check::<wrp_replication::directory::Directories>("directory", false);
         check::<SocialApplication>("social", false);
         check::<Assets>("asset", false);
         check::<AccountAssets>("account-assets", false);

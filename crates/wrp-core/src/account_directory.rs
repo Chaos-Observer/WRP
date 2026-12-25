@@ -51,6 +51,30 @@ pub enum DirectoryCommand {
     },
 }
 
+impl DirectoryCommand {
+    pub fn account(&self) -> AccountId {
+        match self {
+            Self::Create { account, .. }
+            | Self::Update { account, .. }
+            | Self::Close { account, .. } => *account,
+        }
+    }
+
+    pub fn expected_control_epoch(&self) -> u64 {
+        match self {
+            Self::Create { .. } => 0,
+            Self::Update {
+                expected_control_epoch,
+                ..
+            }
+            | Self::Close {
+                expected_control_epoch,
+                ..
+            } => *expected_control_epoch,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DirectoryIntent {
@@ -75,7 +99,8 @@ pub struct DirectoryDecision {
     pub replayed: bool,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum DirectoryError {
     InvalidOperation,
     InvalidAccount,
@@ -121,6 +146,17 @@ pub struct AccountDirectory {
 impl AccountDirectory {
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Return a decision only for the original controller and account.
+    pub fn lookup(
+        &self,
+        actor: IdentityId,
+        account: AccountId,
+        operation: OperationId,
+    ) -> Option<&DirectoryDecision> {
+        let row = self.operations.get(&operation)?;
+        (row.actor == actor && row.intent.command.account() == account).then_some(&row.decision)
     }
 
     /// Stable lookup. A closed record remains visible as a tombstone.

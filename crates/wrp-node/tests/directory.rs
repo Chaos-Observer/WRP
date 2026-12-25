@@ -1,0 +1,244 @@
+//! Native users connect to the leader over mutual TLS. No browser, companion
+//! or platform is started. Replica RPCs use distinct QUIC endpoints.
+#[path = "directory/fixture.rs"]
+mod fixture;
+#[path = "directory/native.rs"]
+mod native;
+#[path = "directory/roles.rs"]
+mod roles;
+
+use fixture::{actor, op, Fixture, Group, ACCOUNT, DOMAIN};
+use serde_json::Value;
+use std::{fs, time::Duration};
+use tokio::time::timeout;
+use wrp_core::{
+    account::AccountId,
+    account_directory::{DirectoryCommand, DirectoryIntent, DirectoryOutcome},
+    asset_instance::DomainId,
+};
+use wrp_node::{
+    runtime::group::open_directory,
+    services::{
+        account_directory as account,
+        directory::{Command, Response},
+    },
+};
+use wrp_protocol::identity_document::AccountDocumentTrustAnchor;
+use wrp_replication::{
+    directory::{Entry, Reply},
+    quic::read_committed,
+};
+
+fn account(request: account::Request) -> Command {
+    Command::Account(Box::new(account::Envelope {
+        profile: account::PROFILE.to_owned(),
+        request,
+    }))
+}
+fn apply(n: u8, revision: u64, command: DirectoryCommand) -> Command {
+    account(account::Request::Apply {
+        intent: DirectoryIntent {
+            operation: op(n),
+            expected_revision: revision,
+            command,
+        },
+    })
+}
+fn create() -> Command {
+    apply(
+        1,
+        0,
+        DirectoryCommand::Create {
+            account: ACCOUNT,
+            controller: actor(1),
+            display_name: "Aster".into(),
+        },
+    )
+}
+fn update(n: u8, name: &str) -> Command {
+    apply(
+        n,
+        1,
+        DirectoryCommand::Update {
+            account: ACCOUNT,
+            expected_control_epoch: 0,
+            display_name: name.into(),
+        },
+    )
+}
+fn decision(reply: Response, expected: DirectoryOutcome, replayed: bool) {
+    let Response::Account(result) = reply else {
+        panic!("expected account decision: {reply:?}");
+    };
+    let account::Response::Decision(d) = *result else {
+        panic!("expected decision: {result:?}");
+    };
+    assert_eq!(d.outcome, expected);
+    assert_eq!(d.replayed, replayed);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn account_quic_commits_competing_writes_and_fences_old_and_revoked_connections() {
+    timeout(Duration::from_secs(60), async {
+        let mut group = Group::start(Fixture::new(None)).await;
+        let a = group.connect(0).await;
+        let b = group.connect(1).await;
+        let outsider = group.connect(2).await;
+        let mut wrong = a.frame(1, create());
+        wrong.header.world = wrp_protocol::WorldId([10; 32]);
+        assert_eq!(a.raw(&wrong).await, Response::Invalid);
+        assert_eq!(a.send(9, create()).await, Response::Invalid);
+        let mut wrong = a.frame(1, create());
+        let mut json: Value = serde_json::from_slice(&wrong.payload).unwrap();
+        json["actor"] = serde_json::to_value(actor(3)).unwrap();
+        wrong.payload = serde_json::to_vec(&json).unwrap();
+        assert_eq!(a.raw(&wrong).await, Response::Invalid);
+        let mut wrong = a.frame(1, create());
+        let mut json: Value = serde_json::from_slice(&wrong.payload).unwrap();
+        json["enrollment_policy"] = serde_json::to_value([31; 32]).unwrap();
+        wrong.payload = serde_json::to_vec(&json).unwrap();
+        assert_eq!(a.raw(&wrong).await, Response::Invalid);
+        assert_eq!(
+            a.send(
+                10,
+                account(account::Request::Page {
+                    after: None,
+                    limit: 10
+                })
+            )
+            .await,
+            Response::Invalid
+        );
+        assert_eq!(outsider.send(1, create()).await, Response::SessionExpired);
+        decision(a.send(1, create()).await, DirectoryOutcome::Created, false);
+        decision(b.send(1, create()).await, DirectoryOutcome::Created, true);
+        let read = || account(account::Request::Get { account: ACCOUNT });
+        let signed = || account(account::Request::GetSigned { account: ACCOUNT });
+        let Response::Account(doc) = a.send(20, signed()).await else {
+            panic!("document missing")
+        };
+        let account::Response::SignedAccount { document } = *doc else {
+            panic!("no signature")
+        };
+        let anchor =
+            AccountDocumentTrustAnchor::new(DomainId(DOMAIN.0), group.fixture.keys[group.index])
+                .unwrap();
+        let checkpoint = read_committed(&group.host().raft).await.unwrap();
+        document.verify(&anchor, checkpoint.digest()).unwrap();
+        assert_eq!(document.record.display_name, "Aster");
+        let (one, two) = tokio::join!(a.send(2, update(2, "North")), b.send(3, update(3, "South")));
+        let mut winner = None;
+        for (key, reply) in [(2, one), (3, two)] {
+            let Response::Account(body) = reply else {
+                panic!("no account decision")
+            };
+            match *body {
+                account::Response::Decision(d) => {
+                    assert!(winner.replace(key).is_none());
+                    assert_eq!(d.revision, 2);
+                    assert_eq!(d.operation, op(key));
+                }
+                account::Response::Rejected {
+                    code: account::ErrorCode::StaleRevision,
+                } => {}
+                _ => panic!("unexpected write result"),
+            }
+        }
+        let key = winner.unwrap();
+        let lookup = || Command::Lookup { operation: op(key) };
+        decision(b.send(24, lookup()).await, DirectoryOutcome::Updated, false);
+        assert_eq!(outsider.send(25, lookup()).await, Response::NotFound);
+        assert_eq!(
+            outsider.send(26, read()).await,
+            Response::Account(Box::new(account::Response::Rejected {
+                code: account::ErrorCode::SessionBinding
+            }))
+        );
+        let current = read_committed(&group.host().raft).await.unwrap();
+        assert_ne!(current.digest(), checkpoint.digest());
+        assert!(document.verify(&anchor, current.digest()).is_err());
+        let peer = group.fixture.peer(0);
+        let revoke = Entry::Revoke {
+            peer,
+            enrollment: op(50),
+        };
+        assert_eq!(
+            group.host().raft.client_write(revoke).await.unwrap().data,
+            Reply::EnrollmentChanged
+        );
+        assert_eq!(a.send(27, read()).await, Response::SessionExpired);
+        let replace = Entry::Reinstate {
+            peer,
+            previous: op(50),
+            enrollment: op(90),
+        };
+        assert_eq!(
+            group.host().raft.client_write(replace).await.unwrap().data,
+            Reply::EnrollmentChanged
+        );
+        assert_eq!(a.send(28, signed()).await, Response::SessionExpired);
+        let close = || {
+            apply(
+                4,
+                2,
+                DirectoryCommand::Close {
+                    account: ACCOUNT,
+                    expected_control_epoch: 0,
+                },
+            )
+        };
+        assert_eq!(a.send(4, close()).await, Response::SessionExpired);
+        let fresh = group.connect(0).await;
+        decision(
+            fresh.send(4, close()).await,
+            DirectoryOutcome::Closed,
+            false,
+        );
+        assert_eq!(b.send(29, read()).await, Response::SessionExpired);
+        assert_eq!(fresh.send(30, read()).await, Response::SessionExpired);
+        let final_session = group.connect(1).await;
+        decision(
+            final_session
+                .send(31, Command::Lookup { operation: op(4) })
+                .await,
+            DirectoryOutcome::Closed,
+            false,
+        );
+        let Response::Account(body) = final_session.send(32, read()).await else {
+            panic!("missing closed tombstone")
+        };
+        let account::Response::Account { record } = *body else {
+            panic!("unexpected closed result")
+        };
+        assert_eq!(record.control_epoch, 1);
+        assert_eq!(
+            record.status,
+            wrp_core::account_directory::AccountStatus::Closed
+        );
+        group.stop().await;
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn signer_and_enrollment_mismatches_fail_before_creating_a_database() {
+    let fixture = Fixture::new(None);
+    let path = fixture.config(0);
+    let original: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let mut invalid = original.clone();
+    invalid["directory_genesis"]["genesis"]["seats"][0]["account"] =
+        serde_json::to_value(AccountId([0; 32])).unwrap();
+    fs::write(&path, invalid.to_string()).unwrap();
+    assert!(open_directory(&path).await.is_err());
+    let mut invalid = original.clone();
+    invalid["directory_genesis"]["genesis"]["kind"]["Accounts"]["document_keys"] =
+        serde_json::json!([fixture.keys[1]]);
+    fs::write(&path, invalid.to_string()).unwrap();
+    assert!(open_directory(&path).await.is_err());
+    let mut invalid = original;
+    invalid["clients"][0]["actor"] = serde_json::to_value(actor(7)).unwrap();
+    fs::write(&path, invalid.to_string()).unwrap();
+    assert!(open_directory(&path).await.is_err());
+    assert!(!fixture.dir.path().join("node-0.db").exists());
+}

@@ -103,12 +103,13 @@ fn native_profile_inventory_is_separate_from_candidate_templates() {
     );
     assert!(report.get("plans").is_none());
     let services = report["services"].as_array().unwrap();
-    assert_eq!(services.len(), 7);
+    assert_eq!(services.len(), 8);
     for program in [
         "world",
         "alpine",
         "account",
         "account-assets",
+        "directory",
         "asset",
         "workshop",
         "social",
@@ -326,7 +327,7 @@ fn embedded_applications_do_not_masquerade_as_standalone_services() {
     );
     let apps = report["applications"].as_array().unwrap();
     let services = programs["services"].as_array().unwrap();
-    assert_eq!(apps.len(), 21);
+    assert_eq!(apps.len(), 22);
     let migration = apps
         .iter()
         .find(|app| app["application_profile"] == "wrp-control-migration-application/1")

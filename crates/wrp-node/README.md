@@ -13,6 +13,12 @@
 
 新代码可使用 `wrp_node::clients::workshop_client` 或 `wrp_node::connection::discovery`。原有的 `wrp_node::workshop_client` 和 `wrp_node::discovery` 等路径由 [lib.rs](src/lib.rs) 重导出。单宿主世界类型移到 [services/world.rs](src/services/world.rs)，保留根级公开类型。没有改变线协议、组成员、数据文件格式或业务键。
 
+## 账户与角色目录
+
+[目录副本](src/bin/wrp-directory-replica.rs)和[原生客户端](src/bin/wrp-directory-client.rs)通过双向 TLS 和 QUIC 通信。每个复制组在创世时选择账户目录或角色目录。连接绑定证书、登记号和代次。裁决器在日志应用时复核写入，读取和签名要求多数派。完整约束见[账户和权限](../../docs/current/architecture/account-authorization.md)。
+
+运行 `cargo +1.89.0 test --locked -p wrp-node --test directory -- --test-threads=1` 可在 IPv6 回环重现多设备并发、撤权、策略升级、少数派停止服务和独立进程重启恢复。[测试配置](tests/directory/fixture.rs)只使用临时密钥。不要复用测试登记。历史预览包没有这两个新程序。
+
 ## 节点装配与本地宿主
 
 [wrp-framework](../wrp-framework/src/lib.rs)提供纯 Rust 组合接口和[生命周期契约](../wrp-framework/src/lifecycle.rs)。节点通过[装配入口](src/runtime/assembly.rs)读取随程序编译的契约目录，通过[本地宿主](src/runtime/host.rs)核对适配器、资源和各域恢复结果。目录不依赖官方门户，用户模板不能替换模块定义。
