@@ -60,12 +60,15 @@
       "local_required": true,
       "evidence": [
         "crates/wrp-core/src/account.rs",
-        "docs/current/architecture/account-authorization.md",
+        "crates/wrp-replication/src/accounts.rs",
         "crates/wrp-core/src/control_migration.rs",
+        "crates/wrp-replication/src/control_migration.rs",
         "specs/identity/control-migration-v1-vectors.json",
+        "specs/identity/control-migration-v1-negative-vectors.json",
         "docs/current/runtime/control-migration-v1.md"
       ],
-      "verification": "close-pending, cancellation, threshold closure and bilateral control-authority migration must survive replay and restart"
+      "verification": "close-pending, cancellation, threshold closure and bilateral control-authority migration must survive replay and restart",
+      "local_evidence": "wrp-core recovery threshold, cancellation and control-epoch tests pass; the typed Accounts replication application passes replay and canonical checkpoint restore; the ControlMigrationApplication passes initialization, exact replay, checkpoint restore and signed-receipt admission checks; durable quorum receipts, authenticated transport, combined account recovery plus migration restart drills and independent implementation remain open"
     },
     {
       "id": "control-migration",
