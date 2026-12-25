@@ -1,0 +1,10 @@
+{
+  "profile": "wrp.storage.backup/1.0.0",
+  "reject": [
+    {"name": "existing-destination", "reason": "never overwrite an operator-selected backup"},
+    {"name": "digest-drift", "reason": "backup bytes changed after receipt"},
+    {"name": "history-drift", "reason": "backup no longer replays to receipt anchor"},
+    {"name": "mixed-prefix", "reason": "source advanced during backup"},
+    {"name": "unsupported-schema", "reason": "backup cannot be opened by this profile"}
+  ]
+}

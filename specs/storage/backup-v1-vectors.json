@@ -1,0 +1,15 @@
+{
+  "profile": "wrp.storage.backup/1.0.0",
+  "receipt": {
+    "algorithm": "sha256",
+    "logical_binding": ["application_id", "schema_version", "revision", "maintenance_anchor"],
+    "copy": "SQLite VACUUM INTO under a quiescent writer boundary",
+    "promotion": "reopen backup, replay history, compare anchor and revision before use"
+  },
+  "invariants": [
+    "backup destination must not already exist",
+    "mixed-prefix backup is deleted when the source anchor changes",
+    "receipt digest covers the complete backup file",
+    "backup verification never mutates the source"
+  ]
+}

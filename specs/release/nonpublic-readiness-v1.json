@@ -230,9 +230,13 @@
       "local_required": true,
       "evidence": [
         "crates/wrp-store/src",
-        "crates/wrp-node/src/runtime/migration.rs"
+        "crates/wrp-node/src/runtime/migration.rs",
+        "specs/storage/backup-v1-vectors.json",
+        "specs/storage/backup-v1-negative-vectors.json",
+        "docs/current/runtime/store-backup-v1.md"
       ],
-      "verification": "common backup, restore, migration, revocation history and disk-exhaustion recovery drill"
+      "verification": "common backup, restore, migration, revocation history and disk-exhaustion recovery drill",
+      "local_evidence": "wrp-store backup receipt test passed with tamper detection and reopen/replay validation in decoded verification workspace; remote durability, encryption, disk exhaustion and cross-version migration drills remain open"
     },
     {
       "id": "world-experience",

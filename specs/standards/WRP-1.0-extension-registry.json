@@ -310,6 +310,22 @@
         "crates/wrp-core/src/sandbox.rs"
       ],
       "migration": "policy, model or tool digest changes require a new admitted policy; node sandbox adapters may migrate only through a signed checkpoint"
+    },
+    {
+      "id": "wrp.storage.backup/1.0.0",
+      "kind": "storage-recovery",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/storage/backup-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/storage/backup-v1-negative-vectors.json"
+      ],
+      "implementations": [
+        "crates/wrp-store/src/lib.rs"
+      ],
+      "migration": "backup receipts bind the source schema, logical anchor and file digest; incompatible stores require an explicit migration profile"
     }
   ],
   "capabilities": [

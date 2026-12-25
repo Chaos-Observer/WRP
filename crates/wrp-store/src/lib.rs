@@ -8,7 +8,8 @@ pub mod publisher;
 mod testdir;
 
 use rusqlite::{Connection, TransactionBehavior};
-use std::{fmt, path::Path, time::Duration};
+use sha2::{Digest, Sha256};
+use std::{fmt, fs, path::{Path, PathBuf}, time::Duration};
 use wrp_core::{ApplyError, Decision, Intent, WorldState, MAX_RECORDED_OPERATIONS};
 
 const APPLICATION_ID: i64 = 0x57525031;
@@ -22,6 +23,18 @@ pub enum JournalError {
     Rejected(ApplyError),
     InvalidHistory(String),
     UnsupportedSchema,
+}
+
+/// An offline backup receipt. The digest covers the complete SQLite file
+/// produced by `VACUUM INTO`, while `anchor` and `revision` identify the
+/// logical history that was copied. The receipt is an integrity record only.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BackupReceipt {
+    pub path: PathBuf,
+    pub revision: u64,
+    pub anchor: crate::maintenance::Anchor,
+    pub bytes: u64,
+    pub sha256: [u8; 32],
 }
 
 impl fmt::Display for JournalError {
@@ -51,6 +64,61 @@ pub struct Journal {
 }
 
 impl Journal {
+    /// Create a consistent, compact SQLite backup at a new path. The caller
+    /// must keep the receipt and independently protect the destination. If a
+    /// concurrent writer advances the journal during the copy, the backup is
+    /// removed and `Changed` is returned rather than silently accepting a
+    /// mixed checkpoint.
+    pub fn backup_to(
+        &mut self,
+        destination: impl AsRef<Path>,
+    ) -> std::result::Result<BackupReceipt, crate::maintenance::Error> {
+        let destination = destination.as_ref().to_path_buf();
+        if destination.exists() {
+            return Err(crate::maintenance::Error::Invalid);
+        }
+        let before = self.maintenance_anchor().map_err(|_| crate::maintenance::Error::Invalid)?;
+        let revision = self
+            .snapshot()
+            .map_err(|_| crate::maintenance::Error::Invalid)?
+            .revision();
+        let sql_path = destination.to_string_lossy().to_string();
+        self.connection
+            .execute("VACUUM INTO ?1", [&sql_path])
+            .map_err(crate::maintenance::Error::from)?;
+        let after = self.maintenance_anchor().map_err(|_| crate::maintenance::Error::Invalid)?;
+        if after != before {
+            let _ = fs::remove_file(&destination);
+            return Err(crate::maintenance::Error::Changed);
+        }
+        let bytes = fs::read(&destination).map_err(|_| crate::maintenance::Error::Storage)?;
+        let receipt = BackupReceipt {
+            path: destination,
+            revision,
+            anchor: before,
+            bytes: bytes.len() as u64,
+            sha256: Sha256::digest(&bytes).into(),
+        };
+        Ok(receipt)
+    }
+
+    /// Reopen and validate a backup against its receipt before promotion to a
+    /// live store. This catches truncation, replacement and logical history
+    /// edits. It never mutates the source backup.
+    pub fn verify_backup(receipt: &BackupReceipt) -> Result<(), crate::maintenance::Error> {
+        let bytes = fs::read(&receipt.path).map_err(|_| crate::maintenance::Error::Storage)?;
+        let digest: [u8; 32] = Sha256::digest(&bytes).into();
+        if bytes.len() as u64 != receipt.bytes || digest != receipt.sha256 {
+            return Err(crate::maintenance::Error::Changed);
+        }
+        let mut journal = Self::open(&receipt.path).map_err(|_| crate::maintenance::Error::Invalid)?;
+        let anchor = journal.maintenance_anchor().map_err(|_| crate::maintenance::Error::Invalid)?;
+        if anchor != receipt.anchor || journal.snapshot().map_err(|_| crate::maintenance::Error::Invalid)?.revision() != receipt.revision {
+            return Err(crate::maintenance::Error::Changed);
+        }
+        Ok(())
+    }
+
     /// Capture the exact validated contents for a maintenance window.
     pub fn maintenance_anchor(
         &mut self,
@@ -383,6 +451,20 @@ mod tests {
             Journal::open(&db.0).unwrap().snapshot().unwrap().revision(),
             1
         );
+    }
+
+    #[test]
+    fn backup_receipt_round_trips_and_detects_replacement() {
+        let db = TestDb::new();
+        let backup = db.0.with_extension("backup.sqlite");
+        let mut journal = Journal::open(&db.0).unwrap();
+        journal.apply(issue(1, 0, 9)).unwrap();
+        let receipt = journal.backup_to(&backup).unwrap();
+        assert_eq!(receipt.revision, 1);
+        Journal::verify_backup(&receipt).unwrap();
+        std::fs::write(&backup, b"tampered").unwrap();
+        assert_eq!(Journal::verify_backup(&receipt), Err(maintenance::Error::Changed));
+        let _ = std::fs::remove_file(&backup);
     }
 
     #[test]
