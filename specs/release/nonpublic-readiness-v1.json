@@ -1,0 +1,272 @@
+{
+  "schema": "wrp-nonpublic-readiness/1",
+  "baseline": "0.1.0-alpha.13",
+  "generated_from": "docs/current/architecture/nonpublic-readiness.md",
+  "status_vocabulary": [
+    "done-scoped",
+    "partial-local",
+    "blocked-external",
+    "deferred-product"
+  ],
+  "gates": [
+    {
+      "id": "protocol-codec",
+      "area": "Protocol",
+      "status": "done-scoped",
+      "blocker_class": "none",
+      "local_required": true,
+      "evidence": [
+        "crates/wrp-protocol/src/lib.rs",
+        "tools/verify_standard_baseline.py"
+      ],
+      "verification": "wire profiles reject unknown fields, oversized input and invalid capability sets"
+    },
+    {
+      "id": "account-directory-core",
+      "area": "Identity",
+      "status": "done-scoped",
+      "blocker_class": "none",
+      "local_required": true,
+      "evidence": [
+        "crates/wrp-core/src/account_directory.rs"
+      ],
+      "verification": "stable AccountId, controller binding, CRUD state machine, idempotence, revision and tombstone tests"
+    },
+    {
+      "id": "account-service-wire",
+      "area": "Identity",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "crates/wrp-node/src/services/account_region.rs",
+        "crates/wrp-node/src/services/account_assets/wire.rs"
+      ],
+      "verification": "self-service create/read/update/close wire requests must be accepted only by the account domain and return signed identity documents"
+    },
+    {
+      "id": "account-recovery-migration",
+      "area": "Identity",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "crates/wrp-core/src/account.rs",
+        "docs/current/architecture/account-authorization.md"
+      ],
+      "verification": "close-pending, cancellation, threshold closure and control-authority migration must survive replay and restart"
+    },
+    {
+      "id": "authorization-core",
+      "area": "Authorization",
+      "status": "done-scoped",
+      "blocker_class": "none",
+      "local_required": true,
+      "evidence": [
+        "crates/wrp-core/src/authorization.rs",
+        "crates/wrp-node/tests/personal.rs"
+      ],
+      "verification": "scoped capability, expiry, revocation, budget and domain binding fail closed"
+    },
+    {
+      "id": "role-directory-wire",
+      "area": "Authorization",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "specs/identity/account-authorization-v1-candidate.json"
+      ],
+      "verification": "role directory proposal, activation, grant, revoke, list and audit must be exposed through a versioned service"
+    },
+    {
+      "id": "multiwriter-replication",
+      "area": "Replication",
+      "status": "done-scoped",
+      "blocker_class": "none",
+      "local_required": true,
+      "evidence": [
+        "crates/wrp-replication/tests",
+        "crates/wrp-node/tests"
+      ],
+      "verification": "idempotent operation, quorum decision, leader loss and original-key recovery are deterministic"
+    },
+    {
+      "id": "adversarial-replication",
+      "area": "Replication",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "docs/current/architecture/system-gap-register.md"
+      ],
+      "verification": "local simulation must cover equivocation, stale double-sign, revoked member and evidence retention"
+    },
+    {
+      "id": "membership-lifecycle",
+      "area": "Domain",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "crates/wrp-protocol/src/membership.rs",
+        "crates/wrp-replication/src/quic/membership.rs"
+      ],
+      "verification": "add, suspend, revoke, replace and retire members with epoch fencing and durable receipts"
+    },
+    {
+      "id": "public-network",
+      "area": "Connection",
+      "status": "blocked-external",
+      "blocker_class": "public-network",
+      "local_required": false,
+      "evidence": [
+        "crates/wrp-transport-quic",
+        "specs/release/v1-design-plan.json"
+      ],
+      "verification": "independent networks must establish authenticated IPv6/QUIC and zero-configuration route fallback"
+    },
+    {
+      "id": "asset-things-core",
+      "area": "Asset/Things",
+      "status": "done-scoped",
+      "blocker_class": "none",
+      "local_required": true,
+      "evidence": [
+        "crates/wrp-core/src/asset_instance",
+        "crates/wrp-replication/tests/things.rs"
+      ],
+      "verification": "unique identity, containers, capacity, ownership and atomic transfer preserve invariants"
+    },
+    {
+      "id": "asset-federated-index",
+      "area": "Asset",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "crates/wrp-node/src/clients/account_assets",
+        "docs/current/architecture/system-gap-register.md"
+      ],
+      "verification": "revocation-aware import, long-lived holdings index and user-facing recovery must be replayable"
+    },
+    {
+      "id": "social-service",
+      "area": "Society",
+      "status": "done-scoped",
+      "blocker_class": "none",
+      "local_required": true,
+      "evidence": [
+        "crates/wrp-social",
+        "crates/wrp-replication/tests/community.rs"
+      ],
+      "verification": "membership, consent, block, pagination and room visibility are domain-scoped"
+    },
+    {
+      "id": "im-operations",
+      "area": "IM",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "crates/wrp-im",
+        "specs/im"
+      ],
+      "verification": "mailbox retry, multi-device state, abuse report, revoke and offline delivery operations need explicit service contracts"
+    },
+    {
+      "id": "im-production-crypto",
+      "area": "IM",
+      "status": "blocked-external",
+      "blocker_class": "security-audit",
+      "local_required": false,
+      "evidence": [
+        "specs/im/README.md"
+      ],
+      "verification": "independent MLS/E2EE audit and cross-implementation interoperability report"
+    },
+    {
+      "id": "agent-sandbox",
+      "area": "Agent/Calc",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "crates/wrp-core/src/agent",
+        "crates/wrp-core/src/compute.rs"
+      ],
+      "verification": "tool allowlist, process/resource sandbox, model version pin, cancellation and post-revocation recovery"
+    },
+    {
+      "id": "content-provenance",
+      "area": "Content",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "crates/wrp-protocol/src/content.rs",
+        "WRP-Platform/src/worlds/manifest.ts"
+      ],
+      "verification": "generator version, source license, asset digest, publication and withdrawal metadata are exportable"
+    },
+    {
+      "id": "store-recovery",
+      "area": "Store",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "crates/wrp-store/src",
+        "crates/wrp-node/src/runtime/migration.rs"
+      ],
+      "verification": "common backup, restore, migration, revocation history and disk-exhaustion recovery drill"
+    },
+    {
+      "id": "world-experience",
+      "area": "World",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "WRP-Platform/src/worlds",
+        "docs/current/architecture/system-gap-register.md"
+      ],
+      "verification": "two worlds need complete 3D task loops, real item interactions, accessibility fallback and authoritative DomainInstance receipts"
+    },
+    {
+      "id": "long-soak-capacity",
+      "area": "Ops",
+      "status": "partial-local",
+      "blocker_class": "local-implementation",
+      "local_required": true,
+      "evidence": [
+        "tools",
+        "specs/validation/runs"
+      ],
+      "verification": "repeatable long-soak, capacity, backup, rollback and incident evidence reports"
+    },
+    {
+      "id": "release-signing",
+      "area": "Release",
+      "status": "partial-local",
+      "blocker_class": "release-infrastructure",
+      "local_required": true,
+      "evidence": [
+        "WRP-Pilot-Release/0.1.0-alpha.13",
+        "WRP-Platform/tools/create-release-manifest.mjs"
+      ],
+      "verification": "reproducible build, signed SBOM, signed archives, provenance and rollback catalog"
+    },
+    {
+      "id": "legal-privacy",
+      "area": "Security/Privacy",
+      "status": "blocked-external",
+      "blocker_class": "governance-and-legal",
+      "local_required": false,
+      "evidence": [
+        "docs/current/architecture/system-gap-register.md"
+      ],
+      "verification": "jurisdiction, retention, data-subject and incident-response policies reviewed by responsible operators"
+    }
+  ]
+}

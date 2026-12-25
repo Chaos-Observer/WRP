@@ -1,6 +1,6 @@
 # WRP 首版发布梳理
 
-这份文档是 WRP 当前首版的统一入口。它把标准、Framework、Runtime、Node、Platform 和示例世界放在同一个发布判断中。仓库中的模块名描述协议责任，crate 和进程描述工程打包。二者不要求一一对应。
+这份文档是 WRP 当前首版的统一入口。非公网能力按 [验收矩阵](nonpublic-readiness.md) 单独登记，公网和独立运营者不能掩盖本地实现缺口。它把标准、Framework、Runtime、Node、Platform 和示例世界放在同一个发布判断中。仓库中的模块名描述协议责任，crate 和进程描述工程打包。二者不要求一一对应。
 
 ## 发布层次
 

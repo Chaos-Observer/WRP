@@ -58,7 +58,7 @@ def main() -> int:
     parser.add_argument("--release", type=Path, default=None)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    outputs = [run(root, "verify_module_boundaries.py", args.platform), run(root, "verify_module_contracts.py", args.platform), run(root, "verify_standard_baseline.py", args.platform)]
+    outputs = [run(root, "verify_module_boundaries.py", args.platform), run(root, "verify_module_contracts.py", args.platform), run(root, "verify_standard_baseline.py", args.platform), run(root, "verify_nonpublic_readiness.py", args.platform)]
     if args.platform: outputs.extend(check_platform(args.platform.resolve()))
     if args.release: outputs.extend(check_release(args.release.resolve()))
     print("PASS WRP first-release orchestration")

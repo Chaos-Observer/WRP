@@ -7,6 +7,7 @@
 | 主题 | 文档 |
 | --- | --- |
 | 首版完成度、发布门槛和缺口 | [首版发布梳理](current/architecture/first-release-readiness.md) |
+| 非公网能力验收矩阵 | [非公网能力矩阵](current/architecture/nonpublic-readiness.md) |
 | 模块与 crate 边界 | [工作区边界](current/architecture/workspace-boundaries.md)、[模块边界策略](current/architecture/module-boundary-policy.md) |
 | 模块契约与角色 | [模块功能与契约](current/architecture/module-functions.md)、[模块状态](current/architecture/module-status.md) |
 | 标准体系与版本演进 | [WRP 1.0 基线标准](../specs/standards/WRP-1.0-baseline.md)、[发布设计](../specs/release/v1-design-plan.json) |
