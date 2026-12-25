@@ -1,0 +1,17 @@
+{
+  "profile": "wrp.replication.member-lifecycle/1.0.0",
+  "states": ["active", "suspended", "revoked", "retired"],
+  "transitions": {
+    "active": ["suspend", "revoke", "retire"],
+    "suspended": ["reinstate", "revoke", "retire"],
+    "revoked": ["retire"],
+    "retired": []
+  },
+  "invariants": [
+    "every activation advances the domain epoch",
+    "threshold approvals are distinct governors",
+    "replayed operations return the original decision",
+    "member acceptance requires the current epoch and active status",
+    "retired members cannot be reinstated"
+  ]
+}

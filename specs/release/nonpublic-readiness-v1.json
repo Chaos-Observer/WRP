@@ -121,9 +121,14 @@
       "local_required": true,
       "evidence": [
         "crates/wrp-protocol/src/membership.rs",
-        "crates/wrp-replication/src/quic/membership.rs"
+        "crates/wrp-replication/src/quic/membership.rs",
+        "crates/wrp-core/src/member_lifecycle.rs",
+        "specs/replication/member-lifecycle-v1-vectors.json",
+        "specs/replication/member-lifecycle-v1-negative-vectors.json",
+        "docs/current/runtime/member-lifecycle-v1.md"
       ],
-      "verification": "add, suspend, revoke, replace and retire members with epoch fencing and durable receipts"
+      "verification": "add, suspend, revoke, replace and retire members with epoch fencing and durable receipts",
+      "local_evidence": "wrp-core member lifecycle tests passed 2 tests for threshold activation, epoch fencing, replay and invalid transitions; node transport integration, durable quorum receipts and multi-process revoked-member rejection remain open"
     },
     {
       "id": "public-network",

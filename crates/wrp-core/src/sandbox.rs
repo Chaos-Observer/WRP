@@ -109,12 +109,12 @@ impl SandboxPolicy {
             || self.tools.is_empty()
             || self.tools.len() > MAX_TOOLS
             || self.tools.windows(2).any(|pair| pair[0].name >= pair[1].name)
-            || self.tools.iter().any(|tool| tool.validate().is_err())
         {
             return Err(SandboxError::InvalidPolicy);
         }
         let mut names = BTreeMap::new();
         for tool in &self.tools {
+            tool.validate()?;
             if names.insert(tool.name.as_str(), ()).is_some() {
                 return Err(SandboxError::DuplicateTool);
             }

@@ -342,6 +342,22 @@
         "crates/wrp-protocol/src/equivocation.rs"
       ],
       "migration": "evidence profile changes require retained verification and a governance-defined quarantine migration"
+    },
+    {
+      "id": "wrp.replication.member-lifecycle/1.0.0",
+      "kind": "membership-lifecycle",
+      "status": "candidate",
+      "schema": null,
+      "positive_vectors": [
+        "specs/replication/member-lifecycle-v1-vectors.json"
+      ],
+      "negative_vectors": [
+        "specs/replication/member-lifecycle-v1-negative-vectors.json"
+      ],
+      "implementations": [
+        "crates/wrp-core/src/member_lifecycle.rs"
+      ],
+      "migration": "status transitions advance a domain epoch; old member receipts remain auditable and retired members never return"
     }
   ],
   "capabilities": [

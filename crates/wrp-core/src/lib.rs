@@ -12,6 +12,7 @@ pub mod arbitration;
 pub mod asset_instance;
 pub mod authorization;
 pub mod compute;
+pub mod member_lifecycle;
 pub mod operation;
 pub mod role_directory;
 pub mod sandbox;

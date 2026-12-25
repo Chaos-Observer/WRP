@@ -1,0 +1,11 @@
+{
+  "profile": "wrp.replication.member-lifecycle/1.0.0",
+  "reject": [
+    {"name": "non-governor-proposal", "stage": "proposal"},
+    {"name": "insufficient-threshold", "stage": "activation"},
+    {"name": "stale-epoch", "stage": "proposal"},
+    {"name": "suspend-suspended", "stage": "transition"},
+    {"name": "reinstate-retired", "stage": "transition"},
+    {"name": "duplicate-operation-with-changed-body", "stage": "replay"}
+  ]
+}
